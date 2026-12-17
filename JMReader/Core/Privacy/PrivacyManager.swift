@@ -12,14 +12,14 @@ struct PrivacyManager: UIViewRepresentable {
     func updateUIView(_ uiView: Shield, context: Context) {}
 
     final class Shield: UIView {
-        private var mask: UIWindow?
+        private var shieldWindow: UIWindow?
         private var left: Date?
         private var locked = false
         private var auth: LAContext?
         private var requiresAuth: Bool { UserDefaults.standard.bool(forKey:"plus.lock") }
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard let scene = window?.windowScene, mask?.windowScene !== scene else { return }
+            guard let scene = window?.windowScene, shieldWindow?.windowScene !== scene else { return }
             NotificationCenter.default.removeObserver(self)
             let screen = UIWindow(windowScene:scene)
             screen.windowLevel = .alert + 1
@@ -33,7 +33,7 @@ struct PrivacyManager: UIViewRepresentable {
             NSLayoutConstraint.activate([button.centerXAnchor.constraint(equalTo:controller.view.centerXAnchor),
                 button.centerYAnchor.constraint(equalTo:controller.view.centerYAnchor)])
             screen.rootViewController = controller
-            mask = screen
+            shieldWindow = screen
             locked = requiresAuth
             for pair in [(UIScene.willDeactivateNotification,#selector(hideContent)),
                          (UIScene.didEnterBackgroundNotification,#selector(background)),
@@ -44,7 +44,7 @@ struct PrivacyManager: UIViewRepresentable {
             if scene.activationState == .foregroundActive { activate() }
         }
         @objc func hideContent() {
-            mask?.isHidden = !(requiresAuth || UserDefaults.standard.object(forKey:"plus.shield") as? Bool != false)
+            shieldWindow?.isHidden = !(requiresAuth || UserDefaults.standard.object(forKey:"plus.shield") as? Bool != false)
         }
         @objc func background() {
             left = Date()
@@ -58,7 +58,7 @@ struct PrivacyManager: UIViewRepresentable {
                 locked = true
             }
             left = nil
-            mask?.isHidden = !locked
+            shieldWindow?.isHidden = !locked
         }
         @objc func unlock() {
             guard auth == nil, locked, window?.windowScene?.activationState == .foregroundActive else { return }
@@ -70,7 +70,7 @@ struct PrivacyManager: UIViewRepresentable {
                     self.auth = nil
                     if success {
                         self.locked = false
-                        self.mask?.isHidden = self.window?.windowScene?.activationState != .foregroundActive
+                        self.shieldWindow?.isHidden = self.window?.windowScene?.activationState != .foregroundActive
                     }
                 }
             }

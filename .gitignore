@@ -1,0 +1,10 @@
+DerivedData/
+Payload/
+artifacts/
+*.ipa
+*.p12
+*.mobileprovision
+xcuserdata/
+.DS_Store
+.env
+__pycache__/

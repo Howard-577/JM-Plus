@@ -13,7 +13,7 @@ unzip -t "$tmp/test.cbz"
 args=(-project JMReader.xcodeproj -scheme JMReader -derivedDataPath "$tmp/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
 udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;print(next(d["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if "iPad" in d["name"]))')
 xcrun simctl bootstatus "$udid" -b
-xcodebuild "${args[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$udid" build
+xcodebuild "${args[@]}" -sdk iphonesimulator -configuration Debug -destination "platform=iOS Simulator,id=$udid" build
 xcrun simctl install "$udid" "$tmp/build/Build/Products/Debug-iphonesimulator/JMReader.app"
 xcrun simctl launch "$udid" app.private.jmreaderplus --plus-smoke
 appdata=$(xcrun simctl get_app_container "$udid" app.private.jmreaderplus data)
@@ -24,7 +24,7 @@ done
 grep -q OK "$appdata/Documents/smoke-result"
 
 xcrun simctl shutdown "$udid"
-xcodebuild "${args[@]}" -configuration Release -destination 'generic/platform=iOS' build
+xcodebuild "${args[@]}" -sdk iphoneos -configuration Release -destination 'generic/platform=iOS' build
 mkdir -p Payload
 cp -R "$tmp/build/Build/Products/Release-iphoneos/JMReader.app" Payload/
 python3 Tests/check.py

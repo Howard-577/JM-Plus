@@ -133,16 +133,27 @@ struct CloudList:View {
 struct TrackingButton:View {
     var id:String
     @State var busy = false
-    @State var title = "切换追踪状态"
+    @State private var title = "追踪状态待查"
+    private func refresh() async {
+        do {
+            let rows = try await JMClient.shared.plusRows("album_tracking",page:1,id:"")
+            title = rows.contains { $0.id == id } ? "已追踪" : "追踪状态未知"
+        } catch { title = "追踪状态未知" }
+    }
     var body:some View {
-        Button(title) {
-            busy = true
-            Task {
-                do {
-                    try await JMClient.shared.plusWrite("album_sertracking",["id":id])
-                    title = "已提交，请在追踪列表确认"
-                } catch { title = "状态未知，请在追踪列表确认" }
+        Menu {
+            Button("切换追踪状态") {
+                busy = true
+                Task {
+                    defer { busy = false }
+                    do {
+                        try await JMClient.shared.plusWrite("album_sertracking",["id":id])
+                        await refresh()
+                    } catch { title = "追踪状态未知" }
+                }
             }
-        }.disabled(busy)
+            NavigationLink("查看追踪列表") { CloudList(kind:"album_tracking",title:"追踪") }
+        } label: { Label(title,systemImage:"bell") }
+        .disabled(busy).task(id:id) { await refresh() }
     }
 }

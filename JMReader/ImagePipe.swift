@@ -31,7 +31,7 @@ final class ImagePipe {
         diskDir = base.appendingPathComponent("JMImages", isDirectory: true)
         try? FileManager.default.createDirectory(at: diskDir, withIntermediateDirectories: true)
         memCache.countLimit = 160
-        memCache.totalCostLimit = 96 * 1024 * 1024
+        memCache.totalCostLimit = Int(min(ProcessInfo.processInfo.physicalMemory / 12, 1024 * 1024 * 1024))
         _ = NotificationCenter.default.addObserver(forName:UIApplication.didReceiveMemoryWarningNotification,object:nil,queue:nil) { [weak self] _ in self?.memCache.removeAllObjects() }
     }
 
@@ -71,6 +71,8 @@ final class ImagePipe {
     /// All heavy work (disk IO, decode, de-scramble) runs off the main thread;
     /// `targetWidth` > 0 decodes a downsampled thumbnail (covers / small thumbs).
     func load(path:String,scrambleNum:Int = 0,targetWidth:CGFloat = 0,priority:Int = 0) async -> UIImage? {
+        // All reader requests share the original pixel grid, including prefetch.
+        let targetWidth: CGFloat = scrambleNum > 0 || path.hasPrefix("/media/photos/") ? 0 : targetWidth
         let memKey = "\(path)#\(scrambleNum)#\(Int(targetWidth))" as NSString
         if let hit = memCache.object(forKey: memKey) { return hit }
         let allowDisk = !PrivateMode.enabled
@@ -150,36 +152,34 @@ final class ImagePipe {
         return (Int(scalar.value) % x) * 2 + 2
     }
 
-    /// The site shuffles pages by reversing the order of horizontal bands
-    /// (the remainder rows ride with the bottom band). This restores the original.
-    /// Final displayable image re-encoded as JPEG — used by the downloader so saved
-    /// pages are ordinary files any app can open (descramble already applied).
-    func loadJPEG(path: String, scrambleNum: Int) async -> Data? {
-        guard let img = await load(path: path, scrambleNum: scrambleNum) else { return nil }
-        return img.jpegData(compressionQuality: 0.97)
+    func loadPNG(path:String, scrambleNum:Int) async -> Data? {
+        guard let image = await load(path:path, scrambleNum:scrambleNum, priority:4) else { return nil }
+        return image.pngData()
     }
 
-    static func descramble(_ image: UIImage, num: Int) -> UIImage {
-        guard num > 0, let cg = image.cgImage else { return image }
+    static func descramble(_ image: UIImage, num: Int) -> UIImage? {
+        guard num > 1 else { return image }
+        guard let cg = image.cgImage, cg.height >= num else { return nil }
         let w = cg.width, h = cg.height
-        guard h >= num else { return image }
-        let over = h % num
-        let base = h / num
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format)
-        return renderer.image { _ in
-            for i in 0..<num {
-                var move = base
-                let ySrc = h - (move * (i + 1)) - over
-                var yDst = move * i
-                if i == 0 { move += over } else { yDst += over }
-                guard move > 0,
-                      let band = cg.cropping(to: CGRect(x: 0, y: ySrc, width: w, height: move)) else { continue }
-                UIImage(cgImage: band, scale: 1, orientation: .up)
-                    .draw(in: CGRect(x: 0, y: yDst, width: w, height: move))
+        // Reorder whole scanlines including row padding. Never filter across seams.
+        guard let bytes = cg.dataProvider?.data, let src = CFDataGetBytePtr(bytes),
+              cg.bytesPerRow > 0, CFDataGetLength(bytes) / cg.bytesPerRow >= h,
+              let space = cg.colorSpace else { return nil }
+        defer { withExtendedLifetime(bytes) {} }
+        let stride = cg.bytesPerRow
+        var output = Data(count:stride * h)
+        output.withUnsafeMutableBytes { (buffer:UnsafeMutableRawBufferPointer) in
+            let dest = buffer.baseAddress!
+            for band in ReaderLayout.bands(height:h, count:num) {
+                dest.advanced(by:band.to * stride).copyMemory(
+                    from:src.advanced(by:band.from * stride), byteCount:band.rows * stride)
             }
         }
+        guard let provider = CGDataProvider(data:output as CFData),
+              let restored = CGImage(width:w,height:h,bitsPerComponent:cg.bitsPerComponent,
+                bitsPerPixel:cg.bitsPerPixel,bytesPerRow:stride,space:space,
+                bitmapInfo:cg.bitmapInfo,provider:provider,decode:nil,
+                shouldInterpolate:true,intent:cg.renderingIntent) else { return nil }
+        return UIImage(cgImage:restored,scale:image.scale,orientation:image.imageOrientation)
     }
 }

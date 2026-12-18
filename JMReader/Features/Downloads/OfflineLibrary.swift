@@ -13,7 +13,11 @@ struct OfflineChapter: Codable,Identifiable {
     var bytes:Int64 = 0
     var key:String { JMCrypto.md5Hex("JM/\(album)/\(id)") }
     func url(_ file:String) -> URL {
-        OfflineLibrary.root.appendingPathComponent(key).appendingPathComponent(JMCrypto.md5Hex(file)+".jpg")
+        let base = OfflineLibrary.root.appendingPathComponent(key).appendingPathComponent(JMCrypto.md5Hex(file))
+        let png = base.appendingPathExtension("png")
+        let old = base.appendingPathExtension("jpg")
+        if !FileManager.default.fileExists(atPath:png.path), FileManager.default.fileExists(atPath:old.path) { return old }
+        return png
     }
 }
 
@@ -104,15 +108,14 @@ final class OfflineLibrary:ObservableObject {
                     row.count = 0
                     for file in row.pages {
                         try check(row)
-                        let dest = row.url(file)
+                        var dest = row.url(file)
                         if UIImage(contentsOfFile:dest.path) == nil {
                             let stem = (file as NSString).deletingPathExtension
-                            guard let img = await ImagePipe.shared.load(path:ImagePipe.pagePath(chapterId:row.id,file:file),
-                                scrambleNum:ImagePipe.splitNum(chapterId:row.id,stem:stem),priority:4) else { throw JMError.badResponse }
-                            let jpeg = await Task.detached { img.jpegData(compressionQuality:0.97) }.value
+                            dest = dest.deletingPathExtension().appendingPathExtension("png")
+                            guard let data = await ImagePipe.shared.loadPNG(path:ImagePipe.pagePath(chapterId:row.id,file:file),
+                                scrambleNum:ImagePipe.splitNum(chapterId:row.id,stem:stem)) else { throw JMError.badResponse }
                             try check(row)
-                            guard let jpeg else { throw JMError.badResponse }
-                            try jpeg.write(to:dest,options:.atomic)
+                            try data.write(to:dest,options:.atomic)
                         }
                         row.count += 1
                         row.bytes += Int64(try dest.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0)
@@ -158,12 +161,15 @@ final class OfflineLibrary:ObservableObject {
 }
 
 enum ReaderPageProvider {
-    @MainActor static func image(chapter:String,file:String,stem:String,offline:Bool,width:CGFloat) async -> UIImage? {
-        if let row = OfflineLibrary.shared.rows.first(where:{$0.id == chapter && $0.state == "完成"}),
-           let image = UIImage(contentsOfFile:row.url(file).path) { return image }
+    @MainActor static func image(chapter:String,file:String,stem:String,offline:Bool) async -> UIImage? {
+        let local = OfflineLibrary.shared.rows.first { $0.id == chapter && $0.state == "完成" }?.url(file)
+        if let url = local, offline || url.pathExtension == "png",
+           let image = UIImage(contentsOfFile:url.path) { return image }
         guard !offline else { return nil }
-        return await ImagePipe.shared.load(path:ImagePipe.pagePath(chapterId:chapter,file:file),
-                                          scrambleNum:ImagePipe.splitNum(chapterId:chapter,stem:stem),targetWidth:width)
+        if let image = await ImagePipe.shared.load(path:ImagePipe.pagePath(chapterId:chapter,file:file),
+              scrambleNum:ImagePipe.splitNum(chapterId:chapter,stem:stem)) { return image }
+        return local.flatMap { UIImage(contentsOfFile:$0.path) }
+
     }
 }
 
@@ -173,15 +179,17 @@ struct OfflinePicker:View {
     @Environment(\.dismiss) var dismiss
     var chapters:[ChapterRef] { album.chapters.isEmpty ? [ChapterRef(id:album.id,name:album.name,sort:1)] : album.chapters }
     var body:some View {
-        List {
+        VStack {
             HStack {
                 Button("全选") { selected = Set(chapters.map(\.id)) }
                 Button("反选") { selected = Set(chapters.map(\.id)).subtracting(selected) }
-            }.buttonStyle(.borderless)
-            ForEach(chapters) { ch in
-                Button { if !selected.insert(ch.id).inserted { selected.remove(ch.id) } } label: {
-                    Label(ch.name,systemImage:selected.contains(ch.id) ? "checkmark.circle.fill" : "circle")
+                Button("未下载") {
+                    selected = Set(chapters.map(\.id)).subtracting(OfflineLibrary.shared.rows.filter { $0.state == "完成" }.map(\.id))
                 }
+                NavigationLink("任务") { OfflineView() }
+            }.buttonStyle(.borderless)
+            ChapterDirectory(chapters:chapters,current:nil,selected:selected) { ch in
+                if !selected.insert(ch.id).inserted { selected.remove(ch.id) }
             }
         }.navigationTitle("选择章节").toolbar {
             Button("保存 \(selected.count)") {
@@ -195,13 +203,29 @@ struct OfflinePicker:View {
 struct OfflineView:View {
     @ObservedObject var store = OfflineLibrary.shared
     @EnvironmentObject var library:LibraryStore
+    @State private var filter = "全部"
+    @State private var pending:OfflineChapter?
+    private var visible:[OfflineChapter] {
+        store.rows.filter { row in
+            switch filter {
+            case "下载中": return ["下载中","排队"].contains(row.state)
+            case "已完成": return row.state == "完成"
+            case "等待": return ["等待 Wi-Fi","暂停"].contains(row.state)
+            case "异常": return ["失败","空间不足","缺页"].contains(row.state)
+            default: return true
+            }
+        }
+    }
     @State private var route:ReaderRoute?
     var body:some View {
         List {
+            Picker("状态",selection:$filter) {
+                ForEach(["全部","下载中","已完成","等待","异常"],id:\.self) { Text($0).tag($0) }
+            }.pickerStyle(.segmented)
             if !store.message.isEmpty { Text(store.message) }
             if store.rows.isEmpty { Text("在漫画详情中选择章节保存") }
-            ForEach(Array(Set(store.rows.map(\.album))).sorted(),id:\.self) { album in
-                let rows = store.rows.filter { $0.album == album }.sorted { $0.sort < $1.sort }
+            ForEach(Array(Set(visible.map(\.album))).sorted(),id:\.self) { album in
+                let rows = visible.filter { $0.album == album }.sorted { $0.sort < $1.sort }
                 Section(rows.first?.title ?? album) {
                     ForEach(rows) { row in
                         VStack(alignment:.leading) {
@@ -218,7 +242,7 @@ struct OfflineView:View {
                                 let running = ["排队","下载中"].contains(row.state)
                                 Button(running ? "暂停" : row.state == "完成" ? "校验补全" : "继续") { store.change(row,running ? "暂停":"排队") }
                             }.buttonStyle(.borderless)
-                        }.swipeActions { Button("删除",role:.destructive) { store.remove(row) } }
+                        }.swipeActions { Button("删除",role:.destructive) { pending = row } }
                     }
                     if rows.contains(where:{$0.state == "完成"}) {
                         Menu("导出已完成章节") {
@@ -228,6 +252,8 @@ struct OfflineView:View {
                     }
                 }
             }
+        }.confirmationDialog("删除此章节及其本地文件？",isPresented:Binding(get:{pending != nil},set:{if !$0 { pending = nil }}),presenting:pending) { row in
+            Button("删除本地文件",role:.destructive) { store.remove(row) }
         }.navigationTitle("离线漫画库").fullScreenCover(item:$route) { r in NavigationStack { ReaderView(route:r) } }
     }
 }

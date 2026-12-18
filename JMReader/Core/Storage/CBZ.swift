@@ -18,7 +18,7 @@ enum CBZ {
         var position = 0
         for (i,file) in files.enumerated() {
             let data = try Data(contentsOf:file)
-            let name = Data(String(format:"%06d.jpg",i+1).utf8)
+            let name = Data((String(format:"%06d",i+1) + "." + (file.pathExtension == "png" ? "png" : "jpg")).utf8)
             guard position + data.count + 30 + name.count < Int(UInt32.max) else { throw CocoaError(.fileWriteOutOfSpace) }
             var crc = UInt32.max
             for byte in data { crc = table[Int((crc ^ UInt32(byte)) & 255)] ^ (crc >> 8) }

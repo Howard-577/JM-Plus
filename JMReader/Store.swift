@@ -1079,7 +1079,7 @@ final class AppState: ObservableObject {
 
     func requestSearch(_ query: String) {
         pendingSearch = query
-        selectedTab = 1
+        goSearch()
     }
 
     func goSearch() {
@@ -1258,8 +1258,13 @@ final class SearchHistory: ObservableObject {
         guard !q.isEmpty else { return }
         items.removeAll { $0 == q }
         items.insert(q, at: 0)
-        items = Array(items.prefix(12))
+        items = Array(items.prefix(100))
         UserDefaults.standard.set(items, forKey: key)
+    }
+
+    func remove(_ query:String) {
+        items.removeAll { $0 == query }
+        UserDefaults.standard.set(items,forKey:key)
     }
 
     func clear() {
@@ -1269,7 +1274,7 @@ final class SearchHistory: ObservableObject {
 
     /// Replace the history with a restored backup's list.
     func restore(_ newItems: [String]) {
-        items = Array(newItems.prefix(12))
+        items = Array(newItems.prefix(100))
         UserDefaults.standard.set(items, forKey: key)
     }
 }

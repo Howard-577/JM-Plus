@@ -246,7 +246,7 @@ struct CommentsView: View {
             }
             composeBar
         }
-        .navigationTitle(displayTotal.map { "评论（\($0)）" } ?? "评论")
+        .navigationTitle(displayTotal.map { "作品评论（\($0)）" } ?? "作品评论")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             if echoes.isEmpty { echoes = OwnCommentStore.load(albumId: albumId) }

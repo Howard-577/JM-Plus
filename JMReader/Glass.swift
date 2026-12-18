@@ -19,7 +19,7 @@ extension View {
     @ViewBuilder
     func tabMinimizeOnScroll() -> some View {
         if #available(iOS 26.0, *) {
-            self.tabBarMinimizeBehavior(.onScrollDown)
+            self.tabBarMinimizeBehavior(.never)
         } else {
             self
         }

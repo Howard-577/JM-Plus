@@ -2,6 +2,7 @@ import SwiftUI
 import LocalAuthentication
 
 struct PlusSettings: View {
+    @AppStorage("plus.appearance") var appearance = -1
     static let colors: [Color] = [.accentColor,.pink,.blue,.green,.purple,.gray,.orange,.indigo]
     @AppStorage("plus.theme") var theme = 0
     @AppStorage("plus.carousel") var carousel = false
@@ -16,8 +17,13 @@ struct PlusSettings: View {
     var body: some View {
         Form {
             Section("外观") {
+                Picker("明暗模式",selection:$appearance) {
+                    Text("跟随系统").tag(-1)
+                    Text("浅色").tag(0)
+                    Text("深色").tag(1)
+                }
                 Picker("主题",selection:$theme) {
-                    ForEach(0..<8,id:\.self) { i in Text(["系统默认","樱花粉","海洋蓝","森林绿","薰衣草紫","石墨灰","暖橙色","深色模式"][i]).tag(i) }
+                    ForEach(0..<8,id:\.self) { i in Text(["系统默认","樱花粉","海洋蓝","森林绿","薰衣草紫","石墨灰","暖橙色","深靛蓝（默认深色）"][i]).tag(i) }
                 }
                 Toggle("首页推荐轮播",isOn:$carousel)
                 Toggle("自动调整封面列数",isOn:$grid)

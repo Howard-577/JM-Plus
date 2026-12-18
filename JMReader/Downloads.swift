@@ -266,10 +266,10 @@ final class DownloadManager: ObservableObject {
                             group.addTask {
                                 let stem = (file as NSString).deletingPathExtension
                                 let num = ImagePipe.splitNum(chapterId: chapId, stem: stem)
-                                guard let data = await ImagePipe.shared.loadJPEG(
+                                guard let data = await ImagePipe.shared.loadPNG(
                                     path: ImagePipe.pagePath(chapterId: chapId, file: file),
                                     scrambleNum: num) else { return (pageIndex, nil) }
-                                let dest = tmp.appendingPathComponent("\(ci)-\(pageIndex).jpg")
+                                let dest = tmp.appendingPathComponent("\(ci)-\(pageIndex).png")
                                 do { try data.write(to: dest); return (pageIndex, dest) }
                                 catch { return (pageIndex, nil) }
                             }
@@ -284,8 +284,8 @@ final class DownloadManager: ObservableObject {
                             let size = (try? fm.attributesOfItem(atPath: fileURL.path)[.size] as? Int64) ?? 0
                             job.bytes += size
                             let name = multi
-                                ? String(format: "%03d-%@/%05d.jpg", ci + 1, Self.sanitize(item.chapter.name), pageIndex + 1)
-                                : String(format: "%05d.jpg", pageIndex + 1)
+                                ? String(format: "%03d-%@/%05d.png", ci + 1, Self.sanitize(item.chapter.name), pageIndex + 1)
+                                : String(format: "%05d.png", pageIndex + 1)
                             entries.append((name, fileURL))
                         }
                         let now = Date()

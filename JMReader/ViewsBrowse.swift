@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-let accentPink = Color(red: 1.0, green: 0.18, blue: 0.533)
+var accentPink:Color { let i = UserDefaults.standard.integer(forKey:"plus.theme"); return PlusSettings.colors.indices.contains(i) ? PlusSettings.colors[i] : .accentColor }
 let accentBlue = Color(red: 0.0, green: 0.569, blue: 1.0)
 
 // MARK: - shared bits
@@ -275,6 +275,9 @@ struct HomeView: View {
                     .font(.caption).foregroundColor(.secondary)
             }
             Spacer()
+            NavigationLink { SettingsView() } label: {
+                Image(systemName:"gearshape").frame(width:44,height:44)
+            }.accessibilityLabel("设置")
             NavigationLink {
                 DownloadsView(embedded: true)
             } label: {
@@ -404,6 +407,7 @@ struct FeedView: View {
 
 /// Recommend channel: curated shelves from `promote` + a random-recommend grid.
 struct RecommendView: View {
+    @State private var resume:ReaderRoute?
     @AppStorage("plus.carousel") private var carousel = false
     @EnvironmentObject var app:AppState
     @EnvironmentObject var library:LibraryStore
@@ -438,11 +442,25 @@ struct RecommendView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
-                        if !library.progress.isEmpty {
-                        NavigationLink { HistoryView() } label: {
-                            Label("继续阅读",systemImage:"book").padding(.horizontal)
+                        if let last = library.progress.max(by:{ $0.value.updatedAt < $1.value.updatedAt }) {
+                            let pos = last.value
+                            Button {
+                                resume = ReaderRoute(albumId:last.key,albumName:pos.albumName ?? last.key,chapters:[],
+                                    startChapterId:pos.chapterId,startPage:pos.page)
+                            } label: {
+                                HStack {
+                                    RemoteImage(path:ImagePipe.coverPath(albumId:last.key),targetWidth:180)
+                                        .frame(width:46,height:62).clipShape(RoundedRectangle(cornerRadius:7))
+                                    VStack(alignment:.leading,spacing:5) {
+                                        Text(pos.albumName ?? last.key).font(.headline).lineLimit(1)
+                                        Text("继续阅读 · \(pos.chapterName) 第\(pos.page+1)页").font(.subheadline)
+                                    }
+                                    Spacer()
+                                    Image(systemName:"play.fill")
+                                }.padding(12).background(accentPink.opacity(0.09),in:RoundedRectangle(cornerRadius:18))
+                            }.padding(.horizontal)
+                            .fullScreenCover(item:$resume) { ReaderView(route:$0) }
                         }
-                    }
                     if carousel, let first = sections.first {
                         TabView {
                             ForEach(blockStore.visible(first.items).prefix(8)) { comic in
@@ -697,6 +715,12 @@ struct SearchView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var history: SearchHistory
     @EnvironmentObject var blockStore: BlockTagStore
+    @AppStorage("home.source") private var source = "jm"
+    @State private var submitted = ""
+    @State private var generation = 0
+    @State private var path = NavigationPath()
+    @State private var confirmClear = false
+    @State private var failed = false
     @State private var query: String = ""
     @State private var items: [Comic] = []
     @State private var page = 0
@@ -710,7 +734,7 @@ struct SearchView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path:$path) {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     HStack {
@@ -724,11 +748,23 @@ struct SearchView: View {
                         }
                     }
                     .padding(.horizontal, 10).padding(.vertical, 8)
-                    .background(Color.white.opacity(0.08)).cornerRadius(10)
+                    .glassSurface(Capsule())
                     Button("搜索") { runSearch(query) }.fontWeight(.semibold)
                 }
                 .padding(12)
 
+                Picker("搜索来源",selection:$source) {
+                    Text("JM").tag("jm")
+                    Text("紳士").tag("wnacg")
+                }.pickerStyle(.segmented).padding(.horizontal)
+                if source == "jm", let id = directID {
+                    Button("直接打开 JM\(id)") {
+                        history.add(query)
+                        focused = false
+                        path.append(id)
+                    }.buttonStyle(.bordered)
+                }
+                if source == "jm" {
                 VStack(spacing: 6) {
                     chipRow(label: "类型",
                             options: [(0, "全部"), (1, "作品"), (2, "作者"), (3, "标签"), (4, "人物")],
@@ -740,11 +776,14 @@ struct SearchView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
 
-                if !searched && items.isEmpty {
+                }
+                if source != "jm" && searched {
+                    WnacgSearchView(keyword:submitted).id(submitted)
+                } else if !searched && items.isEmpty {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
                             historyView
-                            if !doujinItems.isEmpty {
+                            if source == "jm" && !doujinItems.isEmpty {
                                 HStack {
                                     Text("同人推荐").font(.headline)
                                     Spacer()
@@ -777,7 +816,8 @@ struct SearchView: View {
                         ComicGrid(items: items, applyBlockFilter: true) { Task { await loadMore() } }
                             .padding(.top, 4)
                         if loading { ProgressView().padding() }
-                        if searched && !loading && items.isEmpty {
+                        if failed { Button("加载失败，重试") { Task { await loadMore() } } }
+                        if searched && !failed && !loading && items.isEmpty {
                             Text("没搜到，换个词试试").foregroundColor(.secondary).padding(.top, 40)
                         }
                     }
@@ -788,15 +828,51 @@ struct SearchView: View {
                                     .toolbar { ToolbarItem(placement: .topBarTrailing) { ColumnButton() } }
                         .withDestinations()
         }
-        .onChange(of: appState.searchFocusToken) { _ in focused = true }
+        .onChange(of: appState.searchFocusToken) { _ in activate() }
+        .onChange(of:source) { _ in
+            if searched { runSearch(query) }
+        }
+        .onChange(of:query) { if $0.isEmpty { resetSearch() } }
+        .confirmationDialog("清空搜索历史？",isPresented:$confirmClear) {
+            Button("清空",role:.destructive) { history.clear() }
+        }
         .onChange(of: searchOrder) { _ in if searched { runSearch(query) } }
         .onChange(of: searchMainTag) { _ in if searched { runSearch(query) } }
         .onAppear {
-            if let pending = appState.pendingSearch {
-                appState.pendingSearch = nil
-                query = pending
-                runSearch(pending)
-            }
+            if appState.pendingSearch != nil { activate() }
+            else if appState.searchFocusToken > 0 && !searched && path.isEmpty { focused = true }
+        }
+    }
+
+    private var directID:String? {
+        let raw = query.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        let id = raw.hasPrefix("jm") ? String(raw.dropFirst(2)) : raw
+        if !id.isEmpty && id.allSatisfy({ $0.isASCII && $0.isNumber }) { return id }
+        let parts = URLComponents(string:raw)?.path.split(separator:"/") ?? []
+        if let i = parts.firstIndex(of:"album"), i+1 < parts.count,
+           parts[i+1].allSatisfy({ $0.isASCII && $0.isNumber }) { return String(parts[i+1]) }
+        return nil
+    }
+
+    private func resetSearch() {
+        generation += 1
+        items = []
+        page = 0
+        total = 0
+        searched = false
+        loading = false
+        failed = false
+    }
+    private func activate() {
+        path = NavigationPath()
+        if let pending = appState.pendingSearch {
+            appState.pendingSearch = nil
+            source = "jm"
+            runSearch(pending)
+        } else {
+            query = ""
+            resetSearch()
+            focused = true
         }
     }
 
@@ -809,6 +885,7 @@ struct SearchView: View {
         // doujin category (80 per page, thousands of pages), and the search
         // page's pull-to-refresh re-rolls it. A failed re-roll keeps the
         // previous list.
+        guard source == "jm" else { return }
         if doujinLoading { return }
         if !reroll && !doujinItems.isEmpty { return }
         doujinLoading = true
@@ -831,9 +908,23 @@ struct SearchView: View {
                 HStack {
                     Text("搜索历史").font(.subheadline).foregroundColor(.secondary)
                     Spacer()
-                    Button("清除") { history.clear() }.font(.caption)
+                    Button("清空") { confirmClear = true }.font(.caption)
                 }
-                FlowChips(items: history.items) { runSearch($0) }
+                ForEach(history.items,id:\.self) { word in
+                    HStack {
+                        Button { runSearch(word) } label: {
+                            HStack {
+                                Image(systemName:"clock").foregroundStyle(.secondary)
+                                Text(word).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
+                                Spacer()
+                            }.frame(minHeight:46).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Button { history.remove(word) } label: {
+                            Image(systemName:"xmark").foregroundStyle(.secondary).frame(width:44,height:44)
+                        }.accessibilityLabel("删除 \(word)")
+                    }
+                    Divider()
+                }
             } else {
                 Text("输入关键词开始搜索").foregroundColor(.secondary).padding(.top, 30)
             }
@@ -848,15 +939,20 @@ struct SearchView: View {
         focused = false
         history.add(q)
         query = q
-        page = 0; items = []; total = 0; searched = true
+        resetSearch()
+        searched = true
+        submitted = q
+        guard source == "jm" else { return }
         Task { await loadMore() }
     }
 
     private func loadMore() async {
-        guard !loading else { return }
+        guard searched && !loading else { return }
         if !items.isEmpty && items.count >= total && total > 0 { return }
         loading = true
-        defer { loading = false }
+        let ticket = generation
+        failed = false
+        defer { if generation == ticket { loading = false } }
         // Pages pass the block gate before publishing (see FeedView);
         // a fully-gated page keeps this call paging while the server
         // total says more exists — bounded like the other feeds.
@@ -864,23 +960,26 @@ struct SearchView: View {
         while hops < 10 {
             hops += 1
             do {
-                let res = try await JMClient.shared.search(query: query, page: page + 1,
+                let res = try await JMClient.shared.search(query: submitted, page: page + 1,
                                                            order: searchOrder, mainTag: searchMainTag)
+                guard ticket == generation else { return }
                 total = res.total
                 page += 1
                 if page == 1, let aid = res.redirectAid,
                    let detail = try? await JMClient.shared.album(id: aid) {
                     // JM id ("车牌号") search: the API points straight at one album.
+                    guard ticket == generation else { return }
                     items = [Comic(id: detail.id, name: detail.name,
                                    author: detail.authors.first ?? "")]
                     total = 1
                     return
                 }
                 let gated = await blockStore.gatedVisible(res.items)
+                guard ticket == generation else { return }
                 items += gated
                 if !gated.isEmpty { return }
                 if res.items.isEmpty || items.count >= total { return }
-            } catch { return /* keep what we have */ }
+            } catch { if ticket == generation { failed = true }; return }
         }
     }
 
@@ -1105,6 +1204,13 @@ struct FavoritesView: View {
                     CheckinCard()
                     ReadingStatsCard()
                     historyEntry
+                    HStack(spacing:18) {
+                        NavigationLink { DownloadsView(embedded:true) } label: { Label("下载",systemImage:"arrow.down.circle") }
+                        if account.isLoggedIn {
+                            NavigationLink { CloudList(kind:"album_tracking",title:"追踪") } label: { Label("追踪",systemImage:"bell") }
+                            NavigationLink { CloudList(kind:"notifications",title:"信箱") } label: { Label("信箱",systemImage:"envelope") }
+                        }
+                    }.padding().frame(maxWidth:.infinity).glassSurface(Capsule()).padding(.horizontal)
                     favControls
                     if account.isLoggedIn {
                         folderChips
@@ -1447,12 +1553,13 @@ struct DetailView: View {
         account.isLoggedIn ? cloudFav : (asComic.map { library.isFavorite($0.id) } ?? false)
     }
 
-    var body: some View {
-        Group {
-            if let d = detail {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        header(d)
+    @State private var section = 1
+    @State private var downloadOptions = false
+    private func overview(_ d:AlbumDetail) -> some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack(alignment:.center,spacing:0) {
+                header(d)
+                VStack(alignment:.leading,spacing:2) {
                         Text(d.name).font(.title3).fontWeight(.bold)
                             .padding(.horizontal, 16).padding(.top, 12)
                         if !d.authors.isEmpty {
@@ -1479,6 +1586,40 @@ struct DetailView: View {
                             Text("· \(metaLine(d))").font(.caption).foregroundColor(.secondary)
                         }
                         .padding(.horizontal, 16).padding(.top, 5)
+                }
+            }.padding(.leading,16)
+            readButton(d)
+            HStack {
+                Button { Task { await toggleFav() } } label: {
+                    Label(isFav ? "已收藏":"收藏",systemImage:isFav ? "star.fill":"star")
+                }.disabled(favBusy)
+                Spacer()
+                if account.isLoggedIn { TrackingButton(id:d.id) }
+                Spacer()
+                Button { downloadOptions = true } label: { Label("下载",systemImage:"arrow.down.circle") }
+            }.font(.subheadline.weight(.medium)).padding(14)
+            .glassSurface(Capsule()).padding(.horizontal)
+        }.padding(.vertical,12)
+        .sheet(isPresented:$downloadOptions) {
+            NavigationStack {
+                VStack {
+                    downloadButton(d)
+                    OfflinePicker(album:d)
+                }.toolbar { Button("完成") { downloadOptions = false } }
+            }
+        }
+    }
+
+    private func sections(_ d:AlbumDetail) -> some View {
+        VStack(spacing:12) {
+            Picker("作品信息",selection:$section) {
+                Text("简介").tag(0)
+                Text("目录").tag(1)
+                Text("评论").tag(2)
+            }.pickerStyle(.segmented).padding(.horizontal)
+            if section == 0 {
+                ScrollView {
+                    VStack(alignment:.leading) {
                         if !d.tags.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
                                 FlowChips(items: tagsExpanded ? d.tags : Array(d.tags.prefix(8)),
@@ -1493,15 +1634,35 @@ struct DetailView: View {
                             }
                             .padding(.horizontal, 16).padding(.top, 12)
                         }
-                        readButton(d)
-                        if account.isLoggedIn { TrackingButton(id:d.id) }
-                        NavigationLink("选择章节离线保存") { OfflinePicker(album:d) }.padding()
-                        downloadButton(d)
-                        commentsEntry(d)
-                        chapterList(d)
-                        if !d.description.isEmpty {
-                            Text(d.description).font(.subheadline).foregroundColor(.secondary)
-                                .padding(.horizontal, 16).padding(.vertical, 14)
+                        Text(d.description.isEmpty ? "暂无简介" : d.description).padding()
+                    }
+                }
+            } else if section == 1 {
+                ChapterDirectory(chapters:d.chapters,current:library.progressFor(albumId:d.id)?.chapterId) { ch in
+                    let pos = library.progressFor(albumId:d.id)
+                    readerRoute = ReaderRoute(albumId:d.id,albumName:d.name,chapters:d.chapters,startChapterId:ch.id,
+                        startPage:pos?.chapterId == ch.id ? pos?.page ?? 0 : 0)
+                }
+            } else {
+                CommentsView(albumId:d.id)
+            }
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let d = detail {
+                GeometryReader { g in
+                    if g.size.width > 900 && g.size.width > g.size.height {
+                        HStack(alignment:.top) {
+                            ScrollView { overview(d) }.frame(width:max(370,g.size.width*0.36))
+                            Divider()
+                            sections(d)
+                        }
+                    } else {
+                        VStack(spacing:0) {
+                            ScrollView { overview(d) }.frame(height:min(305,g.size.height*0.46))
+                            sections(d)
                         }
                     }
                 }
@@ -1532,16 +1693,8 @@ struct DetailView: View {
                     .disabled(favBusy)
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                if asComic != nil {
-                    Button {
-                        Task { await toggleFav() }
-                    } label: {
-                        Image(systemName: isFav ? "star.fill" : "star")
-                            .foregroundColor(isFav ? accentPink : .primary)
-                    }
-                    .disabled(favBusy)
-                }
+            ToolbarItem(placement:.topBarTrailing) {
+                if let d = detail { ShareLink(item:"JM" + d.id) }
             }
         }
         .swipeAnywhereBack { dismiss() }
@@ -1626,16 +1779,8 @@ struct DetailView: View {
     }
 
     private func header(_ d: AlbumDetail) -> some View {
-        ZStack {
-            RemoteImage(path: ImagePipe.coverPath(albumId: d.id))
-                .frame(height: 250).clipped().blur(radius: 24).opacity(0.55)
-            RemoteImage(path: ImagePipe.coverPath(albumId: d.id))
-                .frame(width: 150, height: 200).clipped().cornerRadius(10)
-                .shadow(radius: 12)
-                .padding(.vertical, 14)
-        }
-        .frame(maxWidth: .infinity)
-        .background(Color.black)
+        RemoteImage(path:ImagePipe.coverPath(albumId:d.id))
+            .frame(width:96,height:128).clipped().cornerRadius(10)
     }
 
     private func authorRow(_ d: AlbumDetail) -> some View {
@@ -1711,56 +1856,6 @@ struct DetailView: View {
                     .background(Color.white.opacity(0.08)).cornerRadius(12)
             }
             .padding(.horizontal, 16).padding(.top, 10)
-        }
-    }
-
-    /// Comment section entry; the comments themselves load only on entry
-    /// (no prefetch from the detail page).
-    private func commentsEntry(_ d: AlbumDetail) -> some View {
-        NavigationLink {
-            CommentsView(albumId: d.id)
-        } label: {
-            HStack {
-                Label("评论", systemImage: "text.bubble")
-                    .font(.headline).foregroundColor(accentPink)
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
-            }
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(Color.white.opacity(0.08)).cornerRadius(12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 16).padding(.top, 10)
-    }
-
-    @ViewBuilder
-    private func chapterList(_ d: AlbumDetail) -> some View {
-        if !d.chapters.isEmpty {
-            Text("章节").font(.subheadline).foregroundColor(.secondary)
-                .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 4)
-            ForEach(d.chapters) { ch in
-                let prog = library.progressFor(albumId: d.id)
-                Button {
-                    readerRoute = ReaderRoute(albumId: d.id, albumName: d.name, chapters: d.chapters,
-                                              startChapterId: ch.id,
-                                              startPage: prog?.chapterId == ch.id ? prog!.page : 0)
-                } label: {
-                    HStack {
-                        Text(ch.name).font(.body)
-                            .foregroundColor(prog?.chapterId == ch.id ? accentPink : .primary)
-                        Spacer()
-                        if prog?.chapterId == ch.id {
-                            Text("已看 \(prog!.page + 1) 页").font(.caption).foregroundColor(.secondary)
-                        }
-                        Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 11)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                Divider().padding(.leading, 16)
-            }
         }
     }
 
@@ -2737,6 +2832,95 @@ struct HistoryView: View {
                     library.backfillProgressName(albumId: item.albumId, name: d.name)
                 }
             }
+        }
+    }
+}
+
+struct ChapterDirectory:View {
+    let chapters:[ChapterRef]
+    let current:String?
+    var selected:Set<String>? = nil
+    let choose:(ChapterRef)->Void
+    @ObservedObject private var library = OfflineLibrary.shared
+    @State private var opened = Set<Int>()
+    @State private var descending = false
+    @State private var number = ""
+    private var jumpIndex:Int { max(0,Int(number) ?? 0) - 1 }
+    private var starts:[Int] {
+        let positions = ReaderLayout.chapterStarts(chapters.count)
+        return descending ? Array(positions.reversed()) : positions
+    }
+    private func locate(_ index:Int, _ proxy:ScrollViewProxy) {
+        guard chapters.indices.contains(index) else { return }
+        opened.insert(index/10*10)
+        let id = chapters[index].id
+        DispatchQueue.main.async { proxy.scrollTo(id,anchor:.center) }
+    }
+    private func group(_ start:Int) -> some View {
+        let end = min(start+10,chapters.count)
+        let indices = Array(start..<end)
+        return VStack(alignment:.leading,spacing:8) {
+            if chapters.count > 10 {
+                Button {
+                    if !opened.insert(start).inserted { opened.remove(start) }
+                } label: {
+                    HStack {
+                        Text("第 \(start+1)–\(end) 话").bold()
+                        Spacer()
+                        Image(systemName:opened.contains(start) ? "chevron.up":"chevron.down")
+                    }.frame(minHeight:44).contentShape(Rectangle())
+                }
+            }
+            if opened.contains(start) || chapters.count <= 10 {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:155))],alignment:.leading) {
+                    ForEach(descending ? Array(indices.reversed()) : indices,id:\.self) { i in
+                        cell(chapters[i]).id(chapters[i].id)
+                    }
+                }
+            }
+        }
+    }
+    private func cell(_ ch:ChapterRef) -> some View {
+        let marked = selected?.contains(ch.id) ?? (ch.id == current)
+        return Button { choose(ch) } label: {
+            HStack {
+                if selected != nil { Image(systemName:marked ? "checkmark.circle.fill":"circle") }
+                Text(ch.name).multilineTextAlignment(.leading)
+                Spacer()
+                if current == ch.id { Image(systemName:"book.fill") }
+                if library.rows.contains(where:{$0.id == ch.id && $0.state == "完成"}) {
+                    Image(systemName:"arrow.down.circle.fill").foregroundStyle(.green)
+                }
+            }.padding(.horizontal,10).frame(minHeight:46)
+            .foregroundStyle(marked ? accentPink : Color.primary)
+            .background(marked ? accentPink.opacity(0.15) : Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
+        }.buttonStyle(.plain)
+    }
+    var body:some View {
+        ScrollViewReader { proxy in
+            VStack {
+                HStack {
+                    Button(descending ? "倒序":"正序") { descending.toggle() }
+                    if let i = chapters.firstIndex(where:{$0.id == current}) {
+                        Button("定位当前") { locate(i,proxy) }
+                    }
+                    Spacer()
+                    TextField("话数",text:$number).keyboardType(.numberPad).textFieldStyle(.roundedBorder).frame(width:66)
+                    Button("跳转") { locate(jumpIndex,proxy) }
+                        .disabled(!chapters.indices.contains(jumpIndex))
+                }
+                ScrollView {
+                    VStack(spacing:6) {
+                        if chapters.isEmpty { Text("单话作品，点击开始阅读").foregroundStyle(.secondary) }
+                        ForEach(starts,id:\.self) { start in
+                            group(start)
+                            Divider()
+                        }
+                    }
+                }
+            }.padding(.horizontal)
+            .onAppear { locate(chapters.firstIndex(where:{$0.id == current}) ?? 0,proxy) }
+            .onChange(of:current) { id in locate(chapters.firstIndex(where:{$0.id == id}) ?? 0,proxy) }
         }
     }
 }

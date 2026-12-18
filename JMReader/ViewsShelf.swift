@@ -281,6 +281,11 @@ struct BookshelfView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 controls
+                if !selecting {
+                    NavigationLink { OfflineView() } label: {
+                        Label("离线章节与下载任务",systemImage:"arrow.down.circle").frame(minHeight:44)
+                    }
+                }
                 if !shelf.lastImportStatus.isEmpty {
                     Text(shelf.lastImportStatus)
                         .font(.caption)
@@ -728,7 +733,7 @@ private struct LocalPageView: View {
         .frame(maxWidth: .infinity)
         .task(id: url.path) {
             let loaded = await Task.detached(priority: .userInitiated) {
-                LocalImageLoader.thumbnail(url, maxPixel: 1600)
+                UIImage(contentsOfFile:url.path)
             }.value
             if let loaded { image = loaded }
         }

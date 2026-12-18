@@ -10,6 +10,13 @@ struct ReaderRoute: Hashable, Identifiable {
     var id: String { albumId + "|" + startChapterId + "|" + String(startPage) }
 }
 
+private struct PagePositions:PreferenceKey {
+    static let defaultValue:[Int:CGFloat] = [:]
+    static func reduce(value:inout [Int:CGFloat],nextValue:()->[Int:CGFloat]) {
+        value.merge(nextValue(),uniquingKeysWith:{ _,new in new })
+    }
+}
+
 struct ReaderView: View {
     let route: ReaderRoute
     @EnvironmentObject var library: LibraryStore
@@ -68,9 +75,10 @@ struct ReaderView: View {
     @State private var wide = Set<Int>()
     @State private var preferences = false
     @State private var restoring = false
+    private var readingWidth:CGFloat { max(1,size.width - (comments && sidePanel ? 360 : 0)) }
     private var landscape: Bool { size.width > size.height }
     private var pairs: [[Int]] {
-        ReaderLayout.groups(count:pages.count,double:spread && landscape && size.width >= 700,
+        ReaderLayout.groups(count:pages.count,double:spread && landscape && readingWidth >= 700,
                             cover:cover,offset:offset,wide:wide,rtl:readerRTL)
     }
     @AppStorage("reader.rtl") private var readerRTL = false
@@ -82,11 +90,27 @@ struct ReaderView: View {
     }
     private var chapterIndex: Int? { chapters.firstIndex { $0.id == chapterId } }
 
+    @State private var comments = false
+    @State private var directory = false
+    private var sidePanel:Bool { size.width > size.height && size.width >= 960 }
+    private var discussion:some View {
+        NavigationStack {
+            CommentsView(albumId:route.albumId)
+                .toolbar { Button("关闭") { comments = false } }
+        }
+    }
     var body: some View {
         ZStack {
             [Color.black,Color(white:0.16),Color(red:0.96,green:0.93,blue:0.85)][bg].ignoresSafeArea()
-            content
-            if showChrome { chromeOverlay }
+            HStack(spacing:0) {
+                ZStack {
+                    content
+                    if showChrome { chromeOverlay }
+                }.frame(maxWidth:.infinity)
+                if comments && sidePanel {
+                    discussion.frame(width:360)
+                }
+            }
             if pullOver > 0 || coverFull { pullOverlay }
             if loading { ProgressView().tint(.white) }
             if loadFailed {
@@ -107,6 +131,17 @@ struct ReaderView: View {
                 }
             }
         })
+        .sheet(isPresented:Binding(get:{ comments && !sidePanel },set:{ if !$0 && !sidePanel { comments = false } })) {
+            discussion.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented:$directory) {
+            NavigationStack {
+                ChapterDirectory(chapters:chapters,current:chapterId) { ch in
+                    directory = false
+                    if ch.id != chapterId { Task { await openChapter(id:ch.id,page:0) } }
+                }.navigationTitle("目录").toolbar { Button("关闭") { directory = false } }
+            }
+        }
         .sheet(isPresented:$preferences) { NavigationStack { ReaderPreferences().toolbar {
             Button("完成") { preferences = false }
         } } }
@@ -114,6 +149,9 @@ struct ReaderView: View {
             guard showChrome && hide && !preferences && !sliderEditing else { return }
             try? await Task.sleep(nanoseconds:3_000_000_000)
             if !Task.isCancelled { showChrome = false }
+        }
+        .onChange(of:comments) { _ in
+            jumpTarget = currentPage
         }
         .onChange(of:pairs) { groups in
             displayIndex = groups.firstIndex { $0.contains(currentPage) } ?? 0
@@ -204,19 +242,18 @@ struct ReaderView: View {
             LazyVStack(spacing: gap) {
                 ForEach(Array(pages.enumerated()), id: \.offset) { idx, file in
                     pageImage(idx)
-                        .frame(width:max(1,size.width * pageWidth / 100))
+                        .frame(width:max(1,readingWidth * pageWidth / 100))
                         .id(idx)
-                    .onAppear { guard !restoring else { return }
-                            currentPage = idx
-                            sliderValue = Double(idx)
-                            saveProgress()
-                            prefetch(after: idx)
-                        }
+                        .background(GeometryReader { geo in
+                            Color.clear.preference(key:PagePositions.self,
+                                value:[idx:geo.frame(in:.named("readerScroll")).minY])
+                        })
                 }
                 if loadFailed {
                     Text("这一话加载失败，下拉或重进试试").foregroundColor(.gray)
                         .padding(.vertical, 60)
                 } else if !pages.isEmpty {
+                    Button("查看作品评论") { comments = true }.buttonStyle(.bordered)
                     Text("— 本话完 —")
                         .foregroundColor(.gray).font(.footnote)
                         .padding(.vertical, 34)
@@ -230,7 +267,17 @@ struct ReaderView: View {
                 }
             }
         }
-
+        .coordinateSpace(name:"readerScroll")
+        .onPreferenceChange(PagePositions.self) { positions in
+            guard !restoring, !sliderEditing, !loading, !paged, !positions.isEmpty else { return }
+            let anchor = size.height * 0.35
+            guard let idx = positions.filter({ $0.value <= anchor }).keys.max() ?? positions.keys.min(),
+                  pages.indices.contains(idx), idx != currentPage else { return }
+            currentPage = idx
+            sliderValue = Double(idx)
+            saveProgress()
+            prefetch(after:idx)
+        }
     }
 
     // MARK: - paged (horizontal) mode
@@ -239,7 +286,7 @@ struct ReaderView: View {
         pairs.firstIndex { $0.contains(page) } ?? 0
     }
     private func pageImage(_ index:Int) -> some View {
-        ReaderPageView(chapterId:chapterId,file:pages[index], offline:route.offline, width:size.width) {
+        ReaderPageView(chapterId:chapterId,file:pages[index], offline:route.offline) {
             wide.insert(index)
         } tap: { side in
             if paged && side != 0 { stepPage(displayDelta:side) }
@@ -255,7 +302,7 @@ struct ReaderView: View {
                         pageImage(page).frame(maxWidth:.infinity,maxHeight:.infinity)
                     }
                 }
-                .frame(width:max(1,size.width * pageWidth / 100))
+                .frame(width:max(1,readingWidth * pageWidth / 100))
                 .tag(i)
             }
         }
@@ -294,7 +341,13 @@ struct ReaderView: View {
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .glassSurface(RoundedRectangle(cornerRadius: 10))
                 Spacer()
-            Button { preferences = true } label: {
+                Button { directory = true } label: {
+                    Image(systemName:"list.bullet").padding(10).glassSurface(Circle(),interactive:true)
+                }.accessibilityLabel("目录")
+                Button { comments.toggle() } label: {
+                    Image(systemName:"text.bubble").padding(10).glassSurface(Circle(),interactive:true)
+                }.accessibilityLabel("作品评论")
+                Button { preferences = true } label: {
                     Image(systemName: "rectangle.split.2x1")
                         .font(.subheadline)
                         .padding(9)
@@ -379,6 +432,7 @@ struct ReaderView: View {
         if page > 0 && page < ch.images.count {
             // give layout a beat, then jump
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                guard chapterId == id else { return }
                 currentPage = page
                 sliderValue = Double(page)
                 jumpTarget = page
@@ -556,19 +610,19 @@ private struct ReaderPageView: View {
     let chapterId:String
     let file:String
     let offline:Bool
-    let width:CGFloat
     let onWide:()->Void
     let tap:(Int)->Void
     @State private var image:UIImage?
     @State private var failed = false
+    @State private var ratio:CGFloat = 0.72
     @State private var retry = 0
     @State private var zoom:CGFloat = 1
     @State private var origin = CGSize.zero
     @GestureState private var pinch:CGFloat = 1
     @GestureState private var pan = CGSize.zero
     @AppStorage("plus.zoom") private var allowZoom = true
-    @Environment(\.displayScale) private var scale
-    private var key:String { "\(chapterId)/\(file)/\(retry)/\(zoom > 1)/\(Int(width))" }
+
+    private var key:String { "\(chapterId)/\(file)/\(retry)/\(offline)" }
     var body: some View {
         Group {
             if let image {
@@ -598,15 +652,19 @@ private struct ReaderPageView: View {
             } else if failed {
                 Button("图片加载失败，点此重试") { retry += 1 }.padding(40)
             } else {
-                Color.gray.opacity(0.1).aspectRatio(0.72,contentMode:.fit).overlay(ProgressView())
+                Color.gray.opacity(0.1).aspectRatio(ratio,contentMode:.fit).overlay(ProgressView())
             }
         }
+        .onDisappear { image = nil }
         .task(id:key) {
-            guard width > 0 else { return }
+            zoom = 1
+            origin = .zero
+            image = nil
             failed = false
             let stem = (file as NSString).deletingPathExtension
-            let result = await ReaderPageProvider.image(chapter:chapterId,file:file,stem:stem,offline:offline,width:zoom > 1 ? 0 : width * scale)
+            let result = await ReaderPageProvider.image(chapter:chapterId,file:file,stem:stem,offline:offline)
             guard !Task.isCancelled else { return }
+            if let result { ratio = result.size.width / max(1,result.size.height) }
             image = result
             failed = result == nil
             if let result, result.size.width > result.size.height { onWide() }

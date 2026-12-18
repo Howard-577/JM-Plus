@@ -26,3 +26,29 @@ let files = try (0..<3).map { i -> URL in
     return file
 }
 try CBZ.write(files,to:dir.appendingPathComponent("test.cbz"))
+
+for count in 2...20 {
+    for h in count...(count*4+1) {
+        let step = h/count
+        let input = Array(0..<h)
+        let extra = h%count
+        var encoded = [Int]()
+        for i in (0..<count).reversed() {
+            let start = i == 0 ? 0 : extra+i*step
+            encoded += input[start..<(extra+(i+1)*step)]
+        }
+        var output = Array(repeating:-1,count:h)
+        for b in ReaderLayout.bands(height:h,count:count) {
+            output.replaceSubrange(b.to..<(b.to+b.rows),with:encoded[b.from..<(b.from+b.rows)])
+        }
+        precondition(output == input)
+    }
+}
+print("Row restoration OK")
+
+let starts = ReaderLayout.chapterStarts(155)
+precondition(starts.count == 16 && starts.last == 150)
+precondition(starts[(133-1)/10] == 130)
+precondition(ReaderLayout.chapterStarts(0).isEmpty)
+precondition(ReaderLayout.chapterStarts(10) == [0])
+print("Directory boundaries OK")

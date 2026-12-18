@@ -1,4 +1,16 @@
 enum ReaderLayout {
+    static func chapterStarts(_ count:Int) -> [Int] {
+        Array(stride(from:0,to:count,by:10))
+    }
+
+    static func bands(height:Int, count:Int) -> [(from:Int,to:Int,rows:Int)] {
+        guard count > 0, height >= count else { return [] }
+        let step = height / count, extra = height % count
+        return (0..<count).map { i in
+            ((count-1-i)*step, i == 0 ? 0 : i*step+extra, step + (i == 0 ? extra : 0))
+        }
+    }
+
     static func groups(count:Int, double:Bool, cover:Bool, offset:Bool, wide:Set<Int>, rtl:Bool) -> [[Int]] {
         var result = [[Int]]()
         var i = 0

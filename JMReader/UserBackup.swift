@@ -36,6 +36,12 @@ struct UserBackupSettings: Codable {
     var autoCheckIn: Bool = true
     var recommendMode: String = "standard"
     var favSortNewest: Bool = true
+    var plus:[String:Double]?
+    static let limits:[String:ClosedRange<Double>] = [
+        "theme":0...7,"appearance":(-1)...1,"width":50...100,"gap":0...24,"next":0...12,
+        "ahead":0...12,"disk":256...4096,"bg":0...2
+    ]
+    static let toggles = ["double","cover","offset","hide","pull","zoom","autoGrid","carousel","wifi"]
     var readerMode: String = "scroll"
     var readerRTL: Bool = false
     var novelFontSize: Double = 18
@@ -78,7 +84,12 @@ enum UserDataBackup {
         s.autoCheckIn = d.object(forKey: "settings.autoCheckIn") as? Bool ?? true
         s.recommendMode = d.string(forKey: "jm.recommendMode") ?? "standard"
         s.favSortNewest = d.object(forKey: "jm.favSortNewest") as? Bool ?? true
-        s.readerMode = d.string(forKey: "reader.mode") ?? "scroll"
+        s.readerMode = d.string(forKey:"plus.mode") ?? "auto"
+        var values = [String:Double]()
+        for key in Array(UserBackupSettings.limits.keys) + UserBackupSettings.toggles {
+            if let number = d.object(forKey:"plus."+key) as? NSNumber { values[key] = number.doubleValue }
+        }
+        s.plus = values
         s.readerRTL = d.bool(forKey: "reader.rtl")
         s.novelFontSize = d.object(forKey: "jm.novelFontSize") as? Double ?? 18
         s.novelMode = d.string(forKey: "jm.novelMode") ?? "scroll"
@@ -149,7 +160,15 @@ enum UserDataBackup {
         d.set(s.autoCheckIn, forKey: "settings.autoCheckIn")
         d.set(s.recommendMode, forKey: "jm.recommendMode")
         d.set(s.favSortNewest, forKey: "jm.favSortNewest")
-        d.set(s.readerMode, forKey: "reader.mode")
+        if ["auto","scroll","page"].contains(s.readerMode), s.plus != nil || d.object(forKey:"plus.mode") == nil {
+            d.set(s.readerMode,forKey:"plus.mode")
+        }
+        for (key,value) in s.plus ?? [:] {
+            if let limit = UserBackupSettings.limits[key], limit.contains(value) {
+                if key == "width" || key == "gap" { d.set(value,forKey:"plus."+key) }
+                else { d.set(Int(value),forKey:"plus."+key) }
+            } else if UserBackupSettings.toggles.contains(key) { d.set(value != 0,forKey:"plus."+key) }
+        }
         d.set(s.readerRTL, forKey: "reader.rtl")
         d.set(s.novelFontSize, forKey: "jm.novelFontSize")
         d.set(s.novelMode, forKey: "jm.novelMode")

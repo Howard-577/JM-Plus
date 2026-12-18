@@ -2764,7 +2764,11 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        List(selection:$selected) {
+        Group {
+            if selecting {
+                HistorySelection(rows:entries.map { ($0.id,$0.entry.albumName ?? $0.id) },selected:$selected)
+            } else {
+            List {
             ForEach(entries) { item in
                 HStack {
                 Button {
@@ -2816,12 +2820,13 @@ struct HistoryView: View {
         .navigationDestination(isPresented:Binding(get:{ detailRow != nil },set:{ if !$0 { detailRow = nil } })) {
             if let item = detailRow { DetailView(albumId:item.albumId) }
         }
+            }
+        }
         .navigationTitle(shelfMode ? "最近阅读":"观看历史")
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $readerRoute) { route in
             ReaderView(route: route)
         }
-        .environment(\.editMode,.constant(selecting ? .active : .inactive))
         .searchable(text:$query,prompt:"搜索作品名称或编号")
         .onChange(of:query) { _ in selected.removeAll() }
         .toolbar {
@@ -2980,5 +2985,71 @@ private struct RecentStrip:View {
         }.padding(.bottom,14)
         .fullScreenCover(item:$route) { ReaderView(route:$0) }
         .navigationDestination(isPresented:Binding(get:{ !detail.isEmpty },set:{ if !$0 { detail = "" } })) { DetailView(albumId:detail) }
+    }
+}
+
+private struct HistorySelection:View {
+    let rows:[(String,String)]
+    @Binding var selected:Set<String>
+    @State private var first:Int?
+    @State private var end = 0
+    @State private var base = Set<String>()
+    @State private var direction = 0
+    @State private var offset:CGFloat = 0
+    private let height:CGFloat = 62
+    private func index(_ y:CGFloat) -> Int {
+        max(0,min(rows.count-1,Int((y-offset)/height)))
+    }
+    private func update(_ i:Int) {
+        guard let start = first, rows.indices.contains(start), rows.indices.contains(i) else { return }
+        end = i
+        let range = rows[min(i,start)...max(i,start)].map { $0.0 }
+        selected = base.contains(rows[start].0) ? base.subtracting(range) : base.union(range)
+    }
+    var body:some View {
+        ScrollViewReader { proxy in
+            GeometryReader { geo in
+                ScrollView {
+                    LazyVStack(spacing:0) {
+                        ForEach(rows.indices,id:\.self) { i in
+                            let item = rows[i]
+                            Button {
+                                if !selected.insert(item.0).inserted { selected.remove(item.0) }
+                            } label: {
+                                HStack {
+                                    Image(systemName:selected.contains(item.0) ? "checkmark.circle.fill":"circle")
+                                        .frame(width:52)
+                                    Text(item.1).lineLimit(2).foregroundStyle(.primary)
+                                    Spacer()
+                                }.frame(height:height).contentShape(Rectangle())
+                            }.id(i)
+                        }
+                    }
+                    .background(GeometryReader { g in
+                        let y = g.frame(in:.named("selectHistory")).minY
+                        Color.clear.onAppear { offset = y }.onChange(of:y) { offset = $0 }
+                    })
+                }
+                .overlay(alignment:.leading) {
+                    Color.clear.frame(width:52).contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance:0).onChanged { v in
+                            guard !rows.isEmpty else { return }
+                            if first == nil { base = selected; first = index(v.startLocation.y) }
+                            update(index(v.location.y))
+                            direction = v.location.y < 32 ? -1 : v.location.y > geo.size.height-32 ? 1 : 0
+                        }.onEnded { _ in first = nil; direction = 0 })
+                }
+                .coordinateSpace(name:"selectHistory")
+                .task(id:direction) {
+                    while direction != 0 && first != nil {
+                        do { try await Task.sleep(nanoseconds:160_000_000) } catch { return }
+                        let n = end+direction
+                        guard rows.indices.contains(n) else { return }
+                        update(n)
+                        proxy.scrollTo(n,anchor:direction > 0 ? .bottom : .top)
+                    }
+                }
+            }
+        }
     }
 }

@@ -49,7 +49,7 @@ private struct LocalThumbView: View {
 //  - type:   全部 / 漫画 / 小说 (chips) — imports are auto-classified by
 //    format at import time (CBZ/ZIP/PDF -> 漫画, EPUB/TXT -> 小说);
 //    JM downloads are always 漫画.
-// Cloud favorites deliberately stay on the profile tab.
+// ShelfHub hosts the cloud and local favorites view.
 
 private enum ShelfItem: Identifiable {
     case download(DownloadedRecord)
@@ -141,7 +141,7 @@ struct BookshelfView: View {
     @EnvironmentObject var downloads: DownloadManager
     @EnvironmentObject var library: LibraryStore
     @State private var readerRoute: ReaderRoute?
-    @State private var segment = 0        // 0 全部 1 下载 2 导入
+    let segment:Int        // 0 全部 1 下载 2 导入
     @State private var typeFilter = 0     // 0 全部 1 漫画 2 小说 (全部/导入 segments)
     @State private var dlCategory = "__all__"   // downloads segment: JM category filter
     @State private var showImporter = false
@@ -281,11 +281,7 @@ struct BookshelfView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 controls
-                if !selecting {
-                    NavigationLink { OfflineView() } label: {
-                        Label("离线章节与下载任务",systemImage:"arrow.down.circle").frame(minHeight:44)
-                    }
-                }
+                if segment == 1 { OfflineAlbums() }
                 if !shelf.lastImportStatus.isEmpty {
                     Text(shelf.lastImportStatus)
                         .font(.caption)
@@ -296,7 +292,7 @@ struct BookshelfView: View {
                 }
                 content
             }
-            .navigationTitle("书架")
+            .navigationTitle(segment == 1 ? "离线漫画":"本地导入").navigationBarTitleDisplayMode(.inline)
             .fullScreenCover(item: $readerRoute) { route in
                 ReaderView(route: route)
             }
@@ -313,7 +309,7 @@ struct BookshelfView: View {
                                 Label("多选", systemImage: "checkmark.circle")
                             }
                             .disabled(allItems.isEmpty)
-                            Button { showImporter = true } label: { Label("导入", systemImage: "plus") }
+                            if segment == 2 { Button { showImporter = true } label: { Label("导入", systemImage: "plus") } }
                         }
                     }
                 }
@@ -386,12 +382,6 @@ struct BookshelfView: View {
 
     private var controls: some View {
         VStack(spacing: 8) {
-            Picker("来源", selection: $segment) {
-                Text("全部").tag(0)
-                Text("下载").tag(1)
-                Text("导入").tag(2)
-            }
-            .pickerStyle(.segmented)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     if segment == 1 {
@@ -529,7 +519,7 @@ struct BookshelfView: View {
 
     private var emptyTitle: String {
         switch segment {
-        case 1: return "还没有下载的书"
+        case 1: return "暂无整本 PDF"
         case 2: return "还没有导入的书"
         default: return "书架还是空的"
         }
@@ -537,7 +527,7 @@ struct BookshelfView: View {
 
     private var emptyHint: String {
         switch segment {
-        case 1: return "在漫画详情页下载的书会出现在这里"
+        case 1: return "整本下载将显示在这里，分话下载按作品归组"
         case 2: return "点右上角导入自己的漫画或小说\n支持 CBZ / ZIP / PDF / EPUB / TXT"
         default: return "下载的书和导入的漫画、小说都会放在这里"
         }
@@ -1014,6 +1004,98 @@ struct NovelReaderView: View {
             }
             current = flat
             generation += 1
+        }
+    }
+}
+
+struct ShelfHub:View {
+    @AppStorage("shelf.section") private var selection = 0
+    @ObservedObject private var offline = OfflineLibrary.shared
+    @EnvironmentObject private var downloads:DownloadManager
+    private let names = ["最近阅读","我的收藏","离线漫画","本地导入","下载管理"]
+    private let icons = ["clock","star","books.vertical","folder","arrow.down.circle"]
+    private var count:Int {
+        offline.rows.filter { ["排队","下载中"].contains($0.state) }.count +
+        downloads.jobs.filter { $0.state == .working || $0.state == .queued }.count
+    }
+    @ViewBuilder private var page:some View {
+        switch selection {
+        case 1: FavoritesView()
+        case 2: BookshelfView(segment:1)
+        case 3: BookshelfView(segment:2)
+        case 4: NavigationStack { DownloadsView(embedded:true) }
+        default: NavigationStack { HistoryView(shelfMode:true).withDestinations() }
+        }
+    }
+    private func sections(_ wide:Bool) -> some View {
+        ForEach(names.indices,id:\.self) { i in
+            Button { selection = i } label: {
+                HStack(spacing:6) {
+                    if wide { Image(systemName:icons[i]).frame(width:24) }
+                    Text(names[i]).font(.subheadline.weight(.medium)).fixedSize()
+                    if wide { Spacer() }
+                    if i == 4 && count > 0 { Text("\(count)").font(.caption.bold()) }
+                }.padding(.horizontal,12).frame(minHeight:44)
+                .background(selection == i ? accentPink.opacity(0.15) : Color.clear,in:RoundedRectangle(cornerRadius:14))
+                .foregroundStyle(selection == i ? accentPink : Color.primary)
+            }.buttonStyle(.plain)
+        }
+    }
+    var body:some View {
+        GeometryReader { geo in
+            let wide = geo.size.width > geo.size.height && geo.size.width >= 900
+            let layout = wide ? AnyLayout(HStackLayout(spacing:0)) : AnyLayout(VStackLayout(spacing:0))
+            layout {
+                if wide {
+                    VStack(alignment:.leading,spacing:6) {
+                        Text("书架").font(.title.bold()).padding()
+                        sections(true)
+                        Spacer()
+                    }.padding(12).frame(width:206)
+                } else {
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack(spacing:4) { sections(false) }.padding(.horizontal,8)
+                            .frame(minWidth:geo.size.width)
+                    }.frame(height:52)
+                }
+                Divider()
+                page.id(selection).frame(maxWidth:.infinity,maxHeight:.infinity)
+            }
+        }
+    }
+}
+
+private struct OfflineAlbums:View {
+    @ObservedObject private var store = OfflineLibrary.shared
+    @EnvironmentObject private var library:LibraryStore
+    @State private var route:ReaderRoute?
+    var body:some View {
+        let groups = Dictionary(grouping:store.rows.filter { $0.state == "完成" },by:\.album)
+        if !groups.isEmpty {
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:12) {
+                    ForEach(groups.keys.sorted(),id:\.self) { id in
+                        let rows = (groups[id] ?? []).sorted { $0.sort < $1.sort }
+                        if let first = rows.first {
+                            Button {
+                                let progress = library.progressFor(albumId:id)
+                                let start = rows.first { $0.id == progress?.chapterId } ?? first
+                                let chapters = rows.map { ChapterRef(id:$0.id,name:$0.name,sort:$0.sort) }
+                                route = ReaderRoute(albumId:id,albumName:first.title,chapters:chapters,
+                                    startChapterId:start.id,startPage:progress?.chapterId == start.id ? progress?.page ?? 0 : 0,offline:true)
+                            } label: {
+                                VStack(alignment:.leading) {
+                                    Text(first.title).lineLimit(1).font(.headline)
+                                    Label("已下载 \(rows.count) 话 · 阅读",systemImage:"book")
+                                }.padding().frame(width:205,alignment:.leading)
+                                .background(accentPink.opacity(0.09),in:RoundedRectangle(cornerRadius:16))
+                            }
+                        }
+                    }
+                    NavigationLink("选章与导出") { OfflineView() }
+                }.padding(.horizontal)
+            }.frame(height:92)
+            .fullScreenCover(item:$route) { ReaderView(route:$0) }
         }
     }
 }

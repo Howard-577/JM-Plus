@@ -75,7 +75,7 @@ struct ReaderView: View {
     @State private var wide = Set<Int>()
     @State private var preferences = false
     @State private var restoring = false
-    private var readingWidth:CGFloat { max(1,size.width - (comments && sidePanel ? 360 : 0)) }
+    private var readingWidth:CGFloat { max(1,size.width - ((comments || details) && sidePanel ? 420 : 0)) }
     private var landscape: Bool { size.width > size.height }
     private var pairs: [[Int]] {
         ReaderLayout.groups(count:pages.count,double:spread && landscape && readingWidth >= 700,
@@ -92,6 +92,23 @@ struct ReaderView: View {
 
     @State private var comments = false
     @State private var directory = false
+    @State private var details = false
+    @State private var jump = false
+    @State private var entered = ""
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    private var info:some View {
+        NavigationStack {
+            DetailView(onRead:{ target in
+                details = false
+                if target.startChapterId != chapterId {
+                    Task { await openChapter(id:target.startChapterId,page:target.startPage) }
+                }
+            },albumId:route.albumId)
+            .withDestinations()
+            .toolbar { ToolbarItem(placement:.cancellationAction) { Button("关闭") { details = false } } }
+        }
+    }
     private var sidePanel:Bool { size.width > size.height && size.width >= 960 }
     private var discussion:some View {
         NavigationStack {
@@ -106,9 +123,12 @@ struct ReaderView: View {
                 ZStack {
                     content
                     if showChrome { chromeOverlay }
-                }.frame(maxWidth:.infinity)
+                }.animation(reduce ? nil : .easeOut(duration:0.19),value:showChrome)
+                .frame(maxWidth:.infinity)
                 if comments && sidePanel {
-                    discussion.frame(width:360)
+                    discussion.frame(width:420)
+                } else if details && sidePanel {
+                    info.frame(width:420)
                 }
             }
             if pullOver > 0 || coverFull { pullOverlay }
@@ -134,6 +154,20 @@ struct ReaderView: View {
         .sheet(isPresented:Binding(get:{ comments && !sidePanel },set:{ if !$0 && !sidePanel { comments = false } })) {
             discussion.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
         }
+        .sheet(isPresented:Binding(get:{ details && !sidePanel },set:{ if !$0 && !sidePanel { details = false } })) {
+            info.presentationDetents([.large])
+        }
+        .alert("跳转至第 1–\(pages.count) 页",isPresented:$jump) {
+            TextField("页码",text:$entered).keyboardType(.numberPad)
+            Button("跳转") {
+                guard let n = Int(entered), n > 0, n <= pages.count else { return }
+                currentPage = n-1
+                sliderValue = Double(n-1)
+                jumpTarget = n-1
+                saveProgress()
+            }.disabled((Int(entered) ?? 0) <= 0 || (Int(entered) ?? 0) > pages.count)
+            Button("取消",role:.cancel) {}
+        }
         .sheet(isPresented:$directory) {
             NavigationStack {
                 ChapterDirectory(chapters:chapters,current:chapterId) { ch in
@@ -145,11 +179,12 @@ struct ReaderView: View {
         .sheet(isPresented:$preferences) { NavigationStack { ReaderPreferences().toolbar {
             Button("完成") { preferences = false }
         } } }
-        .task(id:showChrome && hide && !preferences && !sliderEditing) {
-            guard showChrome && hide && !preferences && !sliderEditing else { return }
+        .task(id:showChrome && hide && !preferences && !sliderEditing && !jump && !directory && !comments && !details) {
+            guard showChrome && hide && !preferences && !sliderEditing && !jump && !directory && !comments && !details else { return }
             try? await Task.sleep(nanoseconds:3_000_000_000)
             if !Task.isCancelled { showChrome = false }
         }
+        .onChange(of:details) { _ in jumpTarget = currentPage }
         .onChange(of:comments) { _ in
             jumpTarget = currentPage
         }
@@ -159,6 +194,7 @@ struct ReaderView: View {
         .toolbar(.hidden, for: .navigationBar)
         .restoreSwipeBack()
         .swipeAnywhereBack(enabled: !sliderEditing && !paged) {
+            if details || comments { return }
             if Date().timeIntervalSince(sliderEditEndedAt) > 0.35 { dismiss() }
         }
         .onChange(of: readerRTL) { _ in
@@ -253,7 +289,7 @@ struct ReaderView: View {
                     Text("这一话加载失败，下拉或重进试试").foregroundColor(.gray)
                         .padding(.vertical, 60)
                 } else if !pages.isEmpty {
-                    Button("查看作品评论") { comments = true }.buttonStyle(.bordered)
+                    Button("查看作品评论") { details = false; comments = true }.buttonStyle(.bordered)
                     Text("— 本话完 —")
                         .foregroundColor(.gray).font(.footnote)
                         .padding(.vertical, 34)
@@ -329,47 +365,40 @@ struct ReaderView: View {
         withAnimation { displayIndex = next }
     }
 
+    private func toggleDetails() {
+        saveProgress()
+        comments = false
+        details.toggle()
+    }
     private var chromeOverlay: some View {
         VStack {
-            HStack(spacing: 10) {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.left").font(.headline)
-                        .padding(9).glassSurface(Circle(), interactive: true)
+            HStack(spacing:0) {
+                Button { dismiss() } label: { Image(systemName:"chevron.left").frame(width:44,height:44) }
+                    .accessibilityLabel("返回")
+                Button { toggleDetails() } label: {
+                    Text(chapterName.isEmpty ? route.albumName : chapterName).font(.subheadline.weight(.medium)).lineLimit(1)
                 }
-                Text(chapterName.isEmpty ? route.albumName : chapterName)
-                    .font(.subheadline).lineLimit(1)
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .glassSurface(RoundedRectangle(cornerRadius: 10))
-                Spacer()
-                Button { directory = true } label: {
-                    Image(systemName:"list.bullet").padding(10).glassSurface(Circle(),interactive:true)
-                }.accessibilityLabel("目录")
-                Button { comments.toggle() } label: {
-                    Image(systemName:"text.bubble").padding(10).glassSurface(Circle(),interactive:true)
-                }.accessibilityLabel("作品评论")
-                Button { preferences = true } label: {
-                    Image(systemName: "rectangle.split.2x1")
-                        .font(.subheadline)
-                        .padding(9)
-                        .glassSurface(Circle(), interactive: true)
-                }
-                Text(pages.isEmpty ? "" : "\(currentPage + 1) / \(pages.count)")
-                    .font(.caption)
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .glassSurface(RoundedRectangle(cornerRadius: 10))
+                Spacer(minLength:0)
+                Button { toggleDetails() } label: { Image(systemName:"info.circle").frame(width:44,height:44) }
+                    .accessibilityLabel("作品详情")
+                Button { directory = true } label: { Image(systemName:"list.bullet").frame(width:44,height:44) }
+                    .accessibilityLabel("目录")
+                Button { details = false; comments.toggle() } label: { Image(systemName:"text.bubble").frame(width:44,height:44) }
+                    .accessibilityLabel("作品评论")
+                Button { preferences = true } label: { Image(systemName:"gearshape").frame(width:44,height:44) }
+                    .accessibilityLabel("阅读设置")
             }
-            .foregroundColor(.white)
-            .padding(.horizontal, 12)
+            .padding(.horizontal,6).padding(.vertical,3)
+            .background(Color(uiColor:.systemBackground).opacity(solid ? 1 : 0.84),in:Capsule())
+            .glassSurface(Capsule()).padding(.horizontal,10)
             Spacer()
-            // Single slim row, about as tall as the round chrome buttons:
-            // prev / page count / slider / next (user-approved mock, 2026-11-03).
-            HStack(spacing: 10) {
-                Button("‹ 上一话") { stepChapter(-1) }
+            HStack(spacing:8) {
+                Button("上一话") { stepChapter(-1) }
                     .disabled(chapterIndex == nil || chapterIndex == 0)
                 if !pages.isEmpty {
-                    Text("\(currentPage + 1) / \(pages.count)")
-                        .font(.footnote).foregroundColor(accentPink)
-                        .fixedSize()
+                    Button { entered = ""; jump = true } label: {
+                        Text("\(Int(sliderValue)+1) / \(pages.count)").monospacedDigit().fixedSize().frame(minHeight:44)
+                    }
                     Slider(value: $sliderValue, in: 0...Double(max(pages.count - 1, 1)), step: 1) { editing in
                         sliderEditing = editing
                         if !editing {
@@ -382,14 +411,16 @@ struct ReaderView: View {
                     }
                     .tint(accentPink)
                 }
-                Button("下一话 ›") { stepChapter(1) }
+                Button("下一话") { stepChapter(1) }
                     .disabled(chapterIndex == nil || chapterIndex == chapters.count - 1)
             }
-            .font(.subheadline).foregroundColor(.white)
-            .padding(.horizontal, 16).padding(.vertical, 10)
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal,16).padding(.vertical,3)
+            .background(Color(uiColor:.systemBackground).opacity(solid ? 1 : 0.84),in:Capsule())
             .glassSurface(RoundedRectangle(cornerRadius: 30))
             .padding(.horizontal, 10).padding(.bottom, 8)
         }
+        .buttonStyle(.plain).foregroundStyle(.primary)
         .transition(.opacity)
     }
 

@@ -145,11 +145,13 @@ struct ColumnButton: View {
     @AppStorage("plus.autoGrid") private var auto = true
     @EnvironmentObject var appState: AppState
     var body: some View {
-        Button {
-            if auto { auto = false } else { appState.cycleColumns() }
+        Menu {
+            Button("自动") { auto = true }
+            ForEach(2...4,id:\.self) { n in
+                Button("\(n) 列") { auto = false; appState.gridColumns = n }
+            }
         } label: {
-            Text(auto ? "自动" : "\(appState.gridColumns)列")
-                .font(.subheadline).fontWeight(.semibold)
+            Image(systemName:"square.grid.2x2").accessibilityLabel("封面列数")
         }
     }
 }
@@ -275,9 +277,6 @@ struct HomeView: View {
                     .font(.caption).foregroundColor(.secondary)
             }
             Spacer()
-            NavigationLink { SettingsView() } label: {
-                Image(systemName:"gearshape").frame(width:44,height:44)
-            }.accessibilityLabel("设置")
             NavigationLink {
                 DownloadsView(embedded: true)
             } label: {
@@ -765,7 +764,7 @@ struct SearchView: View {
                     }.buttonStyle(.bordered)
                 }
                 if source == "jm" {
-                VStack(spacing: 6) {
+                VStack(spacing: 14) {
                     chipRow(label: "类型",
                             options: [(0, "全部"), (1, "作品"), (2, "作者"), (3, "标签"), (4, "人物")],
                             selection: $searchMainTag)
@@ -774,7 +773,7 @@ struct SearchView: View {
                             selection: $searchOrder)
                 }
                 .padding(.horizontal, 12)
-                .padding(.bottom, 8)
+                .padding(.top,14).padding(.bottom,14)
 
                 }
                 if source != "jm" && searched {
@@ -840,7 +839,7 @@ struct SearchView: View {
         .onChange(of: searchMainTag) { _ in if searched { runSearch(query) } }
         .onAppear {
             if appState.pendingSearch != nil { activate() }
-            else if appState.searchFocusToken > 0 && !searched && path.isEmpty { focused = true }
+
         }
     }
 
@@ -872,7 +871,7 @@ struct SearchView: View {
         } else {
             query = ""
             resetSearch()
-            focused = true
+            focused = false
         }
     }
 
@@ -903,13 +902,14 @@ struct SearchView: View {
     }
 
     private var historyView: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
             if !history.items.isEmpty {
                 HStack {
                     Text("搜索历史").font(.subheadline).foregroundColor(.secondary)
                     Spacer()
                     Button("清空") { confirmClear = true }.font(.caption)
                 }
+                .padding(.bottom,6)
                 ForEach(history.items,id:\.self) { word in
                     HStack {
                         Button { runSearch(word) } label: {
@@ -1175,6 +1175,7 @@ struct LoginView: View {
 // MARK: - favorites (local + account)
 
 struct FavoritesView: View {
+    var profile = false
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var account: AccountStore
@@ -1199,18 +1200,21 @@ struct FavoritesView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if profile {
                     accountHeader
                     ProfileStatsCard()
                     CheckinCard()
                     ReadingStatsCard()
                     historyEntry
                     HStack(spacing:18) {
-                        NavigationLink { DownloadsView(embedded:true) } label: { Label("下载",systemImage:"arrow.down.circle") }
+                        NavigationLink { AccountTools() } label: { Label("账号",systemImage:"person.circle") }
                         if account.isLoggedIn {
                             NavigationLink { CloudList(kind:"album_tracking",title:"追踪") } label: { Label("追踪",systemImage:"bell") }
                             NavigationLink { CloudList(kind:"notifications",title:"信箱") } label: { Label("信箱",systemImage:"envelope") }
                         }
                     }.padding().frame(maxWidth:.infinity).glassSurface(Capsule()).padding(.horizontal)
+                    } else {
+                    if !account.isLoggedIn { accountHeader }
                     favControls
                     if account.isLoggedIn {
                         folderChips
@@ -1271,10 +1275,11 @@ struct FavoritesView: View {
                         VStack(spacing: 10) {
                             Image(systemName: "star").font(.largeTitle).foregroundColor(.secondary)
                             Text("还没有收藏").foregroundColor(.secondary)
-                            Text("在详情页点右上角的星星就能收藏").font(.caption).foregroundColor(.secondary)
+                            Text("在作品详情页点击收藏").font(.caption).foregroundColor(.secondary)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.top, 50)
+                    }
                     }
                 }
                 .padding(.bottom, 20)
@@ -1283,22 +1288,13 @@ struct FavoritesView: View {
                 if selecting { batchBar }
             }
             .tabMinimizeOnScroll()
-            .navigationTitle("个人")
-                                    .toolbar {
-                                        ToolbarItem(placement: .topBarTrailing) {
-                                            HStack(spacing: 14) {
-                                                ColumnButton()
-                                                NavigationLink {
-                                                    SettingsView()
-                                                } label: {
-                                                    Image(systemName: "gearshape")
-                                                }
-                                            }
-                                        }
-                                    }
+            .navigationTitle(profile ? "个人":"我的收藏")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.topBarTrailing) { if !profile { ColumnButton() } } }
             .withDestinations()
             .sheet(isPresented: $showLogin) { LoginView() }
             .task(id: account.username) {
+                guard !profile else { return }
                 await account.ensureCloudCache()
                 if !sortNewest { await account.loadAllCloud() }
             }
@@ -1524,6 +1520,10 @@ struct FavoritesView: View {
 // MARK: - detail
 
 struct DetailView: View {
+    var onRead:((ReaderRoute)->Void)? = nil
+    private func startReading(_ target:ReaderRoute) {
+        if let onRead { onRead(target) } else { readerRoute = target }
+    }
     let albumId: String
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var library: LibraryStore
@@ -1640,8 +1640,8 @@ struct DetailView: View {
             } else if section == 1 {
                 ChapterDirectory(chapters:d.chapters,current:library.progressFor(albumId:d.id)?.chapterId) { ch in
                     let pos = library.progressFor(albumId:d.id)
-                    readerRoute = ReaderRoute(albumId:d.id,albumName:d.name,chapters:d.chapters,startChapterId:ch.id,
-                        startPage:pos?.chapterId == ch.id ? pos?.page ?? 0 : 0)
+                    startReading(ReaderRoute(albumId:d.id,albumName:d.name,chapters:d.chapters,startChapterId:ch.id,
+                        startPage:pos?.chapterId == ch.id ? pos?.page ?? 0 : 0))
                 }
             } else {
                 CommentsView(albumId:d.id)
@@ -1827,7 +1827,7 @@ struct DetailView: View {
         let targetPage = (prog != nil && prog!.chapterId == targetChapter) ? prog!.page : 0
         let route = ReaderRoute(albumId: d.id, albumName: d.name, chapters: d.chapters,
                                 startChapterId: targetChapter, startPage: targetPage)
-        return Button { readerRoute = route } label: {
+        return Button { startReading(route) } label: {
             Text(prog == nil ? "开始阅读" : "继续阅读 · \(prog!.chapterName) 第\(prog!.page + 1)页")
                 .font(.headline).foregroundColor(.white)
                 .frame(maxWidth: .infinity).padding(.vertical, 13)
@@ -2736,6 +2736,8 @@ struct AuthorWorksView: View {
 
 // MARK: - 观看历史（数据来自 LibraryStore.progress：阅读器一直在记录的续读进度）
 struct HistoryView: View {
+    var shelfMode = false
+    @State private var detailRow:Row?
     @EnvironmentObject var library: LibraryStore
     @State private var showClearConfirm = false
     @State private var readerRoute: ReaderRoute?
@@ -2761,6 +2763,7 @@ struct HistoryView: View {
     var body: some View {
         List {
             ForEach(entries) { item in
+                HStack {
                 Button {
                     readerRoute = ReaderRoute(
                         albumId: item.albumId,
@@ -2789,6 +2792,11 @@ struct HistoryView: View {
                     .padding(.vertical, 2)
                 }
                 .buttonStyle(.plain)
+                Spacer()
+                Button { detailRow = item } label: {
+                    Image(systemName:"info.circle").frame(width:44,height:44)
+                }.buttonStyle(.borderless).accessibilityLabel("作品详情")
+                }
                 .swipeActions(edge: .trailing) {
                     Button(role: .destructive) {
                         library.removeProgress(albumId: item.albumId)
@@ -2798,7 +2806,10 @@ struct HistoryView: View {
                 }
             }
         }
-        .navigationTitle("观看历史")
+        .navigationDestination(isPresented:Binding(get:{ detailRow != nil },set:{ if !$0 { detailRow = nil } })) {
+            if let item = detailRow { DetailView(albumId:item.albumId) }
+        }
+        .navigationTitle(shelfMode ? "最近阅读":"观看历史")
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $readerRoute) { route in
             ReaderView(route: route)

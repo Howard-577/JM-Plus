@@ -27,6 +27,16 @@ struct RemoteImage: View {
     }
 }
 
+enum CoverLayout {
+    static let gutter:CGFloat = 12
+    static let margin:CGFloat = 16
+    static let row:CGFloat = 16
+    static let radius:CGFloat = 10
+    static func distinct(_ items:[Comic]) -> [Comic] {
+        var seen = Set<String>()
+        return items.filter { seen.insert($0.id).inserted }
+    }
+}
 struct ComicCell: View {
     let comic: Comic
     var columns: Int = 2
@@ -36,10 +46,12 @@ struct ComicCell: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            RemoteImage(path: ImagePipe.coverPath(albumId: comic.id), targetWidth: 400)
-                .aspectRatio(3 / 4, contentMode: .fill)
-                .clipped()
-                .cornerRadius(columns >= 4 ? 7 : 10)
+            Color.clear.aspectRatio(3 / 4, contentMode: .fit)
+                .overlay {
+                    RemoteImage(path: ImagePipe.coverPath(albumId: comic.id), targetWidth: 400)
+                        .allowsHitTesting(false)
+                }
+                .clipShape(RoundedRectangle(cornerRadius:CoverLayout.radius))
                 .overlay(alignment: .topLeading) {
                     if columns <= 3 && !comic.categoryTitle.isEmpty {
                         Text(comic.categoryTitle)
@@ -60,12 +72,12 @@ struct ComicCell: View {
             Text(comic.name)
                 .font(columns >= 4 ? .caption2 : (columns == 3 ? .caption : .subheadline))
                 .fontWeight(.semibold)
-                .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 5)
+                .lineLimit(2,reservesSpace:true).frame(maxWidth: .infinity, alignment: .topLeading)
+                .padding(.top, 6)
             if columns <= 3 {
                 Text(comic.author)
                     .font(.caption2).foregroundColor(.secondary)
-                    .lineLimit(1).padding(.top, 2)
+                    .lineLimit(1,reservesSpace:true).padding(.top, 3)
             }
         }
     }
@@ -97,10 +109,10 @@ struct ComicGrid: View {
     var body: some View {
         let cols = columnsOverride ?? appState.gridColumns
         let layout = columnsOverride == nil && autoGrid
-            ? [GridItem(.adaptive(minimum: 145), spacing: 10)]
-            : Array(repeating: GridItem(.flexible(), spacing: cols >= 4 ? 8 : 13), count: max(1,cols))
+            ? [GridItem(.adaptive(minimum: 145), spacing: CoverLayout.gutter)]
+            : Array(repeating: GridItem(.flexible(), spacing: CoverLayout.gutter), count: max(1,cols))
         let shown = applyBlockFilter ? blockStore.visible(items) : items
-        LazyVGrid(columns: layout, spacing: cols >= 4 ? 12 : 18) {
+        LazyVGrid(columns: layout, spacing: CoverLayout.row) {
 
             ForEach(shown) { comic in
                 if selecting {
@@ -134,7 +146,7 @@ struct ComicGrid: View {
                 }
             }
         }
-        .padding(.horizontal, cols >= 4 ? 10 : 14)
+        .padding(.horizontal, CoverLayout.margin)
         .task(id: applyBlockFilter ? items.map(\.id).joined(separator: ",") : "") {
             if applyBlockFilter { blockStore.prefetch(items) }
         }
@@ -203,6 +215,8 @@ struct HomeView: View {
     /// Any non-JM value shows the wnacg source.
     @AppStorage("home.source") private var homeSource = "jm"
 
+    @State private var compactHeader = false
+    @Environment(\.accessibilityReduceMotion) private var reduceHeader
     private var channels: [HomeChannel] {
         [.recommend, .latest, .ai, .ranking] + cats.map { .category($0) }
     }
@@ -210,7 +224,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                header
+                if !compactHeader { header.transition(.move(edge:.top).combined(with:.opacity)) }
                 sourcePicker
                 if homeSource != "jm" {
                     WnacgHomeView()
@@ -233,8 +247,15 @@ struct HomeView: View {
                 .id(channel.id)
                 }
             }
+            .simultaneousGesture(DragGesture(minimumDistance:24).onEnded { gesture in
+                let delta = gesture.translation
+                guard abs(delta.height) > max(32,abs(delta.width)*1.5) else { return }
+                withAnimation(reduceHeader ? nil : .easeOut(duration:0.18)) { compactHeader = delta.height < 0 }
+            })
+            .onChange(of:channel.id) { _ in compactHeader = false }
+            .onChange(of:homeSource) { _ in compactHeader = false }
             .toolbar(.hidden, for: .navigationBar)
-                                    .withDestinations()
+            .withDestinations()
         }
         .task {
             if cats.isEmpty {
@@ -249,7 +270,7 @@ struct HomeView: View {
             Text("紳士").tag("wnacg")
         }
         .pickerStyle(.segmented)
-        .padding(.horizontal, 14).padding(.bottom, 8)
+        .padding(.horizontal, CoverLayout.margin).padding(.bottom, 8)
     }
 
     private var greeting: String {
@@ -270,7 +291,7 @@ struct HomeView: View {
             } label: {
                 Image("AvatarArt")
                     .resizable().aspectRatio(contentMode: .fill)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 44, height: 44)
                     .clipShape(Circle())
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
             }
@@ -286,8 +307,8 @@ struct HomeView: View {
             } label: {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: "arrow.down.circle")
-                        .font(.system(size: 19))
-                        .padding(9)
+                        .font(.title3)
+                        .frame(width:44,height:44).contentShape(Circle())
                         .glassSurface(Circle(), interactive: true)
                     if downloads.jobs.contains(where: { $0.state == .working || $0.state == .queued }) {
                         Circle().fill(accentPink).frame(width: 9, height: 9).offset(x: 1, y: -1)
@@ -296,7 +317,7 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 6)
+        .padding(.horizontal, CoverLayout.margin).padding(.top, 8).padding(.bottom, 6)
     }
 
     private var channelStrip: some View {
@@ -323,7 +344,7 @@ struct HomeView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 4)
+                .padding(.horizontal, CoverLayout.margin).padding(.vertical, 4)
             }
         }
         .padding(.bottom, 4)
@@ -411,7 +432,7 @@ struct FeedView: View {
 /// Recommend channel: curated shelves from `promote` + a random-recommend grid.
 struct RecommendView: View {
     @State private var resume:ReaderRoute?
-    @AppStorage("plus.carousel") private var carousel = false
+
     @EnvironmentObject var app:AppState
     @EnvironmentObject var library:LibraryStore
     @EnvironmentObject var blockStore: BlockTagStore
@@ -464,13 +485,6 @@ struct RecommendView: View {
                             }.padding(.horizontal)
                             .fullScreenCover(item:$resume) { ReaderView(route:$0) }
                         }
-                    if carousel, let first = sections.first {
-                        TabView {
-                            ForEach(blockStore.visible(first.items).prefix(8)) { comic in
-                                NavigationLink(value:comic.id) { ComicCell(comic:comic,columns:3).frame(width:145) }
-                            }
-                        }.tabViewStyle(.page).frame(height:275)
-                    }
                     ScrollView(.horizontal,showsIndicators:false) {
                         HStack {
                             ForEach(["冒险","奇幻","科幻","日常","悬疑","喜剧"],id:\.self) { tag in
@@ -576,17 +590,17 @@ struct ShelfRow: View {
     let section: PromoSection
     @EnvironmentObject var blockStore: BlockTagStore
     var body: some View {
-        let shown = blockStore.visible(section.items)
+        let shown = CoverLayout.distinct(blockStore.visible(section.items))
         if !shown.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
                 NavigationLink {
                     PromoGrid(title:section.title,section:String(section.id.prefix(while:{$0 != "-"})),initial:shown)
                 } label: {
-                    HStack { Text(section.title).font(.headline); Spacer(); Text("查看更多 ›").font(.subheadline) }
+                    HStack { Text(section.title).font(.headline); Spacer(); Text("查看更多").font(.subheadline); Image(systemName:"chevron.forward").font(.caption.weight(.semibold)) }
                 }
                     .padding(.horizontal, 16)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 12) {
+                    HStack(alignment: .top, spacing: CoverLayout.gutter) {
                         ForEach(shown) { comic in
                             NavigationLink(value: comic.id) {
                                 ComicCell(comic: comic, columns: 3)
@@ -1450,7 +1464,7 @@ struct FavoritesView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .glassSurface(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .padding(.horizontal, 12).padding(.bottom, 6)
+        .padding(.horizontal, CoverLayout.margin).padding(.bottom, 6)
     }
 
     private func downloadSelected() {
@@ -1540,7 +1554,7 @@ struct FavoritesView: View {
         .padding(14)
         .background(Color.white.opacity(0.06))
         .cornerRadius(12)
-        .padding(.horizontal, 14).padding(.top, 12)
+        .padding(.horizontal, CoverLayout.margin).padding(.top, 12)
     }
 
     private func sectionTitle(_ s: String) -> some View {
@@ -2020,7 +2034,7 @@ struct StorageView: View {
             Text(value)
                 .font(.system(.subheadline, design: .rounded).weight(.semibold))
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, CoverLayout.margin)
         .padding(.vertical, 10)
     }
 
@@ -2061,7 +2075,7 @@ struct ReadingStatsCard: View {
                 }
             }
         }
-        .padding(.vertical, 13).padding(.horizontal, 14)
+        .padding(.vertical, 13).padding(.horizontal, CoverLayout.margin)
         .glassSurface(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.top, 14)
@@ -2122,7 +2136,7 @@ struct ProfileStatsCard: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundColor(accentPink)
         }
-        .padding(.vertical, 13).padding(.horizontal, 14)
+        .padding(.vertical, 13).padding(.horizontal, CoverLayout.margin)
         .glassSurface(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.top, 14)
@@ -2146,7 +2160,7 @@ struct ProfileStatsCard: View {
                 stat("可收藏数量", "\(s.favoritesCount)/\(s.favoritesMax)")
             }
         }
-        .padding(.vertical, 13).padding(.horizontal, 14)
+        .padding(.vertical, 13).padding(.horizontal, CoverLayout.margin)
         .glassSurface(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.top, 14)
@@ -2214,7 +2228,7 @@ struct SettingsView: View {
                         BackupRestoreView()
                     }
                     Divider().padding(.leading, 52)
-                    navRow(icon: "slider.horizontal.3", title: "外观、网络与隐私", value: "Plus") {
+                    navRow(icon: "slider.horizontal.3", title: "外观、网络与隐私", value: nil) {
                         PlusSettings()
                     }
                     Text("JMReader Plus · " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))

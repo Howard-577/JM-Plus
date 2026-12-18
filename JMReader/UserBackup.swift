@@ -42,7 +42,7 @@ struct UserBackupSettings: Codable {
         "theme":0...7,"appearance":(-1)...1,"width":50...100,"gap":0...24,"next":0...12,
         "ahead":0...12,"disk":256...4096,"bg":0...2
     ]
-    static let toggles = ["double","cover","offset","hide","pull","zoom","autoGrid","carousel","wifi"]
+    static let toggles = ["double","cover","offset","hide","pull","zoom","autoGrid","wifi"]
     var readerMode: String = "scroll"
     var readerRTL: Bool = false
     var novelFontSize: Double = 18

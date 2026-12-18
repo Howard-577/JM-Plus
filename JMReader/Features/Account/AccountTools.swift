@@ -51,6 +51,47 @@ struct CloudRow:Identifiable {
     var title:String
     var body:String
     var read:Bool
+    struct Target {
+        let name:String
+        let album:String
+    }
+    var links:[Target] = []
+}
+
+private struct MailContent:View {
+    let row:CloudRow
+    @State private var album:String?
+    private var message:AttributedString {
+        var result = AttributedString()
+        var tail = row.body[...]
+        for link in row.links {
+            guard let range = tail.range(of:link.name) else { continue }
+            result.append(AttributedString(String(tail[..<range.lowerBound])))
+            var name = AttributedString(link.name)
+            name.link = URL(string:"jmreader://album/"+link.album)
+            name.foregroundColor = Color.blue
+            result.append(name)
+            tail = tail[range.upperBound...]
+        }
+        result.append(AttributedString(String(tail)))
+        return result
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text(row.title).bold()
+            Text(message).font(.subheadline).textSelection(.enabled)
+                .environment(\.openURL,OpenURLAction { url in
+                    guard url.scheme == "jmreader",url.host == "album" else { return .discarded }
+                    album = url.lastPathComponent
+                    return .handled
+                })
+        }.frame(maxWidth:.infinity,alignment:.leading)
+        .background {
+            NavigationLink(isActive:Binding(get:{ album != nil },set:{ if !$0 { album = nil } })) {
+                if let album { DetailView(albumId:album) }
+            } label: { EmptyView() }.hidden()
+        }
+    }
 }
 
 struct CloudList:View {
@@ -68,10 +109,7 @@ struct CloudList:View {
         List {
             ForEach(items) { row in
                 if kind == "notifications" {
-                    VStack(alignment:.leading) {
-                        Text(row.title).bold()
-                        Text(row.body)
-                    }
+                    MailContent(row:row)
                 } else {
                     NavigationLink { DetailView(albumId:row.id) } label: {
                         Text(row.title.isEmpty ? row.id : row.title)
@@ -223,10 +261,7 @@ struct ServiceTabs:View {
                     if rows.isEmpty { Text("暂无记录").foregroundStyle(.secondary) }
                     ForEach(rows.prefix(5)) { row in
                         if active == mail {
-                            VStack(alignment:.leading,spacing:4) {
-                                Text(row.title).bold()
-                                Text(row.body).font(.subheadline).textSelection(.enabled)
-                            }.frame(maxWidth:.infinity,alignment:.leading)
+                            MailContent(row:row)
                         } else {
                             NavigationLink { DetailView(albumId:row.id) } label: {
                                 HStack {

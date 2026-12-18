@@ -8,12 +8,21 @@ enum PrivateMode {
 
 // A scene-local window covers presented sheets and full screen readers too.
 struct PrivacyManager: UIViewRepresentable {
+    static let now = Notification.Name("JMReader.LockNow")
+    static func shouldLock(elapsed:TimeInterval,delay:Int)->Bool {
+        elapsed >= Double(max(0,delay))
+    }
     func makeUIView(context: Context) -> Shield { Shield() }
     func updateUIView(_ uiView: Shield, context: Context) {}
 
     final class Shield: UIView {
         private var shieldWindow: UIWindow?
-        private var left: Date?
+        private var left: TimeInterval?
+        private var prompt = true
+        private let button = UIButton(type:.system)
+        private let blur = UIVisualEffectView(effect:UIBlurEffect(style:.systemThickMaterialDark))
+        private let dim = UIView()
+        private var active:Bool { window?.windowScene?.activationState == .foregroundActive }
         private var locked = false
         private var auth: LAContext?
         private var requiresAuth: Bool { UserDefaults.standard.bool(forKey:"plus.lock") }
@@ -24,9 +33,27 @@ struct PrivacyManager: UIViewRepresentable {
             let screen = UIWindow(windowScene:scene)
             screen.windowLevel = .alert + 1
             let controller = UIViewController()
-            controller.view.backgroundColor = .systemBackground
-            let button = UIButton(type:.system)
-            button.setTitle("解锁阅读器",for:.normal)
+            screen.backgroundColor = .clear
+            controller.view.backgroundColor = .black
+            for layer in [blur,dim] {
+                layer.frame = controller.view.bounds
+                layer.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+                controller.view.addSubview(layer)
+            }
+            dim.backgroundColor = UIColor.black.withAlphaComponent(0.52)
+            var config = UIButton.Configuration.filled()
+            if #available(iOS 26.0,*) { config = .prominentGlass() }
+            config.title = "解锁阅读器"
+            config.image = UIImage(systemName:"lock.fill",withConfiguration:UIImage.SymbolConfiguration(pointSize:32))
+            config.imagePlacement = .top
+            config.imagePadding = 12
+            config.buttonSize = .large
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+                var result = attributes
+                result.font = UIFont.preferredFont(forTextStyle:.title2)
+                return result
+            }
+            button.configuration = config
             button.addTarget(self,action:#selector(unlock),for:.touchUpInside)
             button.translatesAutoresizingMaskIntoConstraints = false
             controller.view.addSubview(button)
@@ -40,25 +67,51 @@ struct PrivacyManager: UIViewRepresentable {
                          (UIScene.didActivateNotification,#selector(activate))] {
                 NotificationCenter.default.addObserver(self,selector:pair.1,name:pair.0,object:scene)
             }
+            NotificationCenter.default.addObserver(self,selector:#selector(lockNow),name:PrivacyManager.now,object:nil)
             hideContent()
             if scene.activationState == .foregroundActive { activate() }
         }
         @objc func hideContent() {
-            shieldWindow?.isHidden = !(requiresAuth || UserDefaults.standard.object(forKey:"plus.shield") as? Bool != false)
+            let defaults = UserDefaults.standard
+            let useBlur = defaults.bool(forKey:"plus.blur") && !UIAccessibility.isReduceTransparencyEnabled
+            button.isHidden = true
+            blur.isHidden = !useBlur
+            dim.isHidden = !useBlur
+            shieldWindow?.rootViewController?.view.backgroundColor = useBlur ? .clear : .black
+            shieldWindow?.isHidden = !(locked || requiresAuth || defaults.object(forKey:"plus.shield") as? Bool != false)
         }
         @objc func background() {
-            left = Date()
+            left = ProcessInfo.processInfo.systemUptime
+            if locked { prompt = true }
             auth?.invalidate()
             auth = nil
             hideContent()
         }
+        @objc func lockNow() {
+            guard requiresAuth else { return }
+            locked = true
+            prompt = true
+            if active { activate() } else { hideContent() }
+        }
         @objc func activate() {
-            if let date = left, requiresAuth,
-               Date().timeIntervalSince(date) >= Double(UserDefaults.standard.integer(forKey:"plus.delay")) {
+            if !requiresAuth { locked = false }
+            if let start = left, requiresAuth,
+               PrivacyManager.shouldLock(elapsed:ProcessInfo.processInfo.systemUptime-start,
+                                         delay:UserDefaults.standard.integer(forKey:"plus.delay")) {
                 locked = true
+                prompt = true
             }
             left = nil
             shieldWindow?.isHidden = !locked
+            guard locked else { return }
+            blur.isHidden = true
+            dim.isHidden = true
+            shieldWindow?.rootViewController?.view.backgroundColor = .black
+            button.isHidden = false
+            if prompt && auth == nil {
+                prompt = false
+                DispatchQueue.main.async { [weak self] in self?.unlock() }
+            }
         }
         @objc func unlock() {
             guard auth == nil, locked, window?.windowScene?.activationState == .foregroundActive else { return }
@@ -70,7 +123,10 @@ struct PrivacyManager: UIViewRepresentable {
                     self.auth = nil
                     if success {
                         self.locked = false
+                        self.button.isHidden = true
                         self.shieldWindow?.isHidden = self.window?.windowScene?.activationState != .foregroundActive
+                    } else {
+                        self.button.configuration?.title = "验证未通过，重新解锁"
                     }
                 }
             }

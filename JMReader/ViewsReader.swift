@@ -13,13 +13,13 @@ struct ReaderRoute: Hashable, Identifiable {
 }
 
 
-private final class ReadingCursor {
+final class ReadingCursor {
     var point:ReadingPoint?
     var loaded = Set<String>()
     var lastMotion = Date()
     var sample:((Double)->ReadingPoint?)?
 }
-private struct Strip: UIViewRepresentable {
+struct Strip: UIViewRepresentable {
     let chapters:[ChapterData]
     let width:Double
     let gap:Double
@@ -43,7 +43,7 @@ private struct Strip: UIViewRepresentable {
         var spec:Strip?
         var rows = [Row]()
         var ratios = [String:CGFloat]()
-        var hosts = [String:UIHostingController<ReaderPageView>]()
+        private var hosts = [String:UIHostingController<ReaderPageView>]()
         var labels = [UIButton]()
         var oldSize = CGSize.zero
         var busy = false
@@ -63,6 +63,14 @@ private struct Strip: UIViewRepresentable {
             super.layoutSubviews()
             if oldSize != bounds.size { rebuild() }
             else { displayRows() }
+        }
+        func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+            guard let current = point(0.25),
+                  let first = rows.first(where: { $0.point.chapter == current.chapter }) else { return false }
+            pending = nil
+            let y = max(0, min(first.frame.minY, contentSize.height - bounds.height))
+            setContentOffset(CGPoint(x:0,y:y),animated:false)
+            return false
         }
         func point(_ at:Double)->ReadingPoint? {
             let y = contentOffset.y + oldSize.height * at
@@ -517,30 +525,43 @@ struct ReaderView: View {
         saveProgress()
         if route.secondary == nil { toggle(.info) }
     }
+    private func tool(_ symbol:String,_ name:String,action:@escaping ()->Void) -> some View {
+        Button(action:action) {
+            Image(systemName:symbol).frame(width:44,height:44).contentShape(Rectangle())
+        }.accessibilityLabel(Text(name))
+    }
     private var chromeOverlay: some View {
         VStack {
-            HStack(spacing:0) {
-                Button { dismiss() } label: { Image(systemName:"chevron.left").frame(width:44,height:44) }
-                    .accessibilityLabel("返回")
-                Button { toggleDetails() } label: {
-                    Text(chapterName.isEmpty ? route.albumName : chapterName).font(.subheadline.weight(.medium)).lineLimit(1)
-                }
+            HStack(spacing:8) {
+                Button { dismiss() } label: {
+                    Image(systemName:"chevron.backward").font(.title3.weight(.semibold))
+                        .frame(width:44,height:44).contentShape(Circle())
+                }.glassSurface(Circle(),interactive:true).accessibilityLabel("返回")
+                Text(chapterName.isEmpty ? route.albumName : chapterName)
+                    .font(.headline).lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth:readingWidth/2,alignment:.leading)
+                    .padding(.horizontal,10).frame(height:44)
+                    .background(.regularMaterial,in:Capsule()).allowsHitTesting(false)
                 Spacer(minLength:0)
-                if route.secondary == nil {
-                Button { toggleDetails() } label: { Image(systemName:"info.circle").frame(width:44,height:44) }
-                    .accessibilityLabel("作品详情")
-                Button { toggle(.directory) } label: { Image(systemName:"list.bullet").frame(width:44,height:44) }
-                    .accessibilityLabel("目录")
-                Button { toggle(.comments) } label: { Image(systemName:"text.bubble").frame(width:44,height:44) }
-                    .accessibilityLabel("作品评论")
-                }
-                Button { toggle(.marks) } label: { Image(systemName:"bookmark").frame(width:44,height:44) }.accessibilityLabel("书签")
-                Button { toggle(.settings) } label: { Image(systemName:"gearshape").frame(width:44,height:44) }
-                    .accessibilityLabel("阅读设置")
-            }
-            .padding(.horizontal,6).padding(.vertical,3)
-            .background(Color(uiColor:.systemBackground).opacity(solid ? 1 : 0.84),in:Capsule())
-            .glassSurface(Capsule()).padding(.horizontal,10)
+                HStack(spacing:4) {
+                    if route.secondary == nil {
+                        tool("info.circle","作品详情") { toggleDetails() }
+                        tool("list.bullet","目录") { toggle(.directory) }
+                        if readingWidth >= 520 { tool("text.bubble","作品评论") { toggle(.comments) } }
+                    }
+                    tool("bookmark","书签") { toggle(.marks) }
+                    if readingWidth < 520 && route.secondary == nil {
+                        Menu {
+                            Button("作品评论") { toggle(.comments) }
+                            Button("阅读设置") { toggle(.settings) }
+                        } label: {
+                            Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle())
+                        }.accessibilityLabel("更多")
+                    } else { tool("gearshape","阅读设置") { toggle(.settings) } }
+                }.font(.title3).fixedSize().padding(.horizontal,4)
+                    .background(solid ? Color(uiColor:.systemBackground) : Color.clear,in:Capsule())
+                    .glassSurface(Capsule())
+            }.padding(.horizontal,12)
             Spacer()
             HStack(spacing:8) {
                 Button("上一话") { stepChapter(-1) }

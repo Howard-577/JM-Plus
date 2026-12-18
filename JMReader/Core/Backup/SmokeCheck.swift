@@ -17,7 +17,28 @@ enum SmokeCheck {
             precondition(tracks.first?.id == "123")
             let mail = try JMClient.serviceRows(["data":[["notificationId":"7","is_read":1,"content":[["comicTitle":"sample","updateDate":"2026"]]]]],kind:"notifications")
             precondition(mail.first?.read == true && mail.first?.body.contains("sample") == true)
+            let updates = try JMClient.serviceRows(["data":[["id":"98","content":[
+                ["comicTitle":"first","comicId":123],["comicTitle":"second","url":"/album/456/name"],
+                ["comicTitle":"third","id":789],["comicTitle":"plain 999"]]]]],kind:"notifications")
+            precondition(updates.first?.links.map(\.album) == ["123","456"])
+            precondition(mail.first?.links.isEmpty == true)
+            precondition(PrivacyManager.shouldLock(elapsed:0,delay:0))
+            precondition(!PrivacyManager.shouldLock(elapsed:59,delay:60))
+            precondition(PrivacyManager.shouldLock(elapsed:60,delay:60))
+            let canvas = Strip.Canvas(frame:CGRect(x:0,y:0,width:400,height:600))
+            canvas.oldSize = canvas.bounds.size
+            canvas.contentSize = CGSize(width:400,height:2400)
+            canvas.rows = (0..<4).map { i in
+                let point = ReadingPoint(chapter:i < 2 ? "a":"b",page:i%2,file:String(i),fraction:0)
+                return Strip.Canvas.Row(point:point,frame:CGRect(x:0,y:i*600,width:400,height:600))
+            }
+            canvas.contentOffset.y = 1800
+            precondition(!canvas.scrollViewShouldScrollToTop(canvas))
+            precondition(canvas.contentOffset.y == 1200)
+            precondition(!canvas.scrollViewShouldScrollToTop(canvas))
+            precondition(canvas.contentOffset.y == 1200)
             let cloud = (1...5).map { Comic(id:String($0),name:"Sample",author:"A") }
+            precondition(CoverLayout.distinct([cloud[0],cloud[0],cloud[1]]).map(\.id) == ["1","2"])
             let cloudOnly = RecommendationSeeds(local:[],cloud:cloud)
             precondition(!cloudOnly.useRandom && cloudOnly.items.count == 5)
             let mixed = RecommendationSeeds(local:[cloud[0]],cloud:Array(cloud.prefix(4)))

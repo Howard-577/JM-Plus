@@ -3,7 +3,7 @@ import LocalAuthentication
 
 struct PlusSettings: View {
     @AppStorage("plus.appearance") var appearance = -1
-    @AppStorage("plus.carousel") var carousel = false
+    @AppStorage("plus.blur") var blur = false
     @AppStorage("plus.autoGrid") var grid = true
     @AppStorage("plus.lock") var lock = false
     @AppStorage("plus.delay") var delay = 0
@@ -11,7 +11,31 @@ struct PlusSettings: View {
     @AppStorage("plus.shield") var shield = true
     @AppStorage("plus.disk") var disk = 1024
     @AppStorage("plus.wifi") var wifi = true
-    @State var unavailable = false
+    @State private var checking = false
+    @State private var failure = ""
+    @Environment(\.scenePhase) private var phase
+    @State private var challenge:LAContext?
+    private func changeLock(_ enabled:Bool) {
+        guard !checking else { return }
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication,error:nil) else {
+            failure = "请先检查系统设备密码和生物识别设置"
+            return
+        }
+        checking = true
+        failure = ""
+        challenge = context
+        Task { @MainActor in
+            defer { checking = false; challenge = nil }
+            do {
+                let success = try await context.evaluatePolicy(.deviceOwnerAuthentication,
+                    localizedReason: enabled ? "启用阅读器应用锁" : "关闭阅读器应用锁")
+                guard success,challenge === context else { return }
+                if enabled { shield = true }
+                lock = enabled
+            } catch { failure = "验证未完成，保留原设置" }
+        }
+    }
     var body: some View {
         Form {
             Section("外观") {
@@ -20,21 +44,26 @@ struct PlusSettings: View {
                     Text("浅色").tag(0)
                     Text("深色").tag(1)
                 }
-                Toggle("首页推荐轮播",isOn:$carousel)
                 Toggle("自动调整封面列数",isOn:$grid)
 
             }
             Section("隐私") {
                 Toggle("后台遮挡",isOn:$shield).disabled(lock)
-                Toggle("设备密码或生物识别解锁",isOn:$lock)
-                    .onChange(of:lock) { on in
-                        if on && !LAContext().canEvaluatePolicy(.deviceOwnerAuthentication,error:nil) {
-                            lock = false
-                            unavailable = true
-                        } else if on { shield = true }
+                if shield || lock {
+                    Picker("遮挡样式",selection:$blur) {
+                        Text("纯黑").tag(false)
+                        Text("系统模糊").tag(true)
                     }
-                if unavailable { Text("请先设置设备密码").foregroundStyle(.secondary) }
+                }
+                Toggle("设备密码或生物识别解锁",isOn:Binding(get:{ lock },set:changeLock))
+                    .disabled(checking)
+                    .onChange(of:phase) { state in
+                        if state == .background { challenge?.invalidate(); challenge = nil }
+                    }
+                if !failure.isEmpty { Text(failure).foregroundStyle(.secondary) }
                 if lock {
+                    Button("立即锁定") { NotificationCenter.default.post(name:PrivacyManager.now,object:nil) }
+                        .disabled(checking)
                     Picker("离开后锁定",selection:$delay) {
                         ForEach([0,60,300,900],id:\.self) { v in Text(v == 0 ? "立即" : "\(v/60) 分钟").tag(v) }
                     }

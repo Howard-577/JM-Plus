@@ -151,7 +151,7 @@ struct BookshelfView: View {
     @State private var selection: Set<String> = []
     @State private var showBatchConfirm = false
 
-    private let cols = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    private let cols = Array(repeating: GridItem(.flexible(), spacing: CoverLayout.gutter), count: 3)
 
     private var visibleLocals: [LocalBook] {
         shelf.books.filter { b in
@@ -400,7 +400,7 @@ struct BookshelfView: View {
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 8)
+        .padding(.horizontal, CoverLayout.margin).padding(.top, 6).padding(.bottom, 8)
     }
 
     @ViewBuilder
@@ -510,7 +510,7 @@ struct BookshelfView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 16)
+                    .padding(.horizontal, CoverLayout.margin).padding(.top, 12).padding(.bottom, 16)
                 }
             }
             .tabMinimizeOnScroll()
@@ -593,10 +593,10 @@ private struct DownloadCell: View {
     let record: DownloadedRecord
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            RemoteImage(path: ImagePipe.coverPath(albumId: record.albumId))
-                .aspectRatio(3 / 4, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            Text(record.title).font(.caption).fontWeight(.medium).lineLimit(2)
+            Color.clear.aspectRatio(3 / 4, contentMode:.fit)
+                .overlay(RemoteImage(path:ImagePipe.coverPath(albumId:record.albumId),targetWidth:400))
+                .clipShape(RoundedRectangle(cornerRadius:CoverLayout.radius))
+            Text(record.title).font(.caption).fontWeight(.medium).lineLimit(2,reservesSpace:true)
             Text(record.chapters > 1 ? "下载 · \(record.chapters) 章" : "下载 · \(record.pages) 页")
                 .font(.caption2).foregroundColor(.secondary).lineLimit(1)
         }
@@ -1114,7 +1114,7 @@ private struct BookmarkCenter:View {
         NavigationStack {
             ScrollView {
                 if marks.isEmpty { Text("阅读时点顶部书签按钮即可添加").padding().foregroundStyle(.secondary) }
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:150),spacing:14)],spacing:16) {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:150),spacing:CoverLayout.gutter)],spacing:16) {
                     ForEach(marks.filter { groups[$0.album]?.first?.id == $0.id }) { m in
                         NavigationLink {
                             MarkList(album:m.album) { mark in
@@ -1132,7 +1132,7 @@ private struct BookmarkCenter:View {
                                         .overlay(RemoteImage(path:ImagePipe.coverPath(albumId:m.album),targetWidth:400))
                                         .clipped().cornerRadius(10)
                                 }
-                                Text(m.title).font(.headline).lineLimit(2)
+                                Text(m.title).font(.headline).lineLimit(2,reservesSpace:true)
                                 Text("\(groups[m.album]?.count ?? 0) 个书签").font(.caption).foregroundStyle(.secondary)
                             }
                         }.buttonStyle(.plain)

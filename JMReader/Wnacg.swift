@@ -680,9 +680,9 @@ struct WnacgGrid: View {
 
     var body: some View {
         let cols = appState.gridColumns
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: cols >= 4 ? 8 : 13),
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: CoverLayout.gutter),
                                  count: cols),
-                  spacing: cols >= 4 ? 12 : 18) {
+                  spacing: CoverLayout.row) {
             ForEach(items) { comic in
                 NavigationLink {
                     WnacgDetailView(comic: comic)
@@ -694,7 +694,7 @@ struct WnacgGrid: View {
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 20)
+        .padding(.horizontal, CoverLayout.margin).padding(.top, 6).padding(.bottom, 20)
     }
 }
 

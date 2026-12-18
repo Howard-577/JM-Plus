@@ -565,11 +565,32 @@ extension JMClient {
             guard !key.isEmpty else { return nil }
             var title = field("name","title","album_name","comicTitle")
             var body = field("content","message","author","description")
+            var links:[CloudRow.Target] = []
+            func target(_ item:[String:Any],_ name:String) {
+                guard !name.isEmpty else { return }
+                func valid(_ id:String)->Bool { id.allSatisfy { $0.isASCII && $0.isNumber } && (Int(id) ?? 0) > 0 }
+                var ids = Set(["comicId","comic_id","album_id","albumId"].map { anyString(item[$0]) }.filter(valid))
+                for key in ["url","link","href","comicUrl","album_url"] {
+                    guard let u = URLComponents(string:anyString(item[key])),
+                          let part = u.path.range(of:#"^/album/[0-9]+(?=/|$)"#,options:.regularExpression) else { continue }
+                    let id = String(u.path[part].dropFirst(7))
+                    if valid(id) { ids.insert(id) }
+                }
+                if ids.count == 1, let id = ids.first { links.append(.init(name:name,album:id)) }
+            }
             if mail {
                 if title.isEmpty { title = field("type") == "comic_follow" ? "追踪更新":"站内通知" }
                 if let updates = row["content"] as? [[String:Any]] {
+                    for update in updates { target(update,anyString(update["comicTitle"])) }
                     body = updates.map { anyString($0["comicTitle"]) + "  " + anyString($0["updateDate"]) }.joined(separator:"\n")
                 } else {
+                    if let regex = try? NSRegularExpression(pattern:#"(?i)<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([^<]+)</a>"#) {
+                        let raw = body as NSString
+                        for match in regex.matches(in:body,range:NSRange(location:0,length:raw.length)) {
+                            target(["href":raw.substring(with:match.range(at:1))],raw.substring(with:match.range(at:2)))
+                        }
+                    }
+                    if links.isEmpty { target(row,field("comicTitle","album_name")) }
                     body = body.replacingOccurrences(of:"(?i)<br\\s*/?>|</p>",with:"\n",options:.regularExpression)
                         .replacingOccurrences(of:"<[^>]*>",with:"",options:.regularExpression)
                         .replacingOccurrences(of:"&nbsp;",with:" ").replacingOccurrences(of:"&amp;",with:"&")
@@ -577,7 +598,7 @@ extension JMClient {
             }
             let date = field("date","updateDate","update_date","updated_at","last_update")
             let text = [date,body].filter { !$0.isEmpty }.joined(separator:"\n")
-            return CloudRow(id:key,title:title,body:text,read:["1","true"].contains(field("read","is_read").lowercased()))
+            return CloudRow(id:key,title:title,body:text,read:["1","true"].contains(field("read","is_read").lowercased()),links:links)
         }
     }
 }

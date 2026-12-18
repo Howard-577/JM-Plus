@@ -11,8 +11,6 @@ struct JMReaderApp: App {
     @StateObject private var readingStats = ReadingStatsStore()
     @StateObject private var localBooks = LocalBookStore()
     @AppStorage("plus.profile") var localProfile = "本地"
-    @AppStorage("plus.theme") var theme = 0
-
     var body: some Scene {
         WindowGroup {
             #if DEBUG
@@ -26,11 +24,11 @@ struct JMReaderApp: App {
     }
 
     @AppStorage("plus.appearance") private var appearance = -1
-    private var tint: Color { PlusSettings.colors.indices.contains(theme) ? PlusSettings.colors[theme] : .accentColor }
+    private var tint:Color { .blue }
     private var mainTabs: some View {
         ReaderTabs(tint:tint)
         .tint(tint)
-        .preferredColorScheme(appearance == 1 || (appearance == -1 && theme == 7) ? .dark : appearance == 0 ? .light : nil)
+        .preferredColorScheme(appearance == 1 ? .dark : appearance == 0 ? .light : nil)
             .background(PrivacyManager())
             .task { _ = LineManager.shared; OfflineLibrary.shared.resumeAll() }
 
@@ -62,8 +60,6 @@ private struct ReaderTabs: View {
     @EnvironmentObject private var app:AppState
     @Environment(\.accessibilityReduceMotion) private var reduce
     @GestureState private var dragX:CGFloat? = nil
-    @State private var entrance:CGFloat = 0
-    @State private var last = 2
     let tint:Color
     private let order = [2,1,0,3,4]
     private let titles = ["书架","搜索","首页","个人","设置"]
@@ -120,13 +116,6 @@ private struct ReaderTabs: View {
             FavoritesView(profile:true).toolbar(.hidden,for:.tabBar).tag(3)
             SettingsHub().toolbar(.hidden,for:.tabBar).tag(4)
         }
-        .offset(x:entrance).opacity(entrance == 0 ? 1 : 0.8)
-        .onChange(of:index) { i in
-            defer { last = i }
-            guard !reduce else { return }
-            entrance = i > last ? 26 : -26
-            DispatchQueue.main.async { withAnimation(.easeOut(duration:0.22)) { entrance = 0 } }
-        }
         .safeAreaInset(edge:.bottom,spacing:0) { dock }
     }
 }
@@ -142,7 +131,7 @@ private struct DockPress:ButtonStyle {
 private struct SettingsHub:View {
     @State private var choice = 0
     @AppStorage("settings.autoCheckIn") private var checkIn = true
-    private let names = ["外观、网络与隐私","漫画阅读","线路设置","存储空间","屏蔽标签与作者","备份与恢复","账号与身份"]
+    private let names = ["外观、网络与隐私","漫画阅读","线路设置","存储空间","屏蔽标签与作者","备份与恢复","账号信息"]
     @ViewBuilder private var panel:some View {
         switch choice {
         case 1: ReaderPreferences()
@@ -167,7 +156,7 @@ private struct SettingsHub:View {
                             }
                         }
                         Toggle("自动签到",isOn:$checkIn)
-                        Text("JMReader Plus · 0.5.0").foregroundStyle(.secondary)
+                        Text("JMReader Plus · 0.5.1").foregroundStyle(.secondary)
                     }.frame(width:270)
                     Divider()
                     NavigationStack { panel.withDestinations() }.id(choice)

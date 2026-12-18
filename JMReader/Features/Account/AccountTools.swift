@@ -14,8 +14,7 @@ struct AccountTools:View {
     var body:some View {
         Form {
             if account.isLoggedIn {
-                NavigationLink("追踪列表") { CloudList(kind:"album_tracking",title:"追踪") }
-                NavigationLink("站内信箱") { CloudList(kind:"notifications",title:"信箱") }
+                Text(account.username ?? "已登录")
             } else {
                 Section("本地身份 · \(profile)") {
                     TextField("输入名称切换或新建身份",text:$name)
@@ -32,18 +31,7 @@ struct AccountTools:View {
                     Text(feedback)
                 }
             }
-            Section("批量管理阅读历史") {
-                ForEach(library.progress.keys.sorted(),id:\.self) { id in
-                    Button { if !selected.insert(id).inserted { selected.remove(id) } } label: {
-                        Label(library.progress[id]?.albumName ?? id,systemImage:selected.contains(id) ? "checkmark.circle.fill":"circle")
-                    }
-                }
-                Button("删除所选 \(selected.count) 条记录",role:.destructive) {
-                    for id in selected { library.removeProgress(albumId:id) }
-                    selected.removeAll()
-                }.disabled(selected.isEmpty)
-            }
-        }.navigationTitle("账号与历史")
+        }.navigationTitle("账号信息")
     }
     func submit(_ forgot:Bool) {
         busy = true
@@ -83,14 +71,6 @@ struct CloudList:View {
                     VStack(alignment:.leading) {
                         Text(row.title).bold()
                         Text(row.body)
-                        Button(row.read ? "标记未读":"标记已读") {
-                            Task {
-                                do {
-                                    try await JMClient.shared.plusWrite("notifications",["id":row.id,"read":row.read ? "0":"1"])
-                                    if let i = items.firstIndex(where:{$0.id == row.id}) { items[i].read.toggle() }
-                                } catch { errorText = "更新失败，请刷新后确认" }
-                            }
-                        }.buttonStyle(.borderless)
                     }
                 } else {
                     NavigationLink { DetailView(albumId:row.id) } label: {
@@ -136,8 +116,7 @@ struct TrackingButton:View {
     @State private var title = "追踪状态待查"
     private func refresh() async {
         do {
-            let rows = try await JMClient.shared.plusRows("album_tracking",page:1,id:"")
-            title = rows.contains { $0.id == id } ? "已追踪" : "追踪状态未知"
+            title = try await JMClient.shared.trackingStatus(id) ? "已追踪":"未追踪"
         } catch { title = "追踪状态未知" }
     }
     var body:some View {
@@ -155,5 +134,118 @@ struct TrackingButton:View {
             NavigationLink("查看追踪列表") { CloudList(kind:"album_tracking",title:"追踪") }
         } label: { Label(title,systemImage:"bell") }
         .disabled(busy).task(id:id) { await refresh() }
+    }
+}
+
+struct ServiceTabs:View {
+    @State private var active = ""
+    @State private var lists:[String:[CloudRow]] = [:]
+    @State private var dots = Set<String>()
+    @State private var errors = [String:String]()
+    @State private var marking = false
+    @Namespace private var selection
+    private let mail = "notifications"
+    private let track = "album_tracking"
+    private let owner = Profile.current
+    private func key(_ kind:String)->String { "service.seen."+owner+"."+kind }
+    private func stamp(_ r:CloudRow)->String { JMCrypto.md5Hex(r.id+"|"+r.body) }
+    private func seen(_ kind:String,_ rows:[CloudRow]) {
+        UserDefaults.standard.set(rows.map(stamp),forKey:key(kind))
+        dots.remove(kind)
+    }
+    private func refresh(_ kind:String) async {
+        do {
+            let rows = try await JMClient.shared.plusRows(kind,page:1,id:"")
+            guard owner == Profile.current else { return }
+            errors[kind] = nil
+            lists[kind] = rows
+            let old = UserDefaults.standard.stringArray(forKey:key(kind))
+            if kind == track && old == nil { seen(kind,rows) }
+            else if rows.contains(where:{ (kind != mail || !$0.read) && !(old ?? []).contains(stamp($0)) }) {
+                dots.insert(kind)
+            } else { dots.remove(kind) }
+        } catch { errors[kind] = "加载失败，点此重试" }
+    }
+    private func readAll() async {
+        defer { marking = false }
+        var ids = Set<String>()
+        var unread = [String]()
+        var page = 1
+        do {
+            while owner == Profile.current {
+                let rows = try await JMClient.shared.plusRows(mail,page:page,id:"")
+                guard owner == Profile.current else { return }
+                if page == 1 { lists[mail] = rows; seen(mail,rows); errors[mail] = nil }
+                let new = rows.filter { ids.insert($0.id).inserted }
+                if new.isEmpty { break }
+                unread += new.filter { !$0.read }.map(\.id)
+                page += 1
+            }
+            for id in unread {
+                guard owner == Profile.current else { return }
+                try await JMClient.shared.plusWrite(mail,["id":id,"read":"1"])
+            }
+        } catch { errors[mail] = "信件已读同步未完成，点此重试" }
+    }
+    private func open(_ kind:String) {
+        withAnimation(.spring(response:0.32,dampingFraction:0.82)) { active = active == kind ? "" : kind }
+        dots.remove(kind)
+        if let rows = lists[kind] { seen(kind,rows) }
+        if kind == mail && !marking {
+            marking = true
+            Task { await readAll() }
+        } else if kind == track {
+            Task { await refresh(track); if let rows = lists[track] { seen(track,rows) } }
+        }
+    }
+    private func tab(_ kind:String,_ title:String,_ icon:String)->some View {
+        Button { open(kind) } label: {
+            Label(title,systemImage:icon).font(.headline)
+                .overlay(alignment:.topTrailing) {
+                    if dots.contains(kind) { Circle().fill(.red).frame(width:8,height:8).offset(x:9,y:-3) }
+                }
+                .frame(maxWidth:.infinity,minHeight:48)
+                .background {
+                    if active == kind {
+                        Capsule().fill(Color.blue.opacity(0.18)).matchedGeometryEffect(id:"pill",in:selection)
+                    }
+                }.contentShape(Capsule())
+        }.buttonStyle(.plain).foregroundStyle(active == kind ? Color.blue : Color.primary)
+    }
+    var body:some View {
+        VStack(spacing:10) {
+            HStack { tab(track,"我的追踪","bell"); tab(mail,"站内信箱","envelope") }
+                .padding(5).glassSurface(Capsule(),interactive:true)
+            if !active.isEmpty {
+                if let error = errors[active] {
+                    Button(error) { let kind = active; active = ""; open(kind) }
+                } else if let rows = lists[active] {
+                    if rows.isEmpty { Text("暂无记录").foregroundStyle(.secondary) }
+                    ForEach(rows.prefix(5)) { row in
+                        if active == mail {
+                            VStack(alignment:.leading,spacing:4) {
+                                Text(row.title).bold()
+                                Text(row.body).font(.subheadline).textSelection(.enabled)
+                            }.frame(maxWidth:.infinity,alignment:.leading)
+                        } else {
+                            NavigationLink { DetailView(albumId:row.id) } label: {
+                                HStack {
+                                    RemoteImage(path:ImagePipe.coverPath(albumId:row.id),targetWidth:160)
+                                        .frame(width:48,height:64).clipped().cornerRadius(6)
+                                    Text(row.title.isEmpty ? row.id : row.title)
+                                    Spacer()
+                                    Text(row.body).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        Divider()
+                    }
+                    NavigationLink("查看全部") { CloudList(kind:active,title:active == mail ? "站内信箱":"我的追踪") }
+                } else { ProgressView() }
+            }
+        }.padding(.horizontal,16).task {
+            await refresh(track)
+            if !marking { await refresh(mail) }
+        }
     }
 }

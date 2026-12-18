@@ -1066,6 +1066,7 @@ final class AccountStore: ObservableObject {
 
 final class AppState: ObservableObject {
     @Published var selectedTab: Int = 0
+    var pendingScope = 0
     @Published var pendingSearch: String?
     @Published var searchFocusToken: Int = 0
     @Published var gridColumns: Int {
@@ -1077,7 +1078,8 @@ final class AppState: ObservableObject {
         gridColumns = [2, 3, 4].contains(saved) ? saved : 4
     }
 
-    func requestSearch(_ query: String) {
+    func requestSearch(_ query: String, scope:Int = 0) {
+        pendingScope = scope
         pendingSearch = query
         goSearch()
     }
@@ -1178,10 +1180,29 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    private var hiddenKey:String { progKey+".hidden" }
+    private var hidden:Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey:hiddenKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue),forKey:hiddenKey) }
+    }
+    var visibleHistory:[String:ProgressEntry] {
+        let excluded = hidden
+        return progress.filter { !excluded.contains($0.key) }
+    }
+    func removeHistory(_ ids:Set<String>,erase:Bool) {
+        if erase {
+            for id in ids { progress[id] = nil }
+            hidden.subtract(ids)
+            persistProgress()
+        } else { hidden.formUnion(ids) }
+        noteProgressChanged()
+    }
+
     func progressFor(albumId: String) -> ProgressEntry? { progress[albumId] }
 
     func saveProgress(albumId: String, chapterId: String, chapterName: String, page: Int, albumName: String = "") {
         guard !PrivateMode.enabled else { return }
+        if hidden.contains(albumId) { hidden.remove(albumId) }
         let name = albumName.isEmpty ? progress[albumId]?.albumName : albumName
         progress[albumId] = ProgressEntry(chapterId: chapterId, chapterName: chapterName,
                                           page: page, updatedAt: Date().timeIntervalSince1970,

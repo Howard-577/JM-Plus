@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-var accentPink:Color { let i = UserDefaults.standard.integer(forKey:"plus.theme"); return PlusSettings.colors.indices.contains(i) ? PlusSettings.colors[i] : .accentColor }
+var accentPink:Color { .blue }
 let accentBlue = Color(red: 0.0, green: 0.569, blue: 1.0)
 
 // MARK: - shared bits
@@ -441,7 +441,7 @@ struct RecommendView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
-                        if let last = library.progress.max(by:{ $0.value.updatedAt < $1.value.updatedAt }) {
+                        if let last = library.visibleHistory.max(by:{ $0.value.updatedAt < $1.value.updatedAt }) {
                             let pos = last.value
                             Button {
                                 resume = ReaderRoute(albumId:last.key,albumName:pos.albumName ?? last.key,chapters:[],
@@ -867,6 +867,7 @@ struct SearchView: View {
         if let pending = appState.pendingSearch {
             appState.pendingSearch = nil
             source = "jm"
+            searchMainTag = appState.pendingScope
             runSearch(pending)
         } else {
             query = ""
@@ -1206,13 +1207,8 @@ struct FavoritesView: View {
                     CheckinCard()
                     ReadingStatsCard()
                     historyEntry
-                    HStack(spacing:18) {
-                        NavigationLink { AccountTools() } label: { Label("账号",systemImage:"person.circle") }
-                        if account.isLoggedIn {
-                            NavigationLink { CloudList(kind:"album_tracking",title:"追踪") } label: { Label("追踪",systemImage:"bell") }
-                            NavigationLink { CloudList(kind:"notifications",title:"信箱") } label: { Label("信箱",systemImage:"envelope") }
-                        }
-                    }.padding().frame(maxWidth:.infinity).glassSurface(Capsule()).padding(.horizontal)
+                    RecentStrip()
+                    if account.isLoggedIn { ServiceTabs().id(Profile.current) }
                     } else {
                     if !account.isLoggedIn { accountHeader }
                     favControls
@@ -1319,8 +1315,8 @@ struct FavoritesView: View {
                     .foregroundColor(accentPink)
                 Text("观看历史").foregroundColor(.primary)
                 Spacer()
-                if !library.progress.isEmpty {
-                    Text("\(library.progress.count) 本")
+                if !library.visibleHistory.isEmpty {
+                    Text("\(library.visibleHistory.count) 本")
                         .font(.subheadline).foregroundColor(.secondary)
                 }
                 Image(systemName: "chevron.right")
@@ -1490,8 +1486,10 @@ struct FavoritesView: View {
 
     private var accountHeader: some View {
         HStack(spacing: 10) {
+            NavigationLink { AccountTools() } label: {
             Image(systemName: account.isLoggedIn ? "person.circle.fill" : "person.circle")
                 .font(.title2).foregroundColor(account.isLoggedIn ? accentPink : .secondary)
+            }.accessibilityLabel("账号信息")
             if account.isLoggedIn {
                 Text(account.username ?? "").font(.headline)
                 Spacer()
@@ -1588,7 +1586,7 @@ struct DetailView: View {
                         .padding(.horizontal, 16).padding(.top, 5)
                 }
             }.padding(.leading,16)
-            readButton(d)
+            if onRead == nil { readButton(d).padding(.bottom,6) }
             HStack {
                 Button { Task { await toggleFav() } } label: {
                     Label(isFav ? "已收藏":"收藏",systemImage:isFav ? "star.fill":"star")
@@ -1612,19 +1610,21 @@ struct DetailView: View {
 
     private func sections(_ d:AlbumDetail) -> some View {
         VStack(spacing:12) {
+            if onRead == nil {
             Picker("作品信息",selection:$section) {
                 Text("简介").tag(0)
                 Text("目录").tag(1)
                 Text("评论").tag(2)
             }.pickerStyle(.segmented).padding(.horizontal)
-            if section == 0 {
+            }
+            if section == 0 || onRead != nil {
                 ScrollView {
                     VStack(alignment:.leading) {
                         if !d.tags.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
                                 FlowChips(items: tagsExpanded ? d.tags : Array(d.tags.prefix(8)),
                                           actionTitle: "屏蔽此标签",
-                                          onAction: { blockStore.add($0) }) { appState.requestSearch($0) }
+                                          onAction: { blockStore.add($0) }) { appState.requestSearch($0,scope:3) }
                                 if d.tags.count > 8 {
                                     Button { withAnimation { tagsExpanded.toggle() } } label: {
                                         Text(tagsExpanded ? "收起标签" : "展开全部 \(d.tags.count) 个标签")
@@ -1660,8 +1660,8 @@ struct DetailView: View {
                             sections(d)
                         }
                     } else {
-                        VStack(spacing:0) {
-                            ScrollView { overview(d) }.frame(height:min(305,g.size.height*0.46))
+                        VStack(spacing:16) {
+                            ScrollView { overview(d) }.frame(height:min(onRead == nil ? 330 : 225,g.size.height*0.52))
                             sections(d)
                         }
                     }
@@ -1789,8 +1789,8 @@ struct DetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(d.authors, id: \.self) { a in
-                        NavigationLink {
-                            AuthorWorksView(author: a)
+                        Button {
+                            appState.requestSearch(a,scope:2)
                         } label: {
                             Text(a)
                                 .font(.caption.weight(.semibold))
@@ -2174,12 +2174,12 @@ struct SettingsView: View {
                         BlockedTagsView()
                     }
                     Divider().padding(.leading, 52)
-                    navRow(icon:"person.crop.circle", title:"账号、追踪与信箱", value:nil) { AccountTools() }
+                    navRow(icon:"book", title:"漫画阅读", value:nil) { ReaderPreferences() }
                     navRow(icon: "externaldrive", title: "备份与恢复", value: nil) {
                         BackupRestoreView()
                     }
                     Divider().padding(.leading, 52)
-                    navRow(icon: "slider.horizontal.3", title: "阅读、网络与隐私", value: "Plus") {
+                    navRow(icon: "slider.horizontal.3", title: "外观、网络与隐私", value: "Plus") {
                         PlusSettings()
                     }
                     Text("JMReader Plus · " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
@@ -2740,6 +2740,9 @@ struct HistoryView: View {
     @State private var detailRow:Row?
     @EnvironmentObject var library: LibraryStore
     @State private var showClearConfirm = false
+    @State private var selecting = false
+    @State private var query = ""
+    @State private var selected = Set<String>()
     @State private var readerRoute: ReaderRoute?
 
     private struct Row: Identifiable {
@@ -2749,7 +2752,7 @@ struct HistoryView: View {
     }
 
     private var entries: [Row] {
-        library.progress
+        library.visibleHistory.filter { query.isEmpty || ($0.value.albumName ?? "").localizedCaseInsensitiveContains(query) || $0.key.contains(query) }
             .map { Row(albumId: $0.key, entry: $0.value) }
             .sorted { $0.entry.updatedAt > $1.entry.updatedAt }
     }
@@ -2761,10 +2764,14 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        List {
+        List(selection:$selected) {
             ForEach(entries) { item in
                 HStack {
                 Button {
+                    if selecting {
+                        if !selected.insert(item.id).inserted { selected.remove(item.id) }
+                        return
+                    }
                     readerRoute = ReaderRoute(
                         albumId: item.albumId,
                         albumName: item.entry.albumName ?? "",
@@ -2793,13 +2800,13 @@ struct HistoryView: View {
                 }
                 .buttonStyle(.plain)
                 Spacer()
-                Button { detailRow = item } label: {
+                if !selecting { Button { detailRow = item } label: {
                     Image(systemName:"info.circle").frame(width:44,height:44)
-                }.buttonStyle(.borderless).accessibilityLabel("作品详情")
-                }
+                }.buttonStyle(.borderless).accessibilityLabel("作品详情") }
+                }.tag(item.id)
                 .swipeActions(edge: .trailing) {
                     Button(role: .destructive) {
-                        library.removeProgress(albumId: item.albumId)
+                        library.removeHistory([item.id],erase:false)
                     } label: {
                         Label("删除", systemImage: "trash")
                     }
@@ -2814,16 +2821,28 @@ struct HistoryView: View {
         .fullScreenCover(item: $readerRoute) { route in
             ReaderView(route: route)
         }
+        .environment(\.editMode,.constant(selecting ? .active : .inactive))
+        .searchable(text:$query,prompt:"搜索作品名称或编号")
+        .onChange(of:query) { _ in selected.removeAll() }
         .toolbar {
-            if !entries.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("清空") { showClearConfirm = true }
-                }
+            ToolbarItem(placement:.topBarTrailing) {
+                Button(selecting ? "完成":"选择") { selected.removeAll(); selecting.toggle() }
             }
         }
-        .confirmationDialog("清空全部观看历史？", isPresented: $showClearConfirm, titleVisibility: .visible) {
-            Button("清空", role: .destructive) { library.clearProgress() }
-            Button("取消", role: .cancel) {}
+        .safeAreaInset(edge:.bottom) {
+            if selecting {
+                HStack {
+                    Button("全选") { selected = Set(entries.map(\.id)) }
+                    Button("反选") { selected = Set(entries.map(\.id)).subtracting(selected) }
+                    Button("取消选择") { selected.removeAll() }
+                    Spacer()
+                    Button("移除 \(selected.count)",role:.destructive) { showClearConfirm = true }.disabled(selected.isEmpty)
+                }.padding().background(.regularMaterial)
+            }
+        }
+        .confirmationDialog("如何处理所选记录？",isPresented:$showClearConfirm,titleVisibility:.visible) {
+            Button("仅移除历史，保留阅读进度") { library.removeHistory(selected,erase:false); selected.removeAll() }
+            Button("移除历史并清除进度",role:.destructive) { library.removeHistory(selected,erase:true); selected.removeAll() }
         }
         .overlay {
             if entries.isEmpty {
@@ -2933,5 +2952,33 @@ struct ChapterDirectory:View {
             .onAppear { locate(chapters.firstIndex(where:{$0.id == current}) ?? 0,proxy) }
             .onChange(of:current) { id in locate(chapters.firstIndex(where:{$0.id == id}) ?? 0,proxy) }
         }
+    }
+}
+
+private struct RecentStrip:View {
+    @EnvironmentObject var library:LibraryStore
+    @State private var route:ReaderRoute?
+    @State private var detail = ""
+    var body:some View {
+        let recent = library.visibleHistory.sorted { $0.value.updatedAt > $1.value.updatedAt }.prefix(10)
+        ScrollView(.horizontal,showsIndicators:false) {
+            HStack(alignment:.top,spacing:12) {
+                ForEach(Array(recent),id:\.key) { item in
+                    let pos = item.value
+                    Button {
+                        route = ReaderRoute(albumId:item.key,albumName:pos.albumName ?? item.key,chapters:[],startChapterId:pos.chapterId,startPage:pos.page)
+                    } label: {
+                        VStack(alignment:.leading,spacing:5) {
+                            RemoteImage(path:ImagePipe.coverPath(albumId:item.key),targetWidth:320)
+                                .frame(width:114,height:152).clipped().cornerRadius(9)
+                            Text(pos.albumName ?? item.key).font(.subheadline.bold()).lineLimit(1)
+                            Text("\(pos.chapterName) · \(pos.page+1)页").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }.frame(width:114,alignment:.leading)
+                    }.buttonStyle(.plain).contextMenu { Button("作品详情") { detail = item.key } }
+                }
+            }.padding(.horizontal,16)
+        }.padding(.bottom,14)
+        .fullScreenCover(item:$route) { ReaderView(route:$0) }
+        .navigationDestination(isPresented:Binding(get:{ !detail.isEmpty },set:{ if !$0 { detail = "" } })) { DetailView(albumId:detail) }
     }
 }

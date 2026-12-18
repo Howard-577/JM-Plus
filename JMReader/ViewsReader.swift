@@ -59,7 +59,7 @@ struct ReaderView: View {
     /// so stepping to the next chapter doesn't wait on the network.
     @State private var chapterCache: [String: ChapterData] = [:]
     @State private var preloadTask: Task<Void, Never>?
-    @AppStorage("plus.mode") private var readerMode = "auto"
+    @AppStorage("plus.mode") private var readerMode = "scroll"
     @AppStorage("plus.double") private var spread = false
     @AppStorage("plus.width") private var pageWidth = 100.0
     @AppStorage("plus.gap") private var gap = 0.0
@@ -73,9 +73,12 @@ struct ReaderView: View {
     @State private var size = CGSize.zero
     @State private var notice = false
     @State private var wide = Set<Int>()
-    @State private var preferences = false
+    private enum Panel { case info, directory, comments, settings }
+    @State private var panel:Panel?
+    private var panelWidth:CGFloat { sidePanel ? max(310,size.width*0.32) : 0 }
+    private func toggle(_ target:Panel) { panel = panel == target ? nil : target }
     @State private var restoring = false
-    private var readingWidth:CGFloat { max(1,size.width - ((comments || details) && sidePanel ? 420 : 0)) }
+    private var readingWidth:CGFloat { max(1,size.width-panelWidth) }
     private var landscape: Bool { size.width > size.height }
     private var pairs: [[Int]] {
         ReaderLayout.groups(count:pages.count,double:spread && landscape && readingWidth >= 700,
@@ -83,53 +86,57 @@ struct ReaderView: View {
     }
     @AppStorage("reader.rtl") private var readerRTL = false
 
-    private var paged: Bool { readerMode == "page" || (readerMode == "auto" && landscape) }
+    private var paged: Bool { readerMode == "page" }
 
     private var chapters: [ChapterRef] {
         !route.chapters.isEmpty ? route.chapters : seriesFromAPI
     }
     private var chapterIndex: Int? { chapters.firstIndex { $0.id == chapterId } }
 
-    @State private var comments = false
-    @State private var directory = false
-    @State private var details = false
     @State private var jump = false
     @State private var entered = ""
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.accessibilityReduceTransparency) private var solid
-    private var info:some View {
+    private var sidePanel:Bool { landscape && size.width >= 800 }
+    private var tools:some View {
         NavigationStack {
-            DetailView(onRead:{ target in
-                details = false
-                if target.startChapterId != chapterId {
-                    Task { await openChapter(id:target.startChapterId,page:target.startPage) }
+            Group {
+                switch panel {
+                case .info:
+                    DetailView(onRead:{ target in
+                        panel = nil
+                        if target.startChapterId != chapterId {
+                            Task { await openChapter(id:target.startChapterId,page:target.startPage) }
+                        }
+                    },albumId:route.albumId)
+                case .directory:
+                    ChapterDirectory(chapters:chapters,current:chapterId) { ch in
+                        panel = nil
+                        if ch.id != chapterId { Task { await openChapter(id:ch.id,page:0) } }
+                    }.navigationTitle("目录")
+                case .comments: CommentsView(albumId:route.albumId)
+                case .settings: ReaderPreferences()
+                case nil: EmptyView()
                 }
-            },albumId:route.albumId)
-            .withDestinations()
-            .toolbar { ToolbarItem(placement:.cancellationAction) { Button("关闭") { details = false } } }
+            }.navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.cancellationAction) { Button("关闭") { panel = nil } } }
         }
     }
-    private var sidePanel:Bool { size.width > size.height && size.width >= 960 }
-    private var discussion:some View {
-        NavigationStack {
-            CommentsView(albumId:route.albumId)
-                .toolbar { Button("关闭") { comments = false } }
-        }
-    }
+    private var canHide:Bool { showChrome && hide && !sliderEditing && !jump && panel == nil }
     var body: some View {
         ZStack {
             [Color.black,Color(white:0.16),Color(red:0.96,green:0.93,blue:0.85)][bg].ignoresSafeArea()
-            HStack(spacing:0) {
-                ZStack {
-                    content
-                    if showChrome { chromeOverlay }
-                }.animation(reduce ? nil : .easeOut(duration:0.19),value:showChrome)
-                .frame(maxWidth:.infinity)
-                if comments && sidePanel {
-                    discussion.frame(width:420)
-                } else if details && sidePanel {
-                    info.frame(width:420)
-                }
+            ZStack {
+                content
+                if showChrome { chromeOverlay }
+            }
+            .frame(width:readingWidth)
+            .offset(x:panel == nil ? 0 : -panelWidth/2)
+            .animation(reduce ? nil : .easeInOut(duration:0.2),value:panel != nil)
+            .animation(reduce ? nil : .easeOut(duration:0.16),value:showChrome)
+            if sidePanel && panel != nil {
+                tools.frame(width:panelWidth).frame(maxWidth:.infinity,alignment:.trailing)
+                    .transition(.move(edge:.trailing))
             }
             if pullOver > 0 || coverFull { pullOverlay }
             if loading { ProgressView().tint(.white) }
@@ -139,6 +146,7 @@ struct ReaderView: View {
                 }.buttonStyle(.borderedProminent)
             }
         }
+        .animation(reduce ? nil : .easeInOut(duration:0.2),value:panel != nil)
         .background(GeometryReader { g in
             Color.clear.onAppear { size = g.size }.onChange(of:g.size) { newSize in
                 let anchor = currentPage
@@ -151,11 +159,13 @@ struct ReaderView: View {
                 }
             }
         })
-        .sheet(isPresented:Binding(get:{ comments && !sidePanel },set:{ if !$0 && !sidePanel { comments = false } })) {
-            discussion.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+        .sheet(isPresented:Binding(get:{ panel != nil && !sidePanel },set:{ if !$0 && !sidePanel { panel = nil } })) {
+            tools.presentationDetents([.large])
         }
-        .sheet(isPresented:Binding(get:{ details && !sidePanel },set:{ if !$0 && !sidePanel { details = false } })) {
-            info.presentationDetents([.large])
+        .onChange(of:appState.searchFocusToken) { _ in
+            saveProgress()
+            panel = nil
+            dismiss()
         }
         .alert("跳转至第 1–\(pages.count) 页",isPresented:$jump) {
             TextField("页码",text:$entered).keyboardType(.numberPad)
@@ -168,25 +178,10 @@ struct ReaderView: View {
             }.disabled((Int(entered) ?? 0) <= 0 || (Int(entered) ?? 0) > pages.count)
             Button("取消",role:.cancel) {}
         }
-        .sheet(isPresented:$directory) {
-            NavigationStack {
-                ChapterDirectory(chapters:chapters,current:chapterId) { ch in
-                    directory = false
-                    if ch.id != chapterId { Task { await openChapter(id:ch.id,page:0) } }
-                }.navigationTitle("目录").toolbar { Button("关闭") { directory = false } }
-            }
-        }
-        .sheet(isPresented:$preferences) { NavigationStack { ReaderPreferences().toolbar {
-            Button("完成") { preferences = false }
-        } } }
-        .task(id:showChrome && hide && !preferences && !sliderEditing && !jump && !directory && !comments && !details) {
-            guard showChrome && hide && !preferences && !sliderEditing && !jump && !directory && !comments && !details else { return }
+        .task(id:canHide) {
+            guard canHide else { return }
             try? await Task.sleep(nanoseconds:3_000_000_000)
             if !Task.isCancelled { showChrome = false }
-        }
-        .onChange(of:details) { _ in jumpTarget = currentPage }
-        .onChange(of:comments) { _ in
-            jumpTarget = currentPage
         }
         .onChange(of:pairs) { groups in
             displayIndex = groups.firstIndex { $0.contains(currentPage) } ?? 0
@@ -194,7 +189,7 @@ struct ReaderView: View {
         .toolbar(.hidden, for: .navigationBar)
         .restoreSwipeBack()
         .swipeAnywhereBack(enabled: !sliderEditing && !paged) {
-            if details || comments { return }
+            if panel != nil { return }
             if Date().timeIntervalSince(sliderEditEndedAt) > 0.35 { dismiss() }
         }
         .onChange(of: readerRTL) { _ in
@@ -289,7 +284,7 @@ struct ReaderView: View {
                     Text("这一话加载失败，下拉或重进试试").foregroundColor(.gray)
                         .padding(.vertical, 60)
                 } else if !pages.isEmpty {
-                    Button("查看作品评论") { details = false; comments = true }.buttonStyle(.bordered)
+                    Button("查看作品评论") { panel = .comments }.buttonStyle(.bordered)
                     Text("— 本话完 —")
                         .foregroundColor(.gray).font(.footnote)
                         .padding(.vertical, 34)
@@ -367,8 +362,7 @@ struct ReaderView: View {
 
     private func toggleDetails() {
         saveProgress()
-        comments = false
-        details.toggle()
+        toggle(.info)
     }
     private var chromeOverlay: some View {
         VStack {
@@ -381,11 +375,11 @@ struct ReaderView: View {
                 Spacer(minLength:0)
                 Button { toggleDetails() } label: { Image(systemName:"info.circle").frame(width:44,height:44) }
                     .accessibilityLabel("作品详情")
-                Button { directory = true } label: { Image(systemName:"list.bullet").frame(width:44,height:44) }
+                Button { toggle(.directory) } label: { Image(systemName:"list.bullet").frame(width:44,height:44) }
                     .accessibilityLabel("目录")
-                Button { details = false; comments.toggle() } label: { Image(systemName:"text.bubble").frame(width:44,height:44) }
+                Button { toggle(.comments) } label: { Image(systemName:"text.bubble").frame(width:44,height:44) }
                     .accessibilityLabel("作品评论")
-                Button { preferences = true } label: { Image(systemName:"gearshape").frame(width:44,height:44) }
+                Button { toggle(.settings) } label: { Image(systemName:"gearshape").frame(width:44,height:44) }
                     .accessibilityLabel("阅读设置")
             }
             .padding(.horizontal,6).padding(.vertical,3)

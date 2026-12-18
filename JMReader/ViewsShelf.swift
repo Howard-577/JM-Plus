@@ -271,7 +271,7 @@ struct BookshelfView: View {
     /// it must show up from his actual reading, not only after imports.
     private var recentReads: [(albumId: String, entry: LibraryStore.ProgressEntry)] {
         _ = library.progressTick   // refresh after a reader closes
-        return library.progress
+        return library.visibleHistory
             .map { (albumId: $0.key, entry: $0.value) }
             .sorted { $0.entry.updatedAt > $1.entry.updatedAt }
             .prefix(10).map { $0 }

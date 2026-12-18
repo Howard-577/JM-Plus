@@ -510,7 +510,7 @@ final class JMClient {
         let payload = obj["data"]
         if let enc = payload as? String {
             guard let plain = JMCrypto.aesECBDecrypt(base64: enc, keyString: token),
-                  let decoded = try? JSONSerialization.jsonObject(with: plain) else {
+                  let decoded = try? JSONSerialization.jsonObject(with: plain,options:.fragmentsAllowed) else {
                 throw JMError.decryptFailed
             }
             return decoded
@@ -520,28 +520,64 @@ final class JMClient {
 }
 
 extension JMClient {
+    func trackingStatus(_ id:String) async throws -> Bool {
+        let result = try await request("album_sertracking",params:["id":id])
+        let map = result as? [String:Any] ?? [:]
+        let value = ["state","status","tracking","is_tracking","isTracking","tracked"].compactMap { map[$0] }.first ?? result
+        switch anyString(value).lowercased() {
+        case "true","1": return true
+        case "false","0": return false
+        default: throw JMError.badResponse
+        }
+    }
+    private func servicePost(_ path:String,_ fields:[String:String]) async throws -> Any {
+        await bootstrapVersion()
+        guard let host = orderedHosts().first else { throw JMError.badResponse }
+        return try await postOnceURLEncoded(host:host,path:path,fields:fields.map { ($0.key,$0.value) })
+    }
     func plusWrite(_ path:String,_ fields:[String:String]) async throws {
-        _ = try await postForm(path,fields:fields,retryable:false)
+        if ["notifications","album_sertracking"].contains(path) {
+            _ = try await servicePost(path,fields)
+        } else { _ = try await postForm(path,fields:fields,retryable:false) }
     }
     func plusRows(_ kind:String,page:Int,id:String) async throws -> [CloudRow] {
         let response:Any
         if kind == "album_tracking" {
-            response = try await postForm(kind,fields:["page":String(page)],retryable:false)
+            response = try await servicePost(kind,["page":String(page)])
         } else {
             var params = ["page":String(page)]
             if kind == "notifications" { params["type"] = "all" }
             else { params["id"] = id }
             response = try await request(kind,params:params)
         }
+        return try Self.serviceRows(response,kind:kind)
+    }
+    static func serviceRows(_ response:Any,kind:String) throws -> [CloudRow] {
         let map = response as? [String:Any] ?? [:]
-        let raw = map["list"] ?? map["content"] ?? map["notifications"] ?? response
-        guard let entries = raw as? [[String:Any]] else { throw JMError.badResponse }
+        let raw = ["item","list","data","notifications","content"].compactMap { map[$0] as? [[String:Any]] }.first
+        guard let entries = raw ?? response as? [[String:Any]] else { throw JMError.badResponse }
         return entries.compactMap { row in
-            let key = anyString(row["id"] ?? row["album_id"] ?? row["notification_id"])
+            func field(_ keys:String...) -> String {
+                keys.map { anyString(row[$0]) }.first { !$0.isEmpty } ?? ""
+            }
+            let mail = kind == "notifications"
+            let key = mail ? field("id","notificationId","nid","notification_id") : field("album_id","comicId","id","aid")
             guard !key.isEmpty else { return nil }
-            let title = anyString(row["name"] ?? row["title"] ?? row["album_name"])
-            let body = anyString(row["content"] ?? row["message"] ?? row["author"])
-            return CloudRow(id:key,title:title,body:body,read:anyInt(row["read"] ?? row["is_read"]) == 1)
+            var title = field("name","title","album_name","comicTitle")
+            var body = field("content","message","author","description")
+            if mail {
+                if title.isEmpty { title = field("type") == "comic_follow" ? "追踪更新":"站内通知" }
+                if let updates = row["content"] as? [[String:Any]] {
+                    body = updates.map { anyString($0["comicTitle"]) + "  " + anyString($0["updateDate"]) }.joined(separator:"\n")
+                } else {
+                    body = body.replacingOccurrences(of:"(?i)<br\\s*/?>|</p>",with:"\n",options:.regularExpression)
+                        .replacingOccurrences(of:"<[^>]*>",with:"",options:.regularExpression)
+                        .replacingOccurrences(of:"&nbsp;",with:" ").replacingOccurrences(of:"&amp;",with:"&")
+                }
+            }
+            let date = field("date","updateDate","update_date","updated_at","last_update")
+            let text = [date,body].filter { !$0.isEmpty }.joined(separator:"\n")
+            return CloudRow(id:key,title:title,body:text,read:["1","true"].contains(field("read","is_read").lowercased()))
         }
     }
 }

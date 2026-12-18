@@ -3,8 +3,6 @@ import LocalAuthentication
 
 struct PlusSettings: View {
     @AppStorage("plus.appearance") var appearance = -1
-    static let colors: [Color] = [.accentColor,.pink,.blue,.green,.purple,.gray,.orange,.indigo]
-    @AppStorage("plus.theme") var theme = 0
     @AppStorage("plus.carousel") var carousel = false
     @AppStorage("plus.autoGrid") var grid = true
     @AppStorage("plus.lock") var lock = false
@@ -22,12 +20,9 @@ struct PlusSettings: View {
                     Text("浅色").tag(0)
                     Text("深色").tag(1)
                 }
-                Picker("主题",selection:$theme) {
-                    ForEach(0..<8,id:\.self) { i in Text(["系统默认","樱花粉","海洋蓝","森林绿","薰衣草紫","石墨灰","暖橙色","深靛蓝（默认深色）"][i]).tag(i) }
-                }
                 Toggle("首页推荐轮播",isOn:$carousel)
                 Toggle("自动调整封面列数",isOn:$grid)
-                NavigationLink("漫画阅读器") { ReaderPreferences() }
+
             }
             Section("隐私") {
                 Toggle("后台遮挡",isOn:$shield).disabled(lock)
@@ -59,7 +54,7 @@ struct PlusSettings: View {
 }
 
 struct ReaderPreferences: View {
-    @AppStorage("plus.mode") var mode = "auto"
+    @AppStorage("plus.mode") var mode = "scroll"
     @AppStorage("reader.rtl") var rtl = false
     @AppStorage("plus.double") var spread = false
     @AppStorage("plus.cover") var cover = true
@@ -76,7 +71,7 @@ struct ReaderPreferences: View {
         Form {
             Section("翻页") {
                 Picker("模式",selection:$mode) {
-                    Text("自动").tag("auto")
+
                     Text("卷轴").tag("scroll")
                     Text("翻页").tag("page")
                 }.pickerStyle(.segmented)
@@ -103,6 +98,6 @@ struct ReaderPreferences: View {
                 Stepper("当前章节 \(ahead) 页",value:$ahead,in:0...12)
                 Stepper("下一章 \(next) 页",value:$next,in:0...12)
             }
-        }.navigationTitle("阅读设置").navigationBarTitleDisplayMode(.inline)
+        }.onAppear { if mode == "auto" { mode = "scroll" } }.navigationTitle("阅读设置").navigationBarTitleDisplayMode(.inline)
     }
 }

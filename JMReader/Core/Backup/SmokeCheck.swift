@@ -13,6 +13,10 @@ enum SmokeCheck {
                 precondition(file.progress["42"]?.chapterId == "67" && file.progress["42"]?.page == 0)
                 precondition(file.favorites.count == 1 && file.skipped == 1)
             }
+            let tracks = try JMClient.serviceRows(["item":[["album_id":"123","name":"sample"]]],kind:"album_tracking")
+            precondition(tracks.first?.id == "123")
+            let mail = try JMClient.serviceRows(["data":[["notificationId":"7","is_read":1,"content":[["comicTitle":"sample","updateDate":"2026"]]]]],kind:"notifications")
+            precondition(mail.first?.read == true && mail.first?.body.contains("sample") == true)
             var legacy = UserBackupFile()
             legacy.format = 1
             legacy.app = nil

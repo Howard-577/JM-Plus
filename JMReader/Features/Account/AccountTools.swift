@@ -31,7 +31,7 @@ struct AccountTools:View {
                     Text(feedback)
                 }
             }
-        }.navigationTitle("账号信息")
+        }.modifier(DockListMargin()).navigationTitle("账号信息")
     }
     func submit(_ forgot:Bool) {
         busy = true
@@ -122,7 +122,7 @@ struct CloudList:View {
                 Button("加载更多") { Task { await load() } }
                     .onAppear { if errorText.isEmpty { Task { await load() } } }
             } else if done && items.isEmpty { Text("暂无记录") }
-        }.navigationTitle(title).task {
+        }.modifier(DockListMargin()).navigationTitle(title).task {
             if items.isEmpty {
                 items = initial.map { CloudRow(id:$0.id,title:$0.name,body:"",read:false) }
                 await load()
@@ -251,7 +251,7 @@ struct ServiceTabs:View {
         }.buttonStyle(.plain).foregroundStyle(active == kind ? Color.blue : Color.primary)
     }
     var body:some View {
-        VStack(spacing:10) {
+        VStack(spacing:CoverLayout.gutter) {
             HStack { tab(track,"我的追踪","bell"); tab(mail,"站内信箱","envelope") }
                 .padding(5).glassSurface(Capsule(),interactive:true)
             if !active.isEmpty {
@@ -275,7 +275,9 @@ struct ServiceTabs:View {
                         }
                         Divider()
                     }
-                    NavigationLink("查看全部") { CloudList(kind:active,title:active == mail ? "站内信箱":"我的追踪") }
+                    NavigationLink { CloudList(kind:active,title:active == mail ? "站内信箱":"我的追踪") } label: {
+                        Text("查看全部").frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
+                    }
                 } else { ProgressView() }
             }
         }.padding(.horizontal,16).task {

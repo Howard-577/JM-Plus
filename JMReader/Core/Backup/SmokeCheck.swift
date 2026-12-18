@@ -1,6 +1,11 @@
 #if DEBUG
 import SwiftUI
 enum SmokeCheck {
+    @MainActor static func findScroll(_ view:UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView { return scroll }
+        for sub in view.subviews { if let child = findScroll(sub) { return child } }
+        return nil
+    }
     @MainActor static func run() {
         do {
             for version in [1,2] {
@@ -25,6 +30,42 @@ enum SmokeCheck {
             precondition(PrivacyManager.shouldLock(elapsed:0,delay:0))
             precondition(!PrivacyManager.shouldLock(elapsed:59,delay:60))
             precondition(PrivacyManager.shouldLock(elapsed:60,delay:60))
+            let source = UIView(frame:CGRect(x:0,y:0,width:360,height:720))
+            source.backgroundColor = .red
+            let patch = UIView(frame:CGRect(x:180,y:0,width:180,height:720))
+            patch.backgroundColor = .blue
+            source.addSubview(patch)
+            guard let obscured = PrivacyManager.obscured(source)?.cgImage else { fatalError("Missing privacy image") }
+            precondition(obscured.width <= 160 && obscured.height <= 160)
+            var pixel = [UInt8](repeating:0,count:4)
+            pixel.withUnsafeMutableBytes { bytes in
+                let ctx = CGContext(data:bytes.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                    space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+                ctx.draw(obscured,in:CGRect(x:0,y:0,width:1,height:1))
+            }
+            precondition(pixel[0] > 20 && pixel[2] > 20)
+            for width:CGFloat in [390,820,1180] {
+                let controls = UIHostingController(rootView:HomeControls {
+                    Color.clear.frame(height:32)
+                    Color.clear.frame(height:36)
+                    Color.clear.frame(height:32)
+                })
+                let fitted = controls.sizeThatFits(in:CGSize(width:width,height:900))
+                precondition(abs(fitted.height-124) < 1)
+                for length:CGFloat in [200,580,1400] {
+                    let page = UIHostingController(rootView:DockScroll {
+                        Color.clear.frame(height:length)
+                    }.environment(\.dockSpace,84))
+                    page.view.frame = CGRect(x:0,y:0,width:width,height:600)
+                    page.view.layoutIfNeeded()
+                    guard let scroll = findScroll(page.view) else { fatalError("no scroll") }
+                    scroll.layoutIfNeeded()
+                    let bottom = max(0,scroll.contentSize.height-scroll.bounds.height)
+                    scroll.setContentOffset(CGPoint(x:0,y:bottom),animated:false)
+                    precondition(scroll.bounds.height >= 599)
+                    precondition(length-scroll.contentOffset.y <= 517)
+                }
+            }
             let canvas = Strip.Canvas(frame:CGRect(x:0,y:0,width:400,height:600))
             canvas.oldSize = canvas.bounds.size
             canvas.contentSize = CGSize(width:400,height:2400)

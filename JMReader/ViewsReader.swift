@@ -287,7 +287,7 @@ struct ReaderView: View {
             .animation(reduce ? nil : .easeInOut(duration:0.2),value:panel != nil)
             .animation(reduce ? nil : .easeOut(duration:0.16),value:showChrome)
             if sidePanel && panel != nil {
-                tools.frame(width:panelWidth).frame(maxWidth:.infinity,alignment:.trailing)
+                tools.environment(\.dockSpace,0).frame(width:panelWidth).frame(maxWidth:.infinity,alignment:.trailing)
                     .transition(.move(edge:.trailing))
             }
 
@@ -312,7 +312,7 @@ struct ReaderView: View {
             }
         })
         .sheet(isPresented:Binding(get:{ panel != nil && !sidePanel },set:{ if !$0 && !sidePanel { panel = nil } })) {
-            tools.presentationDetents([.large])
+            tools.environment(\.dockSpace,0).presentationDetents([.large])
         }
         .onChange(of:appState.searchFocusToken) { _ in
             saveProgress()
@@ -536,12 +536,12 @@ struct ReaderView: View {
                 Button { dismiss() } label: {
                     Image(systemName:"chevron.backward").font(.title3.weight(.semibold))
                         .frame(width:44,height:44).contentShape(Circle())
-                }.glassSurface(Circle(),interactive:true).accessibilityLabel("返回")
+                }.accessibilityLabel("返回")
                 Text(chapterName.isEmpty ? route.albumName : chapterName)
                     .font(.headline).lineLimit(1).truncationMode(.tail)
                     .frame(maxWidth:readingWidth/2,alignment:.leading)
                     .padding(.horizontal,10).frame(height:44)
-                    .background(.regularMaterial,in:Capsule()).allowsHitTesting(false)
+                    .allowsHitTesting(false)
                 Spacer(minLength:0)
                 HStack(spacing:4) {
                     if route.secondary == nil {
@@ -558,10 +558,11 @@ struct ReaderView: View {
                             Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle())
                         }.accessibilityLabel("更多")
                     } else { tool("gearshape","阅读设置") { toggle(.settings) } }
-                }.font(.title3).fixedSize().padding(.horizontal,4)
-                    .background(solid ? Color(uiColor:.systemBackground) : Color.clear,in:Capsule())
-                    .glassSurface(Capsule())
-            }.padding(.horizontal,12)
+                }.font(.title3).fixedSize()
+            }
+            .padding(.horizontal,6).padding(.vertical,3)
+            .background(Color(uiColor:.systemBackground).opacity(solid ? 1 : 0.84),in:Capsule())
+            .glassSurface(Capsule()).padding(.horizontal,10)
             Spacer()
             HStack(spacing:8) {
                 Button("上一话") { stepChapter(-1) }

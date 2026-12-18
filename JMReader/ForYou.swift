@@ -185,7 +185,7 @@ private struct ForYouContent:View {
     @State private var thinProfile = false
 
     var body: some View {
-        ScrollView {
+        DockScroll {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text("猜你喜欢").font(.headline)
@@ -203,7 +203,7 @@ private struct ForYouContent:View {
                     }
                     .disabled(loading)
                 }
-                .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 6)
+                .padding(.horizontal,CoverLayout.margin).padding(.bottom,CoverLayout.gutter)
                 if partial {
                     Text("云端收藏未完整同步，暂按可用收藏推荐。下拉可重试。")
                         .font(.caption).foregroundStyle(.secondary).padding(.horizontal)

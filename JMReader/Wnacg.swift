@@ -400,7 +400,7 @@ struct WnacgHomeView: View {
     ]
 
     var body: some View {
-        ScrollView {
+        DockScroll {
             VStack(alignment: .leading, spacing: 0) {
                 searchBar
                 entryRow
@@ -440,7 +440,7 @@ struct WnacgHomeView: View {
                         Text(cate.name)
                             .font(.subheadline.weight(selected ? .semibold : .regular))
                             .foregroundColor(selected ? .white : .primary)
-                            .padding(.horizontal, 14).padding(.vertical, 7)
+                            .padding(.horizontal, CoverLayout.margin).padding(.vertical, 7)
                             .background(selected ? accentPink
                                                  : Color(.secondarySystemBackground))
                             .cornerRadius(999)
@@ -448,7 +448,7 @@ struct WnacgHomeView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.leading, 14)
+            .padding(.leading, CoverLayout.margin)
         }
         Button {
             startPage = Int.random(in: 2...200)
@@ -462,7 +462,7 @@ struct WnacgHomeView: View {
                 .cornerRadius(999)
         }
         .buttonStyle(.plain)
-        .padding(.trailing, 14)
+        .padding(.trailing, CoverLayout.margin)
         }
         .padding(.bottom, 6)
     }
@@ -480,7 +480,7 @@ struct WnacgHomeView: View {
         .padding(.horizontal, 12).padding(.vertical, 9)
         .background(Color(.secondarySystemBackground))
         .cornerRadius(10)
-        .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 10)
+        .padding(.horizontal, CoverLayout.margin).padding(.top, 4).padding(.bottom, 10)
     }
 
     private var entryRow: some View {
@@ -501,14 +501,14 @@ struct WnacgHomeView: View {
             }
         }
         .foregroundColor(accentPink)
-        .padding(.horizontal, 14).padding(.bottom, 12)
+        .padding(.horizontal, CoverLayout.margin).padding(.bottom, 12)
     }
 }
 
 struct WnacgSearchView: View {
     let keyword: String
     var body: some View {
-        ScrollView {
+        DockScroll {
             WnacgPagedGrid(fetchPage: { page in
                 try await WnacgClient.shared.search(keyword: keyword, page: page)
             }, loadingText: "搜索中…", emptyText: "没有找到相关漫画",
@@ -523,7 +523,7 @@ struct WnacgCategoryListView: View {
     let cateID: Int
     let title: String
     var body: some View {
-        ScrollView {
+        DockScroll {
             WnacgPagedGrid(fetchPage: { page in
                 try await WnacgClient.shared.category(cateID: cateID, page: page)
             })
@@ -536,7 +536,7 @@ struct WnacgCategoryListView: View {
 struct WnacgTagListView: View {
     let tag: WnacgTag
     var body: some View {
-        ScrollView {
+        DockScroll {
             WnacgPagedGrid(fetchPage: { page in
                 try await WnacgClient.shared.tag(path: tag.path, page: page)
             })
@@ -549,7 +549,7 @@ struct WnacgTagListView: View {
 struct WnacgFavouritesView: View {
     @State private var items: [WnacgComic] = []
     var body: some View {
-        ScrollView {
+        DockScroll {
             if items.isEmpty {
                 Text("还没有收藏").foregroundColor(.secondary)
                     .frame(maxWidth: .infinity).padding(.vertical, 60)
@@ -566,7 +566,7 @@ struct WnacgFavouritesView: View {
 struct WnacgHistoryView: View {
     @State private var entries: [WnacgHistoryEntry] = []
     var body: some View {
-        ScrollView {
+        DockScroll {
             if entries.isEmpty {
                 Text("还没有观看记录").foregroundColor(.secondary)
                     .frame(maxWidth: .infinity).padding(.vertical, 60)
@@ -590,7 +590,7 @@ struct WnacgHistoryView: View {
                                 Image(systemName: "chevron.right")
                                     .font(.caption).foregroundColor(.secondary)
                             }
-                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .padding(.horizontal, CoverLayout.margin).padding(.vertical, 8)
                         }
                         Divider().padding(.leading, 80)
                     }
@@ -731,7 +731,7 @@ struct WnacgDetailView: View {
     @State private var tagRoute: WnacgTag?
 
     var body: some View {
-        ScrollView {
+        DockScroll {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 VStack(alignment: .leading, spacing: 12) {

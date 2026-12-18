@@ -205,6 +205,11 @@ enum HomeChannel: Identifiable, Equatable {
     }
 }
 
+struct HomeControls<Content:View>:View {
+    @ViewBuilder var content:() -> Content
+    var body:some View { VStack(spacing:CoverLayout.gutter) { content() } }
+}
+
 struct HomeView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var downloads: DownloadManager
@@ -215,8 +220,7 @@ struct HomeView: View {
     /// Any non-JM value shows the wnacg source.
     @AppStorage("home.source") private var homeSource = "jm"
 
-    @State private var compactHeader = false
-    @Environment(\.accessibilityReduceMotion) private var reduceHeader
+    @AppStorage("jm.recommendMode") private var mode = "standard"
     private var channels: [HomeChannel] {
         [.recommend, .latest, .ai, .ranking] + cats.map { .category($0) }
     }
@@ -224,12 +228,24 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if !compactHeader { header.transition(.move(edge:.top).combined(with:.opacity)) }
-                sourcePicker
+                header
+                HomeControls {
+                    sourcePicker
+                    if homeSource == "jm" {
+                        channelStrip
+                        if channel == .recommend {
+                            Picker("推荐模式", selection:$mode) {
+                                Text("推荐").tag("standard")
+                                Text("猜你喜欢").tag("foryou")
+                            }
+                            .pickerStyle(.segmented)
+                            .padding(.horizontal,CoverLayout.margin)
+                        }
+                    }
+                }.padding(.bottom,CoverLayout.gutter)
                 if homeSource != "jm" {
                     WnacgHomeView()
                 } else {
-                channelStrip
                 Group {
                     switch channel {
                     case .recommend:
@@ -247,13 +263,6 @@ struct HomeView: View {
                 .id(channel.id)
                 }
             }
-            .simultaneousGesture(DragGesture(minimumDistance:24).onEnded { gesture in
-                let delta = gesture.translation
-                guard abs(delta.height) > max(32,abs(delta.width)*1.5) else { return }
-                withAnimation(reduceHeader ? nil : .easeOut(duration:0.18)) { compactHeader = delta.height < 0 }
-            })
-            .onChange(of:channel.id) { _ in compactHeader = false }
-            .onChange(of:homeSource) { _ in compactHeader = false }
             .toolbar(.hidden, for: .navigationBar)
             .withDestinations()
         }
@@ -270,7 +279,7 @@ struct HomeView: View {
             Text("紳士").tag("wnacg")
         }
         .pickerStyle(.segmented)
-        .padding(.horizontal, CoverLayout.margin).padding(.bottom, 8)
+        .padding(.horizontal, CoverLayout.margin)
     }
 
     private var greeting: String {
@@ -317,7 +326,7 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, CoverLayout.margin).padding(.top, 8).padding(.bottom, 6)
+        .padding(.horizontal, CoverLayout.margin).padding(.top, 8).padding(.bottom, 12)
     }
 
     private var channelStrip: some View {
@@ -332,7 +341,7 @@ struct HomeView: View {
                                 .font(.subheadline)
                                 .fontWeight(channel == ch ? .bold : .regular)
                                 .foregroundColor(channel == ch ? .white : .primary)
-                                .padding(.horizontal, 13).padding(.vertical, 6)
+                                .padding(.horizontal, 13).frame(minHeight:44)
                                 .background {
                                     if channel == ch {
                                         Capsule().fill(accentPink)
@@ -344,10 +353,9 @@ struct HomeView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, CoverLayout.margin).padding(.vertical, 4)
+                .padding(.horizontal,CoverLayout.margin)
             }
         }
-        .padding(.bottom, 4)
     }
 }
 
@@ -367,7 +375,7 @@ struct FeedView: View {
             if items.isEmpty && loading {
                 ProgressView("加载中…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
+                DockScroll {
                     ComicGrid(items: items, applyBlockFilter: true) { Task { await loadMore() } }
                         .padding(.top, 8)
                     if loading { ProgressView().padding() }
@@ -444,12 +452,6 @@ struct RecommendView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("推荐模式", selection: $mode) {
-                Text("推荐").tag("standard")
-                Text("猜你喜欢").tag("foryou")
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 2)
             if mode == "foryou" {
                 ForYouView()
             } else {
@@ -464,7 +466,7 @@ struct RecommendView: View {
             if sections.isEmpty && loading {
                 ProgressView("加载中…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
+                DockScroll {
                     VStack(alignment: .leading, spacing: 4) {
                         if let last = library.visibleHistory.max(by:{ $0.value.updatedAt < $1.value.updatedAt }) {
                             let pos = last.value
@@ -510,7 +512,7 @@ struct RecommendView: View {
                                 }
                                 .disabled(rerolling)
                             }
-                            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 6)
+                            .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, CoverLayout.gutter)
                             ComicGrid(items: randoms, columnsOverride: 2, applyBlockFilter: true)
                         }
                         if sections.isEmpty && randoms.isEmpty && !loading {
@@ -612,7 +614,7 @@ struct ShelfRow: View {
                     .padding(.horizontal, 16)
                 }
             }
-            .padding(.top, 12)
+            .padding(.top, 20)
             .task(id: section.items.map(\.id).joined(separator: ",")) {
                 blockStore.prefetch(section.items)
             }
@@ -648,7 +650,7 @@ struct CategoriesView: View {
                             }
                             .padding(.vertical, 4)
                         }
-                    }
+                    }.modifier(DockListMargin())
                     .listStyle(.plain)
                     .tabMinimizeOnScroll()
                     .refreshable { await load() }
@@ -681,7 +683,7 @@ struct CategoryListView: View {
             if items.isEmpty && loading {
                 ProgressView("加载中…")
             } else {
-                ScrollView {
+                DockScroll {
                     ComicGrid(items: items, applyBlockFilter: true) { Task { await loadMore() } }
                         .padding(.top, 10)
                     if loading { ProgressView().padding() }
@@ -768,12 +770,12 @@ struct SearchView: View {
                     .glassSurface(Capsule())
                     Button("搜索") { runSearch(query,manual:true) }.fontWeight(.semibold)
                 }
-                .padding(12)
+                .padding(.horizontal,CoverLayout.margin).padding(.vertical,CoverLayout.gutter)
 
                 Picker("搜索来源",selection:$source) {
                     Text("JM").tag("jm")
                     Text("紳士").tag("wnacg")
-                }.pickerStyle(.segmented).padding(.horizontal)
+                }.pickerStyle(.segmented).padding(.horizontal,CoverLayout.margin)
                 if source == "jm", let id = directID {
                     Button("直接打开 JM\(id)") {
                         history.add(query)
@@ -782,7 +784,7 @@ struct SearchView: View {
                     }.buttonStyle(.bordered)
                 }
                 if source == "jm" {
-                VStack(spacing: 14) {
+                VStack(spacing: CoverLayout.gutter) {
                     chipRow(label: "类型",
                             options: [(0, "全部"), (1, "作品"), (2, "作者"), (3, "标签"), (4, "人物")],
                             selection: $searchMainTag)
@@ -790,14 +792,13 @@ struct SearchView: View {
                             options: [("mr", "最新"), ("mv", "最多观看"), ("tf", "最多爱心"), ("mp", "最多图片")],
                             selection: $searchOrder)
                 }
-                .padding(.horizontal, 12)
-                .padding(.top,14).padding(.bottom,14)
+                .padding(.horizontal,CoverLayout.margin).padding(.vertical,CoverLayout.gutter)
 
                 }
                 if source != "jm" && searched {
                     WnacgSearchView(keyword:submitted).id(submitted)
                 } else if !searched && items.isEmpty {
-                    ScrollView {
+                    DockScroll {
                         VStack(alignment: .leading, spacing: 0) {
                             historyView
                             if source == "jm" && !doujinItems.isEmpty {
@@ -825,7 +826,7 @@ struct SearchView: View {
                     .refreshable { await loadDoujin(reroll: true) }
                     .task { await loadDoujin() }
                 } else {
-                    ScrollView {
+                    DockScroll {
                         if searched && !loading {
                             Text("共 \(total) 本").font(.caption).foregroundColor(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
@@ -1064,7 +1065,7 @@ struct BlockedTagsView: View {
     @State private var newAuthor = ""
 
     var body: some View {
-        ScrollView {
+        DockScroll {
             VStack(alignment: .leading, spacing: 14) {
                 Text("作者").font(.headline)
                 HStack(spacing: 8) {
@@ -1222,7 +1223,7 @@ struct FavoritesView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
+            DockScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     if profile {
                     accountHeader
@@ -1306,7 +1307,7 @@ struct FavoritesView: View {
                 .padding(.bottom, 20)
             }
             .safeAreaInset(edge: .bottom) {
-                if selecting { batchBar }
+                if selecting { batchBar.modifier(DockActions()) }
             }
             .tabMinimizeOnScroll()
             .navigationTitle(profile ? "个人":"我的收藏")
@@ -1428,7 +1429,7 @@ struct FavoritesView: View {
                         if update == sortUpdate { Image(systemName:sortNewest ? "arrow.down":"arrow.up") }
                     }.font(.caption.weight(.semibold)).fixedSize()
                         .foregroundStyle(update == sortUpdate ? accentPink : Color.secondary)
-                        .padding(.horizontal,8).frame(minHeight:38).glassSurface(Capsule(),interactive:true)
+                        .padding(.horizontal,8).frame(minHeight:44).glassSurface(Capsule(),interactive:true)
                 }
             }
             if account.isLoggedIn {
@@ -1559,7 +1560,7 @@ struct FavoritesView: View {
 
     private func sectionTitle(_ s: String) -> some View {
         Text(s).font(.headline)
-            .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 8)
+            .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, CoverLayout.gutter)
     }
 
 }
@@ -1664,10 +1665,10 @@ struct DetailView: View {
                 Text("简介").tag(0)
                 Text("目录").tag(1)
                 Text("评论").tag(2)
-            }.pickerStyle(.segmented).padding(.horizontal)
+            }.pickerStyle(.segmented).padding(.horizontal,CoverLayout.margin)
             }
             if section == 0 || onRead != nil {
-                ScrollView {
+                DockScroll {
                     VStack(alignment:.leading) {
                         if !d.tags.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
@@ -1704,7 +1705,7 @@ struct DetailView: View {
                 GeometryReader { g in
                     if g.size.width > 900 && g.size.width > g.size.height {
                         HStack(alignment:.top) {
-                            ScrollView { overview(d) }.frame(width:max(370,g.size.width*0.36))
+                            DockScroll { overview(d) }.frame(width:max(370,g.size.width*0.36))
                             Divider()
                             sections(d)
                         }
@@ -1962,7 +1963,7 @@ struct StorageView: View {
     }
 
     var body: some View {
-        ScrollView {
+        DockScroll {
             VStack(spacing: 14) {
                 VStack(spacing: 6) {
                     Text("总占用").font(.caption).foregroundColor(.secondary)
@@ -2188,7 +2189,7 @@ struct SettingsView: View {
     @State private var apiModeText = "自动"
 
     var body: some View {
-        ScrollView {
+        DockScroll {
             VStack(spacing: 14) {
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {
@@ -2302,7 +2303,7 @@ struct LineSettingsView: View {
     @State private var refreshedText = ""
 
     var body: some View {
-        ScrollView {
+        DockScroll {
             VStack(spacing: 14) {
                 sectionCard(
                     title: "API 线路",
@@ -2727,7 +2728,7 @@ struct AuthorWorksView: View {
     @State private var done = false
 
     var body: some View {
-        ScrollView {
+        DockScroll {
             if !items.isEmpty {
                 ComicGrid(items: items, applyBlockFilter: true,
                           onLastAppear: { Task { await loadMore() } },
@@ -2864,7 +2865,7 @@ struct HistoryView: View {
                         Label("删除", systemImage: "trash")
                     }
                 }
-            }
+            }.modifier(DockListMargin())
         }
         .navigationDestination(isPresented:Binding(get:{ detailRow != nil },set:{ if !$0 { detailRow = nil } })) {
             if let item = detailRow { DetailView(albumId:item.albumId) }
@@ -2891,7 +2892,7 @@ struct HistoryView: View {
                     Button("取消选择") { selected.removeAll() }
                     Spacer()
                     Button("移除 \(selected.count)",role:.destructive) { showClearConfirm = true }.disabled(selected.isEmpty)
-                }.padding().background(.regularMaterial)
+                }.padding().background(.regularMaterial).modifier(DockActions())
             }
         }
         .confirmationDialog("如何处理所选记录？",isPresented:$showClearConfirm,titleVisibility:.visible) {
@@ -3001,7 +3002,7 @@ struct ChapterDirectory:View {
                     Button("跳转") { locate(jumpIndex,proxy) }
                         .disabled(!chapters.indices.contains(jumpIndex))
                 }
-                ScrollView {
+                DockScroll {
                     VStack(spacing:6) {
                         if chapters.isEmpty { Text("单话作品，点击开始阅读").foregroundStyle(.secondary) }
                         ForEach(starts,id:\.self) { start in
@@ -3066,7 +3067,7 @@ private struct HistorySelection:View {
     var body:some View {
         ScrollViewReader { proxy in
             GeometryReader { geo in
-                ScrollView {
+                DockScroll {
                     LazyVStack(spacing:0) {
                         ForEach(rows.indices,id:\.self) { i in
                             let item = rows[i]
@@ -3122,7 +3123,7 @@ private struct PromoGrid:View {
     @State private var busy = false
     @State private var failure = false
     var body:some View {
-        ScrollView {
+        DockScroll {
             ComicGrid(items:items,applyBlockFilter:true,onLastAppear:{ Task { await next() } },directDetailLinks:true)
             if busy { ProgressView() }
             else if !ended { Button(failure ? "加载失败，重试":"加载更多") { Task { await next() } }.padding() }

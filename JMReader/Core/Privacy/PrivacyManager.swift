@@ -1,5 +1,6 @@
 import SwiftUI
 import LocalAuthentication
+import CoreImage
 
 enum PrivateMode {
     static var enabled: Bool { UserDefaults.standard.bool(forKey:"plus.private") }
@@ -12,6 +13,25 @@ struct PrivacyManager: UIViewRepresentable {
     static func shouldLock(elapsed:TimeInterval,delay:Int)->Bool {
         elapsed >= Double(max(0,delay))
     }
+    private static let context = CIContext(options:[.cacheIntermediates:false])
+    @MainActor static func obscured(_ source:UIView) -> UIImage? {
+        let size = source.bounds.size
+        guard size.width > 0,size.height > 0 else { return nil }
+        let scale = 144 / max(size.width,size.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let tiny = UIGraphicsImageRenderer(size:CGSize(width:ceil(size.width*scale),height:ceil(size.height*scale)),format:format)
+            .image { renderer in
+                renderer.cgContext.scaleBy(x:scale,y:scale)
+                source.layer.render(in:renderer.cgContext)
+            }
+        guard let image = tiny.cgImage else { return nil }
+        let input = CIImage(cgImage:image)
+        let output = input.clampedToExtent().applyingGaussianBlur(sigma:9).cropped(to:input.extent)
+        guard let result = context.createCGImage(output,from:input.extent) else { return nil }
+        return UIImage(cgImage:result)
+    }
     func makeUIView(context: Context) -> Shield { Shield() }
     func updateUIView(_ uiView: Shield, context: Context) {}
 
@@ -20,7 +40,7 @@ struct PrivacyManager: UIViewRepresentable {
         private var left: TimeInterval?
         private var prompt = true
         private let button = UIButton(type:.system)
-        private let blur = UIVisualEffectView(effect:UIBlurEffect(style:.systemThickMaterialDark))
+        private let blur = UIImageView()
         private let dim = UIView()
         private var active:Bool { window?.windowScene?.activationState == .foregroundActive }
         private var locked = false
@@ -40,7 +60,8 @@ struct PrivacyManager: UIViewRepresentable {
                 layer.autoresizingMask = [.flexibleWidth,.flexibleHeight]
                 controller.view.addSubview(layer)
             }
-            dim.backgroundColor = UIColor.black.withAlphaComponent(0.52)
+            blur.contentMode = .scaleToFill
+            dim.backgroundColor = UIColor.black.withAlphaComponent(0.28)
             var config = UIButton.Configuration.filled()
             if #available(iOS 26.0,*) { config = .prominentGlass() }
             config.title = "解锁阅读器"
@@ -73,12 +94,14 @@ struct PrivacyManager: UIViewRepresentable {
         }
         @objc func hideContent() {
             let defaults = UserDefaults.standard
-            let useBlur = defaults.bool(forKey:"plus.blur") && !UIAccessibility.isReduceTransparencyEnabled
+            let protect = locked || requiresAuth || defaults.object(forKey:"plus.shield") as? Bool != false
             button.isHidden = true
-            blur.isHidden = !useBlur
-            dim.isHidden = !useBlur
-            shieldWindow?.rootViewController?.view.backgroundColor = useBlur ? .clear : .black
-            shieldWindow?.isHidden = !(locked || requiresAuth || defaults.object(forKey:"plus.shield") as? Bool != false)
+            if protect && defaults.bool(forKey:"plus.blur"), let source = window {
+                if blur.image == nil { blur.image = PrivacyManager.obscured(source) }
+            } else { blur.image = nil }
+            blur.isHidden = blur.image == nil
+            dim.isHidden = blur.isHidden
+            shieldWindow?.isHidden = !protect
         }
         @objc func background() {
             left = ProcessInfo.processInfo.systemUptime
@@ -103,9 +126,8 @@ struct PrivacyManager: UIViewRepresentable {
             }
             left = nil
             shieldWindow?.isHidden = !locked
-            guard locked else { return }
-            blur.isHidden = true
-            dim.isHidden = true
+            guard locked else { blur.image = nil; return }
+            hideContent()
             shieldWindow?.rootViewController?.view.backgroundColor = .black
             button.isHidden = false
             if prompt && auth == nil {
@@ -123,6 +145,7 @@ struct PrivacyManager: UIViewRepresentable {
                     self.auth = nil
                     if success {
                         self.locked = false
+                        if self.active { self.blur.image = nil }
                         self.button.isHidden = true
                         self.shieldWindow?.isHidden = self.window?.windowScene?.activationState != .foregroundActive
                     } else {

@@ -272,7 +272,7 @@ struct CommentsView: View {
             Text("暂无评论").foregroundColor(.secondary)
             Spacer()
         } else {
-            ScrollView {
+            DockScroll {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(visibleComments) { c in
                         commentRow(c)

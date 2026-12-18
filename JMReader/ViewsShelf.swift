@@ -327,8 +327,8 @@ struct BookshelfView: View {
                     }
                 }
             }
-            .overlay(alignment: .bottom) {
-                if selecting { batchBar }
+            .safeAreaInset(edge:.bottom,spacing:0) {
+                if selecting { batchBar.modifier(DockActions()) }
             }
             .alert("删除所选书籍？", isPresented: $showBatchConfirm) {
                 Button("取消", role: .cancel) { }
@@ -418,7 +418,7 @@ struct BookshelfView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
+            DockScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     if !reads.isEmpty {
                         Text("最近阅读").font(.headline)
@@ -467,7 +467,7 @@ struct BookshelfView: View {
                         .glassSurface(RoundedRectangle(cornerRadius: 16))
                         .padding(.horizontal, 16).padding(.top, 24)
                     }
-                    LazyVGrid(columns: cols, spacing: 18) {
+                    LazyVGrid(columns: cols, spacing: CoverLayout.row) {
                         ForEach(items) { item in
                             Group {
                                 if selecting {
@@ -1059,7 +1059,7 @@ struct ShelfHub:View {
                     }.padding(12).frame(width:206)
                 } else {
                     ScrollView(.horizontal,showsIndicators:false) {
-                        HStack(spacing:4) { sections(false) }.padding(.horizontal,8)
+                        HStack(spacing:8) { sections(false) }.padding(.horizontal,CoverLayout.margin)
                             .frame(minWidth:geo.size.width)
                     }.frame(height:52)
                 }
@@ -1112,9 +1112,9 @@ private struct BookmarkCenter:View {
         let marks = library.journal.marks.sorted { $0.created > $1.created }
         let groups = Dictionary(grouping:marks,by:\.album)
         NavigationStack {
-            ScrollView {
+            DockScroll {
                 if marks.isEmpty { Text("阅读时点顶部书签按钮即可添加").padding().foregroundStyle(.secondary) }
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:150),spacing:CoverLayout.gutter)],spacing:16) {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:145),spacing:CoverLayout.gutter)],spacing:CoverLayout.row) {
                     ForEach(marks.filter { groups[$0.album]?.first?.id == $0.id }) { m in
                         NavigationLink {
                             MarkList(album:m.album) { mark in
@@ -1132,7 +1132,7 @@ private struct BookmarkCenter:View {
                                         .overlay(RemoteImage(path:ImagePipe.coverPath(albumId:m.album),targetWidth:400))
                                         .clipped().cornerRadius(10)
                                 }
-                                Text(m.title).font(.headline).lineLimit(2,reservesSpace:true)
+                                Text(m.title).font(.subheadline.weight(.semibold)).lineLimit(2,reservesSpace:true)
                                 Text("\(groups[m.album]?.count ?? 0) 个书签").font(.caption).foregroundStyle(.secondary)
                             }
                         }.buttonStyle(.plain)
@@ -1177,7 +1177,7 @@ struct MarkList:View {
                     Button("删除",role:.destructive) { library.updateJournal { j in j.marks.removeAll { $0.id == mark.id } } }
                 }
             }
-        }.navigationTitle("书签")
+        }.modifier(DockListMargin()).navigationTitle("书签")
         .alert("编辑备注",isPresented:Binding(get:{ editing != nil },set:{ if !$0 { editing = nil } })) {
             TextField("备注",text:$note)
             Button("保存") {

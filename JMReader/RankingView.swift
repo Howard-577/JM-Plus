@@ -26,7 +26,7 @@ struct RankingView: View {
                 }
             }
             .pickerStyle(.segmented)
-            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
+            .padding(.horizontal,CoverLayout.margin).padding(.bottom,CoverLayout.gutter)
             content
         }
         .task(id: period) { await reload() }
@@ -44,7 +44,7 @@ struct RankingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 let rows = rankedRows
-                ScrollView {
+                DockScroll {
                     LazyVStack(spacing: 0) {
                         ForEach(rows) { entry in
                             row(rank: entry.rank, comic: entry.comic)

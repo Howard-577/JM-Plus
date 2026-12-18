@@ -253,7 +253,7 @@ struct OfflineView:View {
                     }
                 }
             }
-        }.confirmationDialog("删除此章节及其本地文件？",isPresented:Binding(get:{pending != nil},set:{if !$0 { pending = nil }}),presenting:pending) { row in
+        }.modifier(DockListMargin()).confirmationDialog("删除此章节及其本地文件？",isPresented:Binding(get:{pending != nil},set:{if !$0 { pending = nil }}),presenting:pending) { row in
             Button("删除本地文件",role:.destructive) { store.remove(row) }
         }.navigationTitle("离线漫画库").fullScreenCover(item:$route) { r in NavigationStack { ReaderView(route:r) } }
     }

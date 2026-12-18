@@ -394,7 +394,7 @@ struct DownloadsView: View {
                     Text("已下载")
                 } footer: {
                     Text("点已下载的条目即可在 App 里直接打开阅读（PDF）；文件也保存在「文件」App → 我的 iPhone → JM Reader 里。左滑可删除。")
-                }
+                }.modifier(DockListMargin())
             }
             .tabMinimizeOnScroll()
             .navigationTitle("下载")

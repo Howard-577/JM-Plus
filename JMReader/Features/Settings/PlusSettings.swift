@@ -52,7 +52,7 @@ struct PlusSettings: View {
                 if shield || lock {
                     Picker("遮挡样式",selection:$blur) {
                         Text("纯黑").tag(false)
-                        Text("系统模糊").tag(true)
+                        Text("高斯模糊").tag(true)
                     }
                 }
                 Toggle("设备密码或生物识别解锁",isOn:Binding(get:{ lock },set:changeLock))
@@ -78,7 +78,7 @@ struct PlusSettings: View {
                 ShareLink(item:LineManager.shared.report()) { Text("分享脱敏线路诊断") }
                 Text("自动测速与手动线路选择位于上一级设置。").font(.footnote)
             }
-        }.navigationTitle("Plus 设置")
+        }.modifier(DockListMargin()).navigationTitle("外观、网络与隐私")
     }
 }
 
@@ -127,6 +127,6 @@ struct ReaderPreferences: View {
                 Stepper("当前章节 \(ahead) 页",value:$ahead,in:0...12)
                 Stepper("下一章 \(next) 页",value:$next,in:0...12)
             }
-        }.onAppear { if mode == "auto" { mode = "scroll" } }.navigationTitle("阅读设置").navigationBarTitleDisplayMode(.inline)
+        }.modifier(DockListMargin()).onAppear { if mode == "auto" { mode = "scroll" } }.navigationTitle("阅读设置").navigationBarTitleDisplayMode(.inline)
     }
 }

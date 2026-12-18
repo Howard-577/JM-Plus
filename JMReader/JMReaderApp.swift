@@ -108,33 +108,65 @@ private struct ReaderTabs: View {
         .padding(.horizontal,12).padding(.vertical,5)
     }
 
-    @State private var clearance:CGFloat = 68
+    @State private var dockHeight:CGFloat = 68
     var body:some View {
-        TabView(selection:$app.selectedTab) {
-            ShelfHub().dockClearance(clearance).tag(2)
-            SearchView().dockClearance(clearance).tag(1)
-            HomeView().dockClearance(clearance).tag(0)
-            FavoritesView(profile:true).dockClearance(clearance).tag(3)
-            SettingsHub().dockClearance(clearance).tag(4)
-        }
-        .overlay(alignment:.bottom) {
-            dock.background(GeometryReader { geo in
-                Color.clear.onAppear { clearance = geo.size.height }
-                    .onChange(of:geo.size.height) { clearance = $0 }
-            })
+            TabView(selection:$app.selectedTab) {
+                ShelfHub().toolbar(.hidden,for:.tabBar).tag(2)
+                SearchView().toolbar(.hidden,for:.tabBar).tag(1)
+                HomeView().toolbar(.hidden,for:.tabBar).tag(0)
+                FavoritesView(profile:true).toolbar(.hidden,for:.tabBar).tag(3)
+                SettingsHub().toolbar(.hidden,for:.tabBar).tag(4)
+            }
+            .environment(\.dockSpace,dockHeight+16)
+            .overlay(alignment:.bottom) {
+                dock.background(GeometryReader { proxy in
+                    Color.clear.onAppear { dockHeight = proxy.size.height }
+                        .onChange(of:proxy.size.height) { dockHeight = $0 }
+                })
+            }
+    }
+}
+
+private enum DockSpace:EnvironmentKey { static let defaultValue:CGFloat = 0 }
+extension EnvironmentValues {
+    var dockSpace:CGFloat {
+        get { self[DockSpace.self] }
+        set { self[DockSpace.self] = newValue }
+    }
+}
+
+// The spacer scrolls with the last item. The viewport extends beneath the glass.
+struct DockScroll<Content:View>:View {
+    @Environment(\.dockSpace) private var reserve
+    @ViewBuilder var content:() -> Content
+    var body:some View {
+        ScrollView {
+            content()
+            if reserve > 0 {
+                Color.clear.frame(height:reserve).accessibilityHidden(true).allowsHitTesting(false)
+            }
         }
     }
 }
 
-private extension View {
-    @ViewBuilder func dockClearance(_ height:CGFloat) -> some View {
-        if #available(iOS 17,*) {
-            toolbar(.hidden,for:.tabBar).safeAreaPadding(.bottom,height+11)
+struct DockListMargin:ViewModifier {
+    @Environment(\.dockSpace) private var reserve
+    @ViewBuilder func body(content:Content) -> some View {
+        if reserve == 0 { content }
+        else if #available(iOS 17,*) {
+            content.contentMargins(.bottom,reserve,for:.scrollContent)
         } else {
-            toolbar(.hidden,for:.tabBar).padding(.bottom,height+11)
+            content.safeAreaInset(edge:.bottom,spacing:0) {
+                Color.clear.frame(height:reserve).allowsHitTesting(false)
+            }
         }
     }
 }
+struct DockActions:ViewModifier {
+    @Environment(\.dockSpace) private var reserve
+    func body(content:Content) -> some View { content.padding(.bottom,reserve) }
+}
+
 private struct DockPress:ButtonStyle {
     let reduce:Bool
     func makeBody(configuration:Configuration) -> some View {
@@ -171,8 +203,8 @@ private struct SettingsHub:View {
                             }
                         }
                         Toggle("自动签到",isOn:$checkIn)
-                        Text("JMReader Plus · 0.7.0").foregroundStyle(.secondary)
-                    }.frame(width:270)
+                        Text("JMReader Plus · 0.7.1 (114)").foregroundStyle(.secondary)
+                    }.modifier(DockListMargin()).frame(width:270)
                     Divider()
                     NavigationStack { panel.withDestinations() }.id(choice)
                 }

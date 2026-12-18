@@ -30,7 +30,7 @@ struct BackupRestoreView: View {
     @State private var davPass: String = WebDAVConfig.password
 
     var body: some View {
-        ScrollView {
+        DockScroll {
             VStack(spacing: 14) {
                 localCard
                 Button("合并导入前的快照") {

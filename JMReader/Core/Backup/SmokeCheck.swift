@@ -24,6 +24,23 @@ enum SmokeCheck {
             precondition(mixed.useRandom && mixed.items.count == 4)
             precondition(mixed.excludingFavorites(cloud).map(\.id) == ["5"])
             precondition(RecommendationSeeds(local:cloud,cloud:[]).ids == cloudOnly.ids)
+            let point = ReadingPoint(chapter:"22",page:14,file:"15.jpg",fraction:0.63)
+            precondition(point.resolve(["15.jpg","16.jpg"]) == 0 && point.resolve(["a","b"]) == 1)
+            var book = UserBackupFile()
+            var j = ReaderJournal()
+            j.read = ["22","24"]
+            j.marks.append(PageMark(album:"42",title:"A",chapterName:"22",order:21,point:point))
+            book.journal = j
+            let copy = try UserDataBackup.decode(UserDataBackup.encode(book))
+            precondition(copy.journal?.marks.first?.point == point && copy.journal?.read.contains("23") == false)
+            let dates = ["2":200.0,"1":100.0]
+            precondition(Comic.byUpdate(cloud,dates:dates,descending:true).map(\.id) == ["2","1","3","4","5"])
+            precondition(Comic.byUpdate(cloud,dates:dates,descending:false).map(\.id) == ["1","2","3","4","5"])
+            var model = TasteEngine.Model()
+            model.add(["a:A"],0,1)
+            precondition(model.score(["a:A"]) == 1)
+            model.negative.insert("a:A")
+            precondition(model.score(["a:A"]) < 1)
             var legacy = UserBackupFile()
             legacy.format = 1
             legacy.app = nil

@@ -1152,6 +1152,7 @@ final class LibraryStore: ObservableObject {
         var page: Int
         var updatedAt: Double
         var albumName: String? = nil
+        var point:ReadingPoint? = nil
     }
 
     private var favURL: URL
@@ -1169,7 +1170,13 @@ final class LibraryStore: ObservableObject {
         try? FileManager.default.createDirectory(at:docs,withIntermediateDirectories:true)
         favURL = docs.appendingPathComponent("favorites.json")
         progKey = "jm.progress.v1." + profile
-        defer { activeProfile = profile }
+        defer { activeProfile = profile; journal = ReaderJournal.load(profile)
+            let key = "jm.readMigrated."+profile
+            if !UserDefaults.standard.bool(forKey:key) {
+                updateJournal { $0.read.formUnion(progress.values.map(\.chapterId)) }
+                UserDefaults.standard.set(true,forKey:key)
+            }
+        }
         favDatesKey = "jm.favdates.v1." + profile
         favorites = []
         favDates = [:]
@@ -1219,6 +1226,13 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    @Published var journal = ReaderJournal()
+    func updateJournal(_ change:(inout ReaderJournal)->Void) {
+        var copy = journal
+        change(&copy)
+        journal = copy
+        if let data = try? JSONEncoder().encode(copy) { UserDefaults.standard.set(data,forKey:"jm.journal."+activeProfile) }
+    }
     private var hiddenKey:String { progKey+".hidden" }
     private var hidden:Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey:hiddenKey) ?? []) }
@@ -1229,6 +1243,7 @@ final class LibraryStore: ObservableObject {
         return progress.filter { !excluded.contains($0.key) }
     }
     func removeHistory(_ ids:Set<String>,erase:Bool) {
+        updateJournal { j in for id in ids { j.activity[id] = nil } }
         if erase {
             for id in ids { progress[id] = nil }
             hidden.subtract(ids)
@@ -1239,23 +1254,25 @@ final class LibraryStore: ObservableObject {
 
     func progressFor(albumId: String) -> ProgressEntry? { progress[albumId] }
 
-    func saveProgress(albumId: String, chapterId: String, chapterName: String, page: Int, albumName: String = "") {
+    func saveProgress(albumId: String, chapterId: String, chapterName: String, page: Int, albumName: String = "",point:ReadingPoint? = nil) {
         guard !PrivateMode.enabled else { return }
         if hidden.contains(albumId) { hidden.remove(albumId) }
         let name = albumName.isEmpty ? progress[albumId]?.albumName : albumName
         progress[albumId] = ProgressEntry(chapterId: chapterId, chapterName: chapterName,
                                           page: page, updatedAt: Date().timeIntervalSince1970,
-                                          albumName: name)
+                                          albumName: name,point:point)
         persistProgress()
     }
 
     func removeProgress(albumId: String) {
+        updateJournal { $0.activity[albumId] = nil }
         progress[albumId] = nil
         persistProgress()
         noteProgressChanged()
     }
 
     func clearProgress() {
+        updateJournal { $0.activity.removeAll() }
         progress = [:]
         persistProgress()
         noteProgressChanged()
@@ -1312,6 +1329,11 @@ final class SearchHistory: ObservableObject {
 
     init() { items = UserDefaults.standard.stringArray(forKey: key) ?? [] }
 
+    var signals:[String] { UserDefaults.standard.stringArray(forKey:key+".manual") ?? [] }
+    func learn(_ word:String) {
+        guard !PrivateMode.enabled else { return }
+        UserDefaults.standard.set(Array(([word]+signals.filter { $0 != word }).prefix(40)),forKey:key+".manual")
+    }
     func add(_ q: String) {
         guard !PrivateMode.enabled else { return }
         let q = q.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1323,12 +1345,14 @@ final class SearchHistory: ObservableObject {
     }
 
     func remove(_ query:String) {
+        UserDefaults.standard.set(signals.filter { $0 != query },forKey:key+".manual")
         items.removeAll { $0 == query }
         UserDefaults.standard.set(items,forKey:key)
     }
 
     func clear() {
         items = []
+        UserDefaults.standard.removeObject(forKey:key+".manual")
         UserDefaults.standard.removeObject(forKey: key)
     }
 
@@ -1746,5 +1770,45 @@ final class ReadingStatsStore: ObservableObject {
                         seconds: b.seconds, episodePages: b.episodePages)
         persist()
         publish()
+    }
+}
+
+struct ReadingPoint:Codable,Hashable {
+    var chapter:String
+    var page:Int
+    var file:String
+    var fraction:Double
+    var viewport:Double = 0.25
+    func resolve(_ files:[String])->Int {
+        files.firstIndex(of:file) ?? max(0,min(files.count-1,page))
+    }
+}
+struct PageMark:Identifiable,Codable,Hashable {
+    var id = UUID()
+    var album:String
+    var title:String
+    var chapterName:String
+    var order:Int
+    var point:ReadingPoint
+    var note = ""
+    var created = Date()
+    var offline = false
+}
+struct ReadingActivity:Codable {
+    var seconds = 0
+    var pages = Set<String>()
+    var chapters = Set<String>()
+    var last = Date()
+    var finished = false
+}
+struct ReaderJournal:Codable {
+    var marks = [PageMark]()
+    var read = Set<String>()
+    var activity = [String:ReadingActivity]()
+    var rejected = Set<String>()
+    static func load(_ owner:String)->Self {
+        guard let data = UserDefaults.standard.data(forKey:"jm.journal."+owner),
+              let value = try? JSONDecoder().decode(Self.self,from:data) else { return Self() }
+        return value
     }
 }

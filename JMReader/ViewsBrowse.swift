@@ -89,6 +89,8 @@ struct ComicGrid: View {
     /// (inside a directly-pushed view carrying its own destination
     /// registrations); value routing misbehaved there on device.
     var directDetailLinks = false
+    var exposed:((String)->Void)? = nil
+    var reject:((Comic)->Void)? = nil
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var blockStore: BlockTagStore
 
@@ -118,7 +120,9 @@ struct ComicGrid: View {
                     NavigationLink(value: comic.id) { ComicCell(comic: comic, columns: cols) }
                         .buttonStyle(.plain)
                         .onAppear { if comic.id == shown.last?.id { onLastAppear?() } }
+                        .onAppear { exposed?(comic.id) }
                         .contextMenu {
+                            if let reject { Button("不感兴趣") { reject(comic) } }
                             if let onMoveToFolder, !folders.isEmpty {
                                 Menu("移动到收藏夹") {
                                     ForEach(folders) { f in
@@ -576,7 +580,7 @@ struct ShelfRow: View {
         if !shown.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 NavigationLink {
-                    CloudList(kind:"promote_list",title:section.title,section:String(section.id.prefix(while:{$0 != "-"})),initial:shown)
+                    PromoGrid(title:section.title,section:String(section.id.prefix(while:{$0 != "-"})),initial:shown)
                 } label: {
                     HStack { Text(section.title).font(.headline); Spacer(); Text("查看更多 ›").font(.subheadline) }
                 }
@@ -741,14 +745,14 @@ struct SearchView: View {
                         TextField("搜漫画名、作者、标签", text: $query)
                             .focused($focused)
                             .submitLabel(.search)
-                            .onSubmit { runSearch(query) }
+                            .onSubmit { runSearch(query,manual:true) }
                         if !query.isEmpty {
                             Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
                         }
                     }
                     .padding(.horizontal, 10).padding(.vertical, 8)
                     .glassSurface(Capsule())
-                    Button("搜索") { runSearch(query) }.fontWeight(.semibold)
+                    Button("搜索") { runSearch(query,manual:true) }.fontWeight(.semibold)
                 }
                 .padding(12)
 
@@ -913,7 +917,7 @@ struct SearchView: View {
                 .padding(.bottom,6)
                 ForEach(history.items,id:\.self) { word in
                     HStack {
-                        Button { runSearch(word) } label: {
+                        Button { runSearch(word,manual:true) } label: {
                             HStack {
                                 Image(systemName:"clock").foregroundStyle(.secondary)
                                 Text(word).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
@@ -934,10 +938,11 @@ struct SearchView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func runSearch(_ q: String) {
+    private func runSearch(_ q: String,manual:Bool = false) {
         let q = q.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         focused = false
+        if manual && source == "jm" { history.learn(q) }
         history.add(q)
         query = q
         resetSearch()
@@ -1195,6 +1200,10 @@ struct FavoritesView: View {
     // cold start is already busy with the home feed) froze the page on
     // entry. Only the first window of cells is built; scrolling grows it.
     @State private var cloudRenderLimit = 60
+    @AppStorage("jm.favSortUpdate") private var sortUpdate = false
+    @State private var dates = [String:Double]()
+    @State private var attempted = Set<String>()
+    @State private var fetchingDates = false
     @AppStorage("jm.favSortNewest") private var sortNewest = true
 
     var body: some View {
@@ -1212,6 +1221,8 @@ struct FavoritesView: View {
                     } else {
                     if !account.isLoggedIn { accountHeader }
                     favControls
+                    if sortUpdate && fetchingDates { ProgressView("正在补齐更新时间") }
+                    else if sortUpdate && missingDates { Text("未提供更新时间的作品排在末尾").font(.caption).foregroundStyle(.secondary) }
                     if account.isLoggedIn {
                         folderChips
                         sectionTitle("账号收藏")
@@ -1222,7 +1233,7 @@ struct FavoritesView: View {
                                     .font(.subheadline).foregroundColor(.secondary)
                             }
                             .padding(.horizontal, 16).padding(.bottom, 8)
-                        } else if !sortNewest, account.displayedCloudTotal > 0, !account.displayedCloudFullyLoaded {
+                        } else if !sortNewest || sortUpdate, account.displayedCloudTotal > 0, !account.displayedCloudFullyLoaded {
                             HStack(spacing: 8) {
                                 Text("已加载 \(account.displayedCloud.count)/\(account.displayedCloudTotal)，部分页面加载失败")
                                     .font(.caption).foregroundColor(.secondary)
@@ -1292,7 +1303,21 @@ struct FavoritesView: View {
             .task(id: account.username) {
                 guard !profile else { return }
                 await account.ensureCloudCache()
-                if !sortNewest { await account.loadAllCloud() }
+                if !sortNewest || sortUpdate { await account.loadAllCloud() }
+            }
+            .task(id:dateKey) {
+                guard sortUpdate else { return }
+                await account.loadAllCloud()
+                guard !Task.isCancelled else { return }
+                fetchingDates = true
+                defer { fetchingDates = false }
+                for c in account.displayedCloud + library.favorites where c.updateStamp == nil && !attempted.contains(c.id) {
+                    if Task.isCancelled { return }
+                    let date = try? await JMClient.shared.album(id:c.id).updateStamp
+                    if Task.isCancelled { return }
+                    dates[c.id] = date
+                    attempted.insert(c.id)
+                }
             }
             .onChange(of: favQuery) { _ in cloudRenderLimit = 60 }
             .onChange(of: sortNewest) { isNewest in
@@ -1301,7 +1326,7 @@ struct FavoritesView: View {
             }
             .onChange(of: account.cloudFolderId) { _ in
                 cloudRenderLimit = 60
-                if !sortNewest { Task { await account.loadAllCloud() } }
+                if !sortNewest || sortUpdate { Task { await account.loadAllCloud() } }
             }
         }
     }
@@ -1335,6 +1360,12 @@ struct FavoritesView: View {
             || c.author.localizedCaseInsensitiveContains(favQuery)
     }
 
+    private var dateKey:String {
+        "\(sortUpdate)/\(account.cloudFolderId)/\(account.username ?? "")/\(account.displayedCloud.count)/\(library.favorites.count)"
+    }
+    private var missingDates:Bool {
+        (account.displayedCloud + library.favorites).contains { $0.updateStamp == nil && dates[$0.id] == nil }
+    }
     private var shownCloud: [Comic] {
         var r = account.displayedCloud.filter(matchesQuery)
         // Earliest-first always reverses what is loaded: the bulk
@@ -1343,6 +1374,7 @@ struct FavoritesView: View {
         // favorites. Waiting for full load before reversing showed
         // newest-first under the earliest label and read as scrambled
         // (2026-12-15 report); the progress banner covers the rest.
+        if sortUpdate { return Comic.byUpdate(r,dates:dates,descending:sortNewest) }
         if !sortNewest { r.reverse() }
         return r
     }
@@ -1352,7 +1384,8 @@ struct FavoritesView: View {
     }
 
     private var shownLocal: [Comic] {
-        library.favorites.filter(matchesQuery).sorted {
+        if sortUpdate { return Comic.byUpdate(library.favorites.filter(matchesQuery),dates:dates,descending:sortNewest) }
+        return library.favorites.filter(matchesQuery).sorted {
             sortNewest ? library.favDate(for: $0) > library.favDate(for: $1)
                        : library.favDate(for: $0) < library.favDate(for: $1)
         }
@@ -1371,16 +1404,18 @@ struct FavoritesView: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .glassSurface(Capsule(), interactive: true)
-            Menu {
-                Button(sortNewest ? "✓ 最近收藏" : "最近收藏") { sortNewest = true }
-                Button(sortNewest ? "最早收藏" : "✓ 最早收藏") { sortNewest = false }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.up.arrow.down").font(.caption)
-                    Text(sortNewest ? "最近收藏" : "最早收藏").font(.caption.weight(.semibold))
+            ForEach([false,true],id:\.self) { update in
+                Button {
+                    if sortUpdate == update { sortNewest.toggle() }
+                    else { sortNewest = true; sortUpdate = update; cloudRenderLimit = 60 }
+                } label: {
+                    HStack(spacing:2) {
+                        Text(update ? "更新时间":"收藏时间")
+                        if update == sortUpdate { Image(systemName:sortNewest ? "arrow.down":"arrow.up") }
+                    }.font(.caption.weight(.semibold)).fixedSize()
+                        .foregroundStyle(update == sortUpdate ? accentPink : Color.secondary)
+                        .padding(.horizontal,8).frame(minHeight:38).glassSurface(Capsule(),interactive:true)
                 }
-                .padding(.horizontal, 10).padding(.vertical, 7)
-                .glassSurface(Capsule(), interactive: true)
             }
             if account.isLoggedIn {
                 Button {
@@ -2872,6 +2907,7 @@ struct HistoryView: View {
 }
 
 struct ChapterDirectory:View {
+    @EnvironmentObject private var history:LibraryStore
     let chapters:[ChapterRef]
     let current:String?
     var selected:Set<String>? = nil
@@ -2901,6 +2937,7 @@ struct ChapterDirectory:View {
                 } label: {
                     HStack {
                         Text("第 \(start+1)–\(end) 话").bold()
+                        Text("已读 \(indices.filter { history.journal.read.contains(chapters[$0].id) }.count)/\(indices.count)").font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Image(systemName:opened.contains(start) ? "chevron.up":"chevron.down")
                     }.frame(minHeight:44).contentShape(Rectangle())
@@ -2916,6 +2953,7 @@ struct ChapterDirectory:View {
         }
     }
     private func cell(_ ch:ChapterRef) -> some View {
+        let seen = history.journal.read.contains(ch.id)
         let marked = selected?.contains(ch.id) ?? (ch.id == current)
         return Button { choose(ch) } label: {
             HStack {
@@ -2927,9 +2965,14 @@ struct ChapterDirectory:View {
                     Image(systemName:"arrow.down.circle.fill").foregroundStyle(.green)
                 }
             }.padding(.horizontal,10).frame(minHeight:46)
-            .foregroundStyle(marked ? accentPink : Color.primary)
+            .foregroundStyle((selected == nil ? seen : marked) ? accentPink : Color.primary)
             .background(marked ? accentPink.opacity(0.15) : Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
         }.buttonStyle(.plain)
+        .contextMenu {
+            Button(seen ? "标为未读":"标为已读") {
+                history.updateJournal { if seen { $0.read.remove(ch.id) } else { $0.read.insert(ch.id) } }
+            }
+        }
     }
     var body:some View {
         ScrollViewReader { proxy in
@@ -3051,5 +3094,39 @@ private struct HistorySelection:View {
                 }
             }
         }
+    }
+}
+
+private struct PromoGrid:View {
+    let title:String
+    let section:String
+    let initial:[Comic]
+    @EnvironmentObject var blocks:BlockTagStore
+    @State private var items = [Comic]()
+    @State private var page = 1
+    @State private var ended = false
+    @State private var busy = false
+    @State private var failure = false
+    var body:some View {
+        ScrollView {
+            ComicGrid(items:items,applyBlockFilter:true,onLastAppear:{ Task { await next() } },directDetailLinks:true)
+            if busy { ProgressView() }
+            else if !ended { Button(failure ? "加载失败，重试":"加载更多") { Task { await next() } }.padding() }
+        }.navigationTitle(title).toolbar { ColumnButton() }
+        .task { if page == 1 { items = initial; await next() } }
+    }
+    private func next() async {
+        guard !busy,!ended else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let rows = try await JMClient.shared.plusRows("promote_list",page:page,id:section)
+            var ids = Set(items.map(\.id))
+            let additions = rows.filter { !$0.id.isEmpty && ids.insert($0.id).inserted }.map { Comic(id:$0.id,name:$0.title,author:$0.body) }
+            items += await blocks.gatedVisible(additions)
+            ended = rows.isEmpty || (page > 1 && additions.isEmpty)
+            page += 1
+            failure = false
+        } catch { failure = true }
     }
 }

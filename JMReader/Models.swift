@@ -22,6 +22,7 @@ struct Comic: Identifiable, Codable, Hashable {
     var name: String
     var author: String
     var categoryTitle: String
+    var updateStamp:Double? = nil
 
     init(id: String, name: String, author: String, categoryTitle: String = "") {
         self.id = id; self.name = name; self.author = author; self.categoryTitle = categoryTitle
@@ -31,6 +32,16 @@ struct Comic: Identifiable, Codable, Hashable {
         id = anyString(d["id"])
         name = anyString(d["name"])
         author = anyString(d["author"])
+        for key in ["update_date","updated_at","update_time","updateDate","last_update"] {
+            let value = anyString(d[key])
+            if value.isEmpty { continue }
+            if let n = Double(value), n > 0 { updateStamp = n > 1e12 ? n/1000:n; break }
+            if let date = ISO8601DateFormatter().date(from:value) { updateStamp = date.timeIntervalSince1970; break }
+            let f = DateFormatter()
+            f.locale = Locale(identifier:"en_US_POSIX")
+            f.dateFormat = value.count == 10 ? "yyyy-MM-dd":"yyyy-MM-dd HH:mm:ss"
+            if let date = f.date(from:value) { updateStamp = date.timeIntervalSince1970; break }
+        }
         if let c = d["category"] as? [String: Any] { categoryTitle = anyString(c["title"]) }
         else { categoryTitle = "" }
     }
@@ -95,6 +106,7 @@ struct ChapterRef: Identifiable, Hashable {
 }
 
 struct AlbumDetail {
+    var updateStamp:Double?
     var id: String
     var name: String
     var categoryTitle: String
@@ -114,6 +126,7 @@ struct AlbumDetail {
         name = anyString(d["name"])
         if let c = d["category"] as? [String: Any] { categoryTitle = anyString(c["title"]) }
         else { categoryTitle = "" }
+        updateStamp = Comic(dict:d).updateStamp
         authors = anyStringList(d["author"])
         tags = anyStringList(d["tags"])
         works = anyStringList(d["works"])
@@ -223,5 +236,15 @@ struct DailyInfo {
     }
     var signedCount: Int {
         weeks.flatMap { $0 }.filter { $0.signed == true }.count
+    }
+}
+
+extension Comic {
+    static func byUpdate(_ list:[Comic],dates:[String:Double],descending:Bool)->[Comic] {
+        list.sorted { a,b in
+            guard let lhs = a.updateStamp ?? dates[a.id] else { return false }
+            guard let rhs = b.updateStamp ?? dates[b.id] else { return true }
+            return descending ? lhs > rhs : lhs < rhs
+        }
     }
 }

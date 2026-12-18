@@ -11,6 +11,7 @@ import Foundation
 /// contains the account credentials (Keychain), book files, or
 /// downloaded chapter images.
 struct UserBackupFile: Codable {
+    var journal:ReaderJournal?
     var format: Int = 2
     var app:String? = "JMReader Plus"
     var deleted:[String:Double]?
@@ -107,6 +108,7 @@ enum UserDataBackup {
         b.favorites = library.favorites
         b.favDates = library.favDates
         b.progress = library.progress
+        b.journal = library.journal
         b.searchHistory = history.items
         b.blockedTags = blockStore.blockedTags
         b.blockedAuthors = blockStore.blockedAuthors
@@ -141,6 +143,15 @@ enum UserDataBackup {
                       blockStore: BlockTagStore,
                       readingStats: ReadingStatsStore, localBooks: LocalBookStore,
                       appState: AppState) {
+        if let incoming = b.journal {
+            library.updateJournal { j in
+                var seen = Set(j.marks.map(\.id))
+                j.marks += incoming.marks.filter { seen.insert($0.id).inserted }
+                j.read.formUnion(incoming.read)
+                j.rejected.formUnion(incoming.rejected)
+                j.activity.merge(incoming.activity) { $0.last >= $1.last ? $0 : $1 }
+            }
+        }
         library.restoreFromBackup(favorites: b.favorites, favDates: b.favDates, progress: b.progress)
         if b.app == "JmViewer" { return }
         if b.owner == Profile.current, let user = Keychain.get("username"), let deleted = b.deleted {

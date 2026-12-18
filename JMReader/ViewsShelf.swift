@@ -1009,11 +1009,15 @@ struct NovelReaderView: View {
 }
 
 struct ShelfHub:View {
-    @AppStorage("shelf.section") private var selection = 0
+    @AppStorage("shelf.section.v2") private var selection = ShelfHub.previous
+    private static var previous:Int {
+        let old = UserDefaults.standard.integer(forKey:"shelf.section")
+        return old >= 2 ? old+1 : old
+    }
     @ObservedObject private var offline = OfflineLibrary.shared
     @EnvironmentObject private var downloads:DownloadManager
-    private let names = ["最近阅读","我的收藏","离线漫画","本地导入","下载管理"]
-    private let icons = ["clock","star","books.vertical","folder","arrow.down.circle"]
+    private let names = ["最近阅读","我的收藏","我的书签","离线漫画","本地导入","下载管理"]
+    private let icons = ["clock","star","bookmark","books.vertical","folder","arrow.down.circle"]
     private var count:Int {
         offline.rows.filter { ["排队","下载中"].contains($0.state) }.count +
         downloads.jobs.filter { $0.state == .working || $0.state == .queued }.count
@@ -1021,9 +1025,10 @@ struct ShelfHub:View {
     @ViewBuilder private var page:some View {
         switch selection {
         case 1: FavoritesView()
-        case 2: BookshelfView(segment:1)
-        case 3: BookshelfView(segment:2)
-        case 4: NavigationStack { DownloadsView(embedded:true) }
+        case 2: BookmarkCenter()
+        case 3: BookshelfView(segment:1)
+        case 4: BookshelfView(segment:2)
+        case 5: NavigationStack { DownloadsView(embedded:true) }
         default: NavigationStack { HistoryView(shelfMode:true).withDestinations() }
         }
     }
@@ -1034,7 +1039,7 @@ struct ShelfHub:View {
                     if wide { Image(systemName:icons[i]).frame(width:24) }
                     Text(names[i]).font(.subheadline.weight(.medium)).fixedSize()
                     if wide { Spacer() }
-                    if i == 4 && count > 0 { Text("\(count)").font(.caption.bold()) }
+                    if i == 5 && count > 0 { Text("\(count)").font(.caption.bold()) }
                 }.padding(.horizontal,12).frame(minHeight:44)
                 .background(selection == i ? accentPink.opacity(0.15) : Color.clear,in:RoundedRectangle(cornerRadius:14))
                 .foregroundStyle(selection == i ? accentPink : Color.primary)
@@ -1096,6 +1101,110 @@ private struct OfflineAlbums:View {
                 }.padding(.horizontal)
             }.frame(height:92)
             .fullScreenCover(item:$route) { ReaderView(route:$0) }
+        }
+    }
+}
+
+private struct BookmarkCenter:View {
+    @EnvironmentObject var library:LibraryStore
+    @State private var route:ReaderRoute?
+    var body:some View {
+        let marks = library.journal.marks.sorted { $0.created > $1.created }
+        let groups = Dictionary(grouping:marks,by:\.album)
+        NavigationStack {
+            ScrollView {
+                if marks.isEmpty { Text("阅读时点顶部书签按钮即可添加").padding().foregroundStyle(.secondary) }
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:150),spacing:14)],spacing:16) {
+                    ForEach(marks.filter { groups[$0.album]?.first?.id == $0.id }) { m in
+                        NavigationLink {
+                            MarkList(album:m.album) { mark in
+                                let local = OfflineLibrary.shared.chapter(mark.point.chapter) != nil && mark.offline
+                                let refs = OfflineLibrary.shared.rows.filter { $0.album == mark.album && $0.state == "完成" }
+                                    .sorted { $0.sort < $1.sort }.map { ChapterRef(id:$0.id,name:$0.name,sort:$0.sort) }
+                                route = ReaderRoute(albumId:mark.album,albumName:mark.title,chapters:local ? refs : [],
+                                    startChapterId:mark.point.chapter,startPage:mark.point.page,offline:local,mark:mark)
+                            }.navigationTitle(m.title).navigationBarTitleDisplayMode(.inline)
+                        } label: {
+                            VStack(alignment:.leading) {
+                                RemoteImage(path:ImagePipe.coverPath(albumId:m.album),targetWidth:400)
+                                    .aspectRatio(0.75,contentMode:.fill).clipped().cornerRadius(10)
+                                Text(m.title).font(.headline).lineLimit(2)
+                                Text("\(groups[m.album]?.count ?? 0) 个书签").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.buttonStyle(.plain)
+                    }
+                }.padding()
+            }.navigationTitle("我的书签")
+        }.fullScreenCover(item:$route) { ReaderView(route:$0) }
+    }
+}
+
+struct MarkList:View {
+    let album:String
+    var create:(()->Void)? = nil
+    var adjust:((PageMark)->Void)? = nil
+    let jump:(PageMark)->Void
+    @EnvironmentObject var library:LibraryStore
+    @State private var editing:UUID?
+    @State private var note = ""
+    var body:some View {
+        let marks = library.journal.marks.filter { $0.album == album }.sorted {
+            ($0.order,$0.point.page,$0.point.fraction) < ($1.order,$1.point.page,$1.point.fraction)
+        }
+        List {
+            if let create { Button(action:create) { Label("新建书签",systemImage:"plus") } }
+            if marks.isEmpty { Text("本作暂无书签").foregroundStyle(.secondary) }
+            ForEach(marks) { mark in
+                Button { jump(mark) } label: {
+                    HStack {
+                        MarkPreview(mark:mark)
+                        VStack(alignment:.leading,spacing:5) {
+                            Text("第 \(mark.order+1) 话 · 第 \(mark.point.page+1) 页").font(.headline)
+                            if !mark.note.isEmpty { Text(mark.note).lineLimit(3) }
+                            Text(mark.created.formatted()).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }.buttonStyle(.plain)
+                .contextMenu {
+                    Button("编辑备注") { editing = mark.id; note = mark.note }
+                    if let adjust { Button("调整位置") { adjust(mark) } }
+                }
+                .swipeActions {
+                    Button("删除",role:.destructive) { library.updateJournal { j in j.marks.removeAll { $0.id == mark.id } } }
+                }
+            }
+        }.navigationTitle("书签")
+        .alert("编辑备注",isPresented:Binding(get:{ editing != nil },set:{ if !$0 { editing = nil } })) {
+            TextField("备注",text:$note)
+            Button("保存") {
+                library.updateJournal { j in
+                    if let i = j.marks.firstIndex(where:{$0.id == editing}) { j.marks[i].note = note }
+                }
+            }
+            Button("取消",role:.cancel) {}
+        }
+    }
+}
+
+private struct MarkPreview:View {
+    let mark:PageMark
+    @State private var crop:UIImage?
+    var body:some View {
+        Group {
+            if let crop { Image(uiImage:crop).resizable().scaledToFill() }
+            else { Image(systemName:"bookmark") }
+        }.frame(width:88,height:66).clipped().cornerRadius(8)
+        .task(id:mark.point) {
+            let p = mark.point
+            let stem = (p.file as NSString).deletingPathExtension
+            guard let image = await ReaderPageProvider.image(chapter:p.chapter,file:p.file,stem:stem,offline:mark.offline),
+                  let cg = image.cgImage,!Task.isCancelled else { return }
+            let w = CGFloat(cg.width),h = CGFloat(cg.height)
+            let height = min(h,w*0.75)
+            let rect = CGRect(x:0,y:min(h-height,max(0,h*p.fraction-height/2)),width:w,height:height)
+            if let piece = cg.cropping(to:rect) {
+                crop = await UIImage(cgImage:piece).byPreparingThumbnail(ofSize:CGSize(width:220,height:165))
+            }
         }
     }
 }

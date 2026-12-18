@@ -7,13 +7,152 @@ struct ReaderRoute: Hashable, Identifiable {
     var startChapterId: String
     var startPage: Int
     var offline = false
+    var mark:PageMark? = nil
     var id: String { albumId + "|" + startChapterId + "|" + String(startPage) }
 }
 
-private struct PagePositions:PreferenceKey {
-    static let defaultValue:[Int:CGFloat] = [:]
-    static func reduce(value:inout [Int:CGFloat],nextValue:()->[Int:CGFloat]) {
-        value.merge(nextValue(),uniquingKeysWith:{ _,new in new })
+
+private final class ReadingCursor {
+    var point:ReadingPoint?
+    var loaded = Set<String>()
+    var lastMotion = Date()
+    var sample:((Double)->ReadingPoint?)?
+}
+private struct Strip: UIViewRepresentable {
+    let chapters:[ChapterData]
+    let width:Double
+    let gap:Double
+    let offline:Bool
+    let target:ReadingPoint?
+    let token:Int
+    let cursor:ReadingCursor
+    let edge:[String]
+    let retry:()->Void
+    let tap:()->Void
+    let moved:(ReadingPoint)->Void
+    func makeUIView(context:Context)->Canvas { Canvas() }
+    func updateUIView(_ view:Canvas,context:Context) { view.configure(self) }
+
+    final class Canvas:UIScrollView,UIScrollViewDelegate {
+        struct Row {
+            var point:ReadingPoint
+            var frame:CGRect
+            var key:String { point.chapter+"/"+point.file }
+        }
+        var spec:Strip?
+        var rows = [Row]()
+        var ratios = [String:CGFloat]()
+        var hosts = [String:UIHostingController<ReaderPageView>]()
+        var labels = [UIButton]()
+        var oldSize = CGSize.zero
+        var busy = false
+        var pending:ReadingPoint?
+        var lastKey = ""
+        func configure(_ next:Strip) {
+            delegate = self
+            contentInsetAdjustmentBehavior = .never
+            let changed = spec?.chapters.map(\.id) != next.chapters.map(\.id) || spec?.width != next.width || spec?.gap != next.gap || spec?.edge != next.edge
+            let jump = spec?.token != next.token
+            spec = next
+            next.cursor.sample = { [weak self] in self?.point($0) }
+            if jump { pending = next.target; lastKey = "" }
+            if changed || jump { rebuild() }
+        }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if oldSize != bounds.size { rebuild() }
+            else { displayRows() }
+        }
+        func point(_ at:Double)->ReadingPoint? {
+            let y = contentOffset.y + oldSize.height * at
+            guard let row = rows.first(where:{ $0.frame.maxY >= y }) ?? rows.last else { return nil }
+            var p = row.point
+            p.fraction = min(1,max(0,(y-row.frame.minY)/row.frame.height))
+            p.viewport = at
+            return p
+        }
+        func rebuild() {
+            guard !busy,let spec,bounds.width > 1,bounds.height > 1 else { return }
+            busy = true
+            let anchor = pending ?? point(0.25)
+            oldSize = bounds.size
+            let w = max(1,bounds.width * spec.width / 100)
+            var y:CGFloat = 0
+            rows.removeAll(keepingCapacity:true)
+            labels.forEach { $0.removeFromSuperview() }
+            labels.removeAll()
+            func label(_ text:String) {
+                let button = UIButton(type:.system)
+                button.frame = CGRect(x:0,y:y,width:bounds.width,height:44)
+                button.setTitle(text,for:.normal)
+                button.backgroundColor = UIColor.secondarySystemBackground
+                button.addAction(UIAction { [weak self] _ in self?.spec?.retry() },for:.touchUpInside)
+                button.isUserInteractionEnabled = text.contains("重试")
+                labels.append(button)
+                addSubview(button)
+                y += 44
+            }
+            label(spec.edge[0])
+            for (i,ch) in spec.chapters.enumerated() {
+                if i > 0 { label("第 "+(ch.name.isEmpty ? ch.id : ch.name)+" · "+String(ch.images.count)+" 页") }
+                for (j,file) in ch.images.enumerated() {
+                    let h = w / max(0.001,ratios[ch.id+"/"+file] ?? 0.72)
+                    let rect = CGRect(x:(bounds.width-w)/2,y:y,width:w,height:h)
+                    rows.append(Row(point:ReadingPoint(chapter:ch.id,page:j,file:file,fraction:0),frame:rect))
+                    y += h + spec.gap
+                }
+            }
+            label(spec.edge[1])
+            contentSize = CGSize(width:bounds.width,height:y)
+            if let p = anchor,let row = rows.first(where:{$0.point.chapter == p.chapter && $0.point.page == p.page}) {
+                let offset = row.frame.minY + p.fraction*row.frame.height - p.viewport*bounds.height
+                contentOffset.y = max(0,min(offset,y-bounds.height))
+                if ratios[row.key] != nil { pending = nil }
+            }
+            busy = false
+            displayRows()
+        }
+        func scrollViewWillBeginDragging(_ scrollView:UIScrollView) { pending = nil }
+        func scrollViewDidScroll(_ scrollView:UIScrollView) {
+            if !busy && (isDragging || isDecelerating) { spec?.cursor.lastMotion = Date() }
+            displayRows()
+        }
+        func displayRows() {
+            guard !busy,let spec,oldSize == bounds.size else { return }
+            let range = bounds.insetBy(dx:0,dy:-bounds.height*0.65)
+            let visible = rows.filter { range.intersects($0.frame) }
+            let keep = Set(visible.map(\.key))
+            for key in Array(hosts.keys) where !keep.contains(key) {
+                hosts.removeValue(forKey:key)?.view.removeFromSuperview()
+            }
+            for row in visible {
+                let key = row.key
+                if hosts[key] == nil {
+                    let page = ReaderPageView(chapterId:row.point.chapter,file:row.point.file,offline:spec.offline,onWide:{},tap:{ [weak self] _ in self?.spec?.tap() },measured:{ [weak self] ratio in
+                        DispatchQueue.main.async {
+                            guard let self,self.ratios[key] != ratio else { return }
+                            self.spec?.cursor.loaded.insert(key)
+                            self.ratios[key] = ratio
+                            self.rebuild()
+                        }
+                    })
+                    let host = UIHostingController(rootView:page)
+                    host.view.backgroundColor = .clear
+                    hosts[key] = host
+                    addSubview(host.view)
+                }
+                hosts[key]?.view.frame = row.frame
+            }
+            guard let p = pending ?? point(0.25) else { return }
+            spec.cursor.point = p
+            let key = p.chapter+"/"+p.file
+            if lastKey != key {
+                lastKey = key
+                DispatchQueue.main.async { [weak self] in
+                    if self?.lastKey == key { self?.spec?.moved(p) }
+                }
+            }
+        }
     }
 }
 
@@ -48,15 +187,20 @@ struct ReaderView: View {
     /// reveal flags for the release transition, the chapter being
     /// transitioned to, its preloaded first-page preview, and the
     /// instant scroll-reset counter.
-    @State private var pullOver: CGFloat = 0
-    @State private var coverFull = false
-    @State private var coverHidden = false
-    @State private var transitioning = false
-    @State private var transitionTargetId: String?
-    @State private var nextPreview: UIImage?
-    @State private var resetNonce = 0
-    /// Chapters fetched ahead of time (the next-chapter preload fills this),
-    /// so stepping to the next chapter doesn't wait on the network.
+    @State private var cursor = ReadingCursor()
+    @State private var seek:ReadingPoint?
+    @State private var serial = 0
+    @State private var original:ReadingPoint?
+    @State private var editing:PageMark?
+    @State private var note = ""
+    @State private var line = 0.25
+    @State private var failedIDs = Set<String>()
+    @State private var retryToken = 0
+    @State private var previous = Date.distantPast
+    @State private var direction = 1
+    @State private var lastRead = ""
+    @State private var failedTarget:ReadingPoint?
+    @Environment(\.scenePhase) private var phase
     @State private var chapterCache: [String: ChapterData] = [:]
     @State private var preloadTask: Task<Void, Never>?
     @AppStorage("plus.mode") private var readerMode = "scroll"
@@ -73,7 +217,7 @@ struct ReaderView: View {
     @State private var size = CGSize.zero
     @State private var notice = false
     @State private var wide = Set<Int>()
-    private enum Panel { case info, directory, comments, settings }
+    private enum Panel { case info, directory, comments, settings, marks }
     @State private var panel:Panel?
     private var panelWidth:CGFloat { sidePanel ? max(310,size.width*0.32) : 0 }
     private func toggle(_ target:Panel) { panel = panel == target ? nil : target }
@@ -115,6 +259,11 @@ struct ReaderView: View {
                         if ch.id != chapterId { Task { await openChapter(id:ch.id,page:0) } }
                     }.navigationTitle("目录")
                 case .comments: CommentsView(albumId:route.albumId)
+                case .marks:
+                    MarkList(album:route.albumId,create:{ begin(nil) },adjust:{ begin($0) }) { m in
+                        panel = nil
+                        Task { await navigate(m.point) }
+                    }
                 case .settings: ReaderPreferences()
                 case nil: EmptyView()
                 }
@@ -128,7 +277,7 @@ struct ReaderView: View {
             [Color.black,Color(white:0.16),Color(red:0.96,green:0.93,blue:0.85)][bg].ignoresSafeArea()
             ZStack {
                 content
-                if showChrome { chromeOverlay }
+                if original != nil { marker } else if showChrome { chromeOverlay }
             }
             .frame(width:readingWidth)
             .offset(x:panel == nil ? 0 : -panelWidth/2)
@@ -138,11 +287,11 @@ struct ReaderView: View {
                 tools.frame(width:panelWidth).frame(maxWidth:.infinity,alignment:.trailing)
                     .transition(.move(edge:.trailing))
             }
-            if pullOver > 0 || coverFull { pullOverlay }
+
             if loading { ProgressView().tint(.white) }
             if loadFailed {
                 Button("章节加载失败，重试") {
-                    Task { await openChapter(id:chapterId.isEmpty ? route.startChapterId : chapterId,page:currentPage) }
+                    if let p = failedTarget { Task { await navigate(p) } }
                 }.buttonStyle(.borderedProminent)
             }
         }
@@ -154,7 +303,7 @@ struct ReaderView: View {
                 size = newSize
                 DispatchQueue.main.async {
                     displayIndex = displayIndex(forLogical:anchor)
-                    jumpTarget = anchor
+
                     DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { restoring = false }
                 }
             }
@@ -188,7 +337,7 @@ struct ReaderView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .restoreSwipeBack()
-        .swipeAnywhereBack(enabled: !sliderEditing && !paged) {
+        .swipeAnywhereBack(enabled: !sliderEditing && !paged && original == nil) {
             if panel != nil { return }
             if Date().timeIntervalSince(sliderEditEndedAt) > 0.35 { dismiss() }
         }
@@ -198,12 +347,11 @@ struct ReaderView: View {
         .onChange(of: readerMode) { _ in
             jumpTarget = currentPage
         }
-        .onChange(of: currentPage) { newPage in
-            // Reading stats: count pages as they are actually reached, in
-            // both scroll and paged modes (both funnel through currentPage).
-            readingStats.recordPage(episodeId: chapterId, pageIndex: newPage, chapterPages: pages.count)
+        .onChange(of:phase) { value in
+            if value != .active { saveProgress() }
+            else { cursor.lastMotion = Date() }
         }
-        .onChange(of: chapterId) { _ in pullOver = 0 }
+        .task(id:"\(chapterId)/\(retryToken)/\(pull)/\(paged)") { await neighbours() }
         .onReceive(NotificationCenter.default.publisher(for:.plusFallback)) { _ in
             notice = true
         }
@@ -213,21 +361,27 @@ struct ReaderView: View {
                     .task { try? await Task.sleep(nanoseconds:2_500_000_000); notice = false }
             }
         }
-        .task(id: chapterId) { await loadNextPreview() }
-                        .task {
+        .task {
             if !didInit {
                 didInit = true
-                await openChapter(id: route.startChapterId, page: route.startPage)
+                let saved = library.progressFor(albumId:route.albumId)
+                let resume = saved?.chapterId == route.startChapterId && saved?.page == route.startPage
+                let p = route.mark?.point ?? (resume ? saved?.point : nil)
+                await navigate(p ?? ReadingPoint(chapter:route.startChapterId,page:route.startPage,file:"",fraction:0,viewport:0))
+            }
+            var ticks = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds:1_000_000_000)
+                if Task.isCancelled { break }
+                guard active, Date().timeIntervalSince(cursor.lastMotion) < 90 else { continue }
+                ticks += 1
+                if ticks == 5 { record(5); ticks = 0; saveProgress() }
             }
         }
-        .task {
-            // Reading-time statistics: accrue 10 s at a time while the
-            // reader is on screen; the task dies with the view.
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 10_000_000_000)
-                if Task.isCancelled { break }
-                readingStats.addSeconds(10)
-            }
+        .task(id:"\(chapterId)/\(currentPage)/\(original != nil)/\(panel != nil)/\(phase)") {
+            try? await Task.sleep(nanoseconds:650_000_000)
+            while !Task.isCancelled && !active { try? await Task.sleep(nanoseconds:300_000_000) }
+            if !Task.isCancelled { record(0); saveProgress() }
         }
         .onDisappear {
             preloadTask?.cancel()
@@ -241,88 +395,84 @@ struct ReaderView: View {
         }
     }
 
-    private var content: some View {
-        ScrollViewReader { proxy in
-            Group {
-                if paged {
-                    pagedContent
-                } else {
-                    scrollContent
-                }
+    private var stripData:[ChapterData] {
+        guard let idx = chapterIndex,pull else { return [chapterCache[chapterId]].compactMap{$0} }
+        return chapters[max(0,idx-1)...min(chapters.count-1,idx+1)].compactMap { chapterCache[$0.id] }
+    }
+    private func edge(_ delta:Int)->String {
+        guard pull,let i = chapterIndex,chapters.indices.contains(i+delta) else {
+            return delta < 0 ? "已到开头":"已到末尾"
+        }
+        return failedIDs.contains(chapters[i+delta].id) ? "加载失败，点击重试":"继续滑动阅读"
+    }
+    private var content:some View {
+        Group {
+            if paged && original == nil { pagedContent }
+            else if !pages.isEmpty {
+                Strip(chapters:stripData,width:pageWidth,gap:gap,offline:route.offline,target:seek,token:serial,cursor:cursor,
+                      edge:[edge(-1),edge(1)],retry:{ retryToken += 1 },tap:{ showChrome.toggle() },moved:follow)
             }
-            .onChange(of: jumpTarget) { target in
-                if let target {
-                    if paged {
-                        displayIndex = displayIndex(forLogical: target)
-                    } else {
-                        withAnimation { proxy.scrollTo(target, anchor: .top) }
-                    }
-                    jumpTarget = nil
-                }
-            }
-            .onChange(of: resetNonce) { _ in
-                // Chapter switches land on the first page instantly; the
-                // animated jumpTarget path stays for slider scrubs.
-                proxy.scrollTo(0, anchor: .top)
+        }
+        .onChange(of:jumpTarget) { page in
+            if let page,pages.indices.contains(page) {
+                position(ReadingPoint(chapter:chapterId,page:page,file:pages[page],fraction:0,viewport:0))
+                jumpTarget = nil
             }
         }
     }
-
-    private var scrollContent: some View {
-        ScrollView {
-            LazyVStack(spacing: gap) {
-                ForEach(Array(pages.enumerated()), id: \.offset) { idx, file in
-                    pageImage(idx)
-                        .frame(width:max(1,readingWidth * pageWidth / 100))
-                        .id(idx)
-                        .background(GeometryReader { geo in
-                            Color.clear.preference(key:PagePositions.self,
-                                value:[idx:geo.frame(in:.named("readerScroll")).minY])
-                        })
-                }
-                if loadFailed {
-                    Text("这一话加载失败，下拉或重进试试").foregroundColor(.gray)
-                        .padding(.vertical, 60)
-                } else if !pages.isEmpty {
-                    Button("查看作品评论") { panel = .comments }.buttonStyle(.bordered)
-                    Text("— 本话完 —")
-                        .foregroundColor(.gray).font(.footnote)
-                        .padding(.vertical, 34)
-                }
-            }
-            .background {
-                ScrollViewTracker(onDragging: { dragging in
-                    handleDragState(dragging)
-                }) { off, total, vp in
-                    handleScrollOffset(off, total: total, viewport: vp)
-                }
-            }
-        }
-        .coordinateSpace(name:"readerScroll")
-        .onPreferenceChange(PagePositions.self) { positions in
-            guard !restoring, !sliderEditing, !loading, !paged, !positions.isEmpty else { return }
-            let anchor = size.height * 0.35
-            guard let idx = positions.filter({ $0.value <= anchor }).keys.max() ?? positions.keys.min(),
-                  pages.indices.contains(idx), idx != currentPage else { return }
-            currentPage = idx
-            sliderValue = Double(idx)
-            saveProgress()
-            prefetch(after:idx)
-        }
+    private var marker:some View {
+        GeometryReader { geo in
+            VStack {
+                HStack {
+                    Button("取消") { finish(false) }
+                    TextField("书签备注（可选）",text:$note).textFieldStyle(.roundedBorder)
+                    Button("保存") { finish(true) }.disabled(loading || loadFailed)
+                }.padding().background(.regularMaterial,in:RoundedRectangle(cornerRadius:18))
+                Spacer()
+            }.padding(8)
+            Rectangle().fill(accentPink).frame(height:3)
+                .overlay(alignment:.trailing) { Image(systemName:"arrow.up.and.down").padding(10).foregroundColor(.white).background(accentPink,in:Circle()) }
+                .frame(height:44).contentShape(Rectangle())
+                .position(x:geo.size.width/2,y:geo.size.height * line)
+                .gesture(DragGesture(coordinateSpace:.named("marker")).onChanged { value in
+                    line = min(0.96,max(0.12,value.location.y/max(1,geo.size.height)))
+                })
+        }.coordinateSpace(name:"marker")
     }
-
-    // MARK: - paged (horizontal) mode
-
+    private func begin(_ mark:PageMark?) {
+        guard let here = here else { return }
+        panel = nil
+        original = here
+        editing = mark
+        note = mark?.note ?? ""
+        line = 0.25
+        if let mark { Task { await navigate(mark.point) } }
+        else { position(here) }
+    }
+    private func finish(_ save:Bool) {
+        guard let old = original else { return }
+        if save {
+            guard var p = cursor.sample?(line),let ch = chapterCache[p.chapter] else { return }
+            p.viewport = 0.25
+            var m = PageMark(album:route.albumId,title:route.albumName,chapterName:ch.name,order:chapters.firstIndex(where:{$0.id == p.chapter}) ?? 0,point:p,note:note,offline:route.offline)
+            if let editing { m.id = editing.id; m.created = editing.created }
+            library.updateJournal { j in j.marks.removeAll { $0.id == m.id }; j.marks.append(m) }
+        }
+        original = nil
+        editing = nil
+        loadFailed = false
+        position(old)
+        showChrome = true
+    }
     private func displayIndex(forLogical page: Int) -> Int {
         pairs.firstIndex { $0.contains(page) } ?? 0
     }
     private func pageImage(_ index:Int) -> some View {
-        ReaderPageView(chapterId:chapterId,file:pages[index], offline:route.offline) {
-            wide.insert(index)
-        } tap: { side in
+        let key = chapterId+"/"+pages[index]
+        return ReaderPageView(chapterId:chapterId,file:pages[index],offline:route.offline,onWide:{ wide.insert(index) },tap:{ side in
             if paged && side != 0 { stepPage(displayDelta:side) }
             else { showChrome.toggle() }
-        }
+        },measured:{ _ in cursor.loaded.insert(key) })
     }
     private var pagedContent: some View {
         let groups = pairs
@@ -341,6 +491,8 @@ struct ReaderView: View {
         .onChange(of:displayIndex) { i in
             guard !restoring, groups.indices.contains(i), !groups[i].contains(currentPage),
                   let page = groups[i].min() else { return }
+            cursor.lastMotion = Date()
+            direction = page < currentPage ? -1 : 1
             currentPage = page
             sliderValue = Double(page)
             saveProgress()
@@ -379,6 +531,7 @@ struct ReaderView: View {
                     .accessibilityLabel("目录")
                 Button { toggle(.comments) } label: { Image(systemName:"text.bubble").frame(width:44,height:44) }
                     .accessibilityLabel("作品评论")
+                Button { toggle(.marks) } label: { Image(systemName:"bookmark").frame(width:44,height:44) }.accessibilityLabel("书签")
                 Button { toggle(.settings) } label: { Image(systemName:"gearshape").frame(width:44,height:44) }
                     .accessibilityLabel("阅读设置")
             }
@@ -420,213 +573,146 @@ struct ReaderView: View {
 
     // MARK: - actions
 
-    private func openChapter(id: String, page: Int) async {
-        if let cached = chapterCache[id] {
-            applyChapter(cached, id: id, page: page)
-            return
+    private var here:ReadingPoint? {
+        guard pages.indices.contains(currentPage) else { return nil }
+        if (!paged || original != nil),let p = cursor.point,p.chapter == chapterId,p.page == currentPage { return p }
+        return ReadingPoint(chapter:chapterId,page:currentPage,file:pages[currentPage],fraction:0,viewport:0)
+    }
+    private var active:Bool {
+        guard phase == .active,original == nil,panel == nil,!loading,!loadFailed,!PrivateMode.enabled,
+              !sliderEditing,!jump,let p = here else { return false }
+        return cursor.loaded.contains(p.chapter+"/"+p.file)
+    }
+    private func record(_ seconds:Int) {
+        guard active,let p = here else { return }
+        let key = chapterId+"/"+p.file
+        if key == lastRead && seconds == 0 { return }
+        if key != lastRead {
+            readingStats.recordChapter(albumId:route.albumId,episodeId:chapterId)
+            readingStats.recordPage(episodeId:chapterId,pageIndex:currentPage,chapterPages:pages.count)
         }
+        if seconds > 0 { readingStats.addSeconds(seconds) }
+        library.updateJournal { j in
+            if key != lastRead { j.read.insert(chapterId) }
+            var a = j.activity[route.albumId] ?? ReadingActivity()
+            a.last = Date()
+            a.seconds += seconds
+            a.pages.insert(key)
+            a.chapters.insert(chapterId)
+            if !route.offline && (chapters.isEmpty || chapterIndex == chapters.count-1) &&
+                currentPage == pages.count-1 && a.chapters.count >= chapters.count &&
+                pages.allSatisfy({a.pages.contains(chapterId+"/"+$0)}) &&
+                (paged || p.fraction > 0.6 || (cursor.sample?(0.99)?.fraction ?? 0) > 0.95) { a.finished = true }
+            j.activity[route.albumId] = a
+        }
+        lastRead = key
+    }
+    private func openChapter(id:String,page:Int) async {
+        await navigate(ReadingPoint(chapter:id,page:page,file:"",fraction:0,viewport:0))
+    }
+    private func fetch(_ id:String) async throws -> ChapterData {
+        if let ch = chapterCache[id] { return ch }
+        var ch:ChapterData
+        if route.offline {
+            guard let saved = OfflineLibrary.shared.chapter(id) else { throw JMError.badResponse }
+            ch = saved
+        } else { ch = try await JMClient.shared.chapter(id:id) }
+        guard !ch.images.isEmpty else { throw JMError.badResponse }
+        ch.id = id
+        chapterCache[id] = ch
+        return ch
+    }
+    private func navigate(_ p:ReadingPoint) async {
+        failedTarget = p
         loading = true
         loadFailed = false
         do {
-            let ch: ChapterData
-            if route.offline {
-                guard let saved = OfflineLibrary.shared.chapter(id) else { throw JMError.badResponse }
-                ch = saved
-            } else { ch = try await JMClient.shared.chapter(id:id) }
-            chapterCache[id] = ch
-            applyChapter(ch, id: id, page: page)
+            _ = try await fetch(p.chapter)
+            guard failedTarget == p else { return }
+            position(p)
         } catch {
-            loading = false
-            loadFailed = true
+            if failedTarget == p { loading = false; loadFailed = true }
         }
     }
-
-    private func applyChapter(_ ch: ChapterData, id: String, page: Int) {
-        chapterId = id
-        chapterName = ch.name
-        wide.removeAll()
-        pages = ch.images
-        if !ch.series.isEmpty { seriesFromAPI = ch.series }
-        currentPage = 0
-        sliderValue = 0
-        displayIndex = displayIndex(forLogical: 0)
+    private func position(_ p:ReadingPoint) {
+        guard let ch = chapterCache[p.chapter] else { return }
+        failedTarget = nil
         loading = false
         loadFailed = false
-        readingStats.recordChapter(albumId: route.albumId, episodeId: id)
-        readingStats.recordPage(episodeId: id, pageIndex: page, chapterPages: ch.images.count)
-        if page > 0 && page < ch.images.count {
-            // give layout a beat, then jump
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                guard chapterId == id else { return }
-                currentPage = page
-                sliderValue = Double(page)
-                jumpTarget = page
-            }
-        }
-        if !ch.images.isEmpty { prefetch(after: max(0,min(page,ch.images.count-1))) }
-        preloadNextChapter()
+        var dest = p
+        dest.page = p.resolve(ch.images)
+        dest.file = ch.images[dest.page]
+        seek = dest
+        serial += 1
+        cursor.lastMotion = Date()
+        cursor.point = dest
+        follow(dest)
+        displayIndex = displayIndex(forLogical:dest.page)
     }
-
-    /// Fetch the next chapter's data and warm the image cache for its first
-    /// pages while the user reads the current one, so "下一话" opens
-    /// instantly. Only the first pages, loaded one at a time: warming the
-    /// whole chapter at once flooded the network and the image cache and
-    /// made the current chapter stutter (v2.18 build 40; throttled in 41).
-    private func preloadNextChapter() {
-        guard !route.offline, nextPages > 0, !LineManager.shared.constrained, let idx = chapterIndex else { return }
-        let nextIdx = idx + 1
-        guard chapters.indices.contains(nextIdx) else { return }
-        let nextId = chapters[nextIdx].id
-        guard chapterCache[nextId] == nil else { return }
+    private func follow(_ p:ReadingPoint) {
+        guard !loading,let ch = chapterCache[p.chapter] else { return }
+        if chapterId != p.chapter {
+            direction = (chapters.firstIndex(where:{$0.id == p.chapter}) ?? 0) < (chapterIndex ?? 0) ? -1 : 1
+            chapterId = p.chapter
+            chapterName = ch.name
+            pages = ch.images
+            wide.removeAll()
+            if !ch.series.isEmpty { seriesFromAPI = ch.series }
+        } else if p.page != currentPage { direction = p.page < currentPage ? -1 : 1 }
+        currentPage = p.page
+        if !sliderEditing { sliderValue = Double(p.page) }
+        prefetch(after:p.page)
+    }
+    private func neighbours() async {
+        guard let idx = chapterIndex else { return }
+        let forward = direction
+        var warm:[(String,String)] = []
+        for delta in [forward,-forward] where chapters.indices.contains(idx+delta) {
+            if !pull && nextPages == 0 { return }
+            let id = chapters[idx+delta].id
+            do {
+                let ch = try await fetch(id)
+                if Task.isCancelled { return }
+                failedIDs.remove(id)
+                if !route.offline && !LineManager.shared.constrained {
+                    let files = delta > 0 ? ch.images : Array(ch.images.reversed())
+                    warm += files.prefix(delta == forward ? nextPages : min(2,nextPages)).map { (id,$0) }
+                }
+            } catch { if !Task.isCancelled { failedIDs.insert(id) } }
+        }
+        for (id,file) in warm {
+            if Task.isCancelled { return }
+            _ = await ImagePipe.shared.load(path:ImagePipe.pagePath(chapterId:id,file:file),
+                scrambleNum:ImagePipe.splitNum(chapterId:id,stem:(file as NSString).deletingPathExtension),priority:2)
+        }
+    }
+    private func stepChapter(_ delta:Int) {
+        guard let idx = chapterIndex,chapters.indices.contains(idx+delta) else { return }
+        let id = chapters[idx+delta].id
+        Task { await openChapter(id:id,page:0) }
+    }
+    private func saveProgress() {
+        guard original == nil,!loading,!loadFailed,let point = here else { return }
+        library.saveProgress(albumId:route.albumId,chapterId:chapterId,chapterName:chapterName,
+            page:currentPage,albumName:route.albumName,point:point)
+    }
+    private func prefetch(after idx:Int) {
+        guard !route.offline,ahead > 0 else { return }
+        let fast = Date().timeIntervalSince(previous) < 0.65
+        previous = Date()
+        let limit = LineManager.shared.constrained ? 1 : min(24,ahead * (fast ? 2 : 1))
+        let files = (1...limit).compactMap { step -> String? in
+            let j = idx + step * direction
+            return pages.indices.contains(j) ? pages[j] : nil
+        }
+        let id = chapterId
         preloadTask?.cancel()
         preloadTask = Task {
-            guard let ch = try? await JMClient.shared.chapter(id: nextId) else { return }
-            chapterCache[nextId] = ch
-            for file in ch.images.prefix(nextPages) {
+            for file in files {
                 if Task.isCancelled { return }
-                let stem = (file as NSString).deletingPathExtension
-                _ = await ImagePipe.shared.load(path: ImagePipe.pagePath(chapterId: nextId, file: file),
-                                                scrambleNum: ImagePipe.splitNum(chapterId: nextId, stem: stem),priority:2)
+                _ = await ImagePipe.shared.load(path:ImagePipe.pagePath(chapterId:id,file:file),
+                    scrambleNum:ImagePipe.splitNum(chapterId:id,stem:(file as NSString).deletingPathExtension),priority:2)
             }
-        }
-    }
-
-    private func stepChapter(_ delta: Int) {
-        guard let idx = chapterIndex else { return }
-        let next = idx + delta
-        guard chapters.indices.contains(next) else { return }
-        let target = chapters[next]
-        Task {
-            await openChapter(id: target.id, page: 0)
-            resetNonce += 1
-        }
-    }
-
-    private var hasNextChapter: Bool {
-        guard let idx = chapterIndex else { return false }
-        return idx < chapters.count - 1
-    }
-
-    private var nextChapterRef: ChapterRef? {
-        guard let idx = chapterIndex, chapters.indices.contains(idx + 1) else { return nil }
-        return chapters[idx + 1]
-    }
-
-    /// The pull-transition overlay: the next chapter's first page rises
-    /// from the bottom edge in step with the overscroll pull; on a
-    /// committed release it expands to cover the screen, the chapter
-    /// swaps underneath, and the cover crossfades away — the overlay's
-    /// page and the new chapter's first page are the same image in the
-    /// same layout, so the reveal is seamless.
-    private var pullOverlay: some View {
-        GeometryReader { geo in
-            let h = coverFull ? geo.size.height : min(pullOver, 340)
-            ZStack(alignment: .top) {
-                Color.black
-                if let nextPreview {
-                    Image(uiImage: nextPreview)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: geo.size.width, alignment: .top)
-                }
-                if let next = nextChapterRef, h > 60 || coverFull {
-                    Text("下一话 · \(next.name)")
-                        .font(.footnote).foregroundColor(.white)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .glassSurface(RoundedRectangle(cornerRadius: 10))
-                        .padding(.top, coverFull ? 54 : 10)
-                }
-                if coverFull, let target = transitionTargetId, chapterId != target {
-                    ProgressView().tint(.white)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
-            .frame(width: geo.size.width, height: h)
-            .clipped()
-            .opacity(coverHidden ? 0 : 1)
-            .offset(y: geo.size.height - h)
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-    }
-
-    /// Loads the next chapter's first page as the pull preview. Waits
-    /// for the next-chapter preload to land the chapter data in
-    /// chapterCache instead of fetching it a second time; the image
-    /// itself comes through ImagePipe, which the preload also warms.
-    private func loadNextPreview() async {
-        nextPreview = nil
-        guard !route.offline, let next = nextChapterRef else { return }
-        var data = chapterCache[next.id]
-        for _ in 0..<40 where data == nil {
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            if Task.isCancelled { return }
-            data = chapterCache[next.id]
-        }
-        guard let data, let file = data.images.first else { return }
-        let stem = (file as NSString).deletingPathExtension
-        nextPreview = await ImagePipe.shared.load(
-            path: ImagePipe.pagePath(chapterId: next.id, file: file),
-            scrambleNum: ImagePipe.splitNum(chapterId: next.id, stem: stem))
-    }
-
-    /// Scroll mode: publish the live overscroll distance so the pull
-    /// overlay follows the finger. Quantized — the tracker reports
-    /// every offset tick, and only visible changes should re-render.
-    /// Short chapters (content barely taller than the viewport) are
-    /// excluded so a pull can't start on a chapter that doesn't scroll.
-    private func handleScrollOffset(_ off: CGFloat, total: CGFloat, viewport: CGFloat) {
-        guard !transitioning else { return }
-        guard pull, !paged, !pages.isEmpty, viewport > 0, total > viewport + 50, hasNextChapter else {
-            if pullOver != 0 { pullOver = 0 }
-            return
-        }
-        let over = off - (total - viewport)
-        let v = over > 0 ? over : 0
-        if abs(v - pullOver) >= 2 || (v == 0) != (pullOver == 0) { pullOver = v }
-    }
-
-    /// On release past the pull threshold, run the cover transition:
-    /// the preview expands to full screen, the chapter swaps underneath
-    /// (invisible), then the cover crossfades away onto the new
-    /// chapter's first page. Below the threshold nothing happens — the
-    /// rubber band pulls the preview back down on its own.
-    private func handleDragState(_ dragging: Bool) {
-        guard !dragging, !paged, !transitioning, pullOver >= 70,
-              let target = nextChapterRef else { return }
-        transitioning = true
-        transitionTargetId = target.id
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        withAnimation(.easeOut(duration: 0.22)) { coverFull = true }
-        Task {
-            try? await Task.sleep(nanoseconds: 230_000_000)
-            await openChapter(id: target.id, page: 0)
-            resetNonce += 1
-            withAnimation(.easeInOut(duration: 0.25)) { coverHidden = true }
-            try? await Task.sleep(nanoseconds: 260_000_000)
-            coverFull = false
-            coverHidden = false
-            transitionTargetId = nil
-            transitioning = false
-            pullOver = 0
-        }
-    }
-
-    private func saveProgress() {
-        guard !chapterId.isEmpty else { return }
-        library.saveProgress(albumId: route.albumId, chapterId: chapterId,
-                             chapterName: chapterName, page: currentPage,
-                             albumName: route.albumName)
-    }
-
-    private func prefetch(after idx: Int) {
-        guard !route.offline, ahead > 0 else { return }
-        for j in (idx + 1)..<(idx + 1 + ahead) {
-            guard pages.indices.contains(j) else { return }
-            let file = pages[j]
-            let stem = (file as NSString).deletingPathExtension
-            ImagePipe.shared.preload(path: ImagePipe.pagePath(chapterId: chapterId, file: file),
-                                     scrambleNum: ImagePipe.splitNum(chapterId: chapterId, stem: stem))
         }
     }
 }
@@ -637,6 +723,7 @@ private struct ReaderPageView: View {
     let offline:Bool
     let onWide:()->Void
     let tap:(Int)->Void
+    var measured:((CGFloat)->Void)? = nil
     @State private var image:UIImage?
     @State private var failed = false
     @State private var ratio:CGFloat = 0.72
@@ -689,7 +776,7 @@ private struct ReaderPageView: View {
             let stem = (file as NSString).deletingPathExtension
             let result = await ReaderPageProvider.image(chapter:chapterId,file:file,stem:stem,offline:offline)
             guard !Task.isCancelled else { return }
-            if let result { ratio = result.size.width / max(1,result.size.height) }
+            if let result { ratio = result.size.width / max(1,result.size.height); measured?(ratio) }
             image = result
             failed = result == nil
             if let result, result.size.width > result.size.height { onWide() }

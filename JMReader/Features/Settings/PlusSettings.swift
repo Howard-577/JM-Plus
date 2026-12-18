@@ -81,7 +81,7 @@ struct ReaderPreferences: View {
                     Toggle("封面单独显示",isOn:$cover)
                     Toggle("错开一页配对",isOn:$offset)
                 }
-                Toggle("下拉切章",isOn:$pull)
+                Toggle("卷轴连续切章",isOn:$pull)
                 Toggle("双击缩放",isOn:$zoom)
                 Toggle("3 秒后隐藏工具栏",isOn:$hide)
             }

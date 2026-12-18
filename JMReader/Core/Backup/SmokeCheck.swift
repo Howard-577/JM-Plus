@@ -17,6 +17,13 @@ enum SmokeCheck {
             precondition(tracks.first?.id == "123")
             let mail = try JMClient.serviceRows(["data":[["notificationId":"7","is_read":1,"content":[["comicTitle":"sample","updateDate":"2026"]]]]],kind:"notifications")
             precondition(mail.first?.read == true && mail.first?.body.contains("sample") == true)
+            let cloud = (1...5).map { Comic(id:String($0),name:"Sample",author:"A") }
+            let cloudOnly = RecommendationSeeds(local:[],cloud:cloud)
+            precondition(!cloudOnly.useRandom && cloudOnly.items.count == 5)
+            let mixed = RecommendationSeeds(local:[cloud[0]],cloud:Array(cloud.prefix(4)))
+            precondition(mixed.useRandom && mixed.items.count == 4)
+            precondition(mixed.excludingFavorites(cloud).map(\.id) == ["5"])
+            precondition(RecommendationSeeds(local:cloud,cloud:[]).ids == cloudOnly.ids)
             var legacy = UserBackupFile()
             legacy.format = 1
             legacy.app = nil

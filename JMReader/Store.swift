@@ -613,6 +613,43 @@ final class AccountStore: ObservableObject {
 
     /// Reset only when the signed-in account changes. Warm cache (memory or disk)
     /// is shown instantly; a one-page check in the background catches changes.
+    // Read the account-wide list without switching the user's selected folder.
+    // A failed refresh may only fall back to a snapshot from the same owner.
+    func currentRecommendationCloud(_ snapshot:[Comic]) -> [Comic] {
+        guard isLoggedIn else { return [] }
+        return (snapshot + addedFavPins.values.map(\.comic)).filter { !isRemovedFav($0.id) }
+    }
+
+    func recommendationCloud() async -> (items:[Comic],partial:Bool) {
+        guard let owner = username else { return ([],false) }
+        var cached = cloudOwner == owner ? cloudFavorites : []
+        if cached.isEmpty, let data = UserDefaults.standard.data(forKey:cloudKey) {
+            let snapshot = await Task.detached {
+                try? JSONDecoder().decode(CloudFavSnapshot.self,from:data)
+            }.value
+            if snapshot?.owner == owner { cached = snapshot?.items ?? [] }
+        }
+        var result = [Comic]()
+        var seen = Set<String>()
+        var complete = false
+        var page = 1
+        while username == owner && !Task.isCancelled {
+            guard let batch = try? await JMClient.shared.favorites(page:page,folderId:"0",preferSingleHost:true) else { break }
+            let before = seen.count
+            for comic in batch.items where !comic.id.isEmpty && seen.insert(comic.id).inserted {
+                result.append(comic)
+            }
+            if batch.total > 0 && seen.count >= batch.total { complete = true; break }
+            if batch.items.isEmpty { complete = batch.total == 0; break }
+            if before == seen.count { break }
+            page += 1
+        }
+        guard username == owner, !Task.isCancelled else { return ([],true) }
+        loadAddedFavs(for:owner)
+        if !complete { result += cached }
+        return (currentRecommendationCloud(result),!complete)
+    }
+
     func ensureCloudCache() async {
         guard isLoggedIn else { return }
         if cloudOwner != username {
@@ -1126,11 +1163,13 @@ final class LibraryStore: ObservableObject {
         switchUser(Profile.current)
     }
 
+    @Published private(set) var activeProfile = ""
     func switchUser(_ profile:String) {
         let docs = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Profiles").appendingPathComponent(profile)
         try? FileManager.default.createDirectory(at:docs,withIntermediateDirectories:true)
         favURL = docs.appendingPathComponent("favorites.json")
         progKey = "jm.progress.v1." + profile
+        defer { activeProfile = profile }
         favDatesKey = "jm.favdates.v1." + profile
         favorites = []
         favDates = [:]

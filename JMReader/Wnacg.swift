@@ -28,7 +28,7 @@ import UIKit
 
 // MARK: models
 
-struct WnacgComic: Identifiable, Codable, Equatable {
+struct WnacgComic: Identifiable, Codable, Hashable {
     var aid: String
     var title: String
     var cover: String        // https URL string
@@ -45,6 +45,7 @@ struct WnacgHistoryEntry: Codable, Identifiable {
     var pages: Int
     var page: Int            // last read page, 1-based
     var time: TimeInterval
+    var point:ReadingPoint? = nil
     var id: String { aid }
     var comic: WnacgComic {
         WnacgComic(aid: aid, title: title, cover: cover, pages: pages, date: "")
@@ -108,13 +109,13 @@ enum WnacgStore {
         return list.sorted { $0.time > $1.time }
     }
 
-    static func record(comic: WnacgComic, page: Int) {
+    static func record(comic: WnacgComic, page: Int,point:ReadingPoint? = nil) {
         guard !PrivateMode.enabled else { return }
         var list = history().filter { $0.aid != comic.aid }
         list.insert(WnacgHistoryEntry(aid: comic.aid, title: comic.title,
                                       cover: comic.cover, pages: comic.pages,
                                       page: max(1, page),
-                                      time: Date().timeIntervalSince1970), at: 0)
+                                      time: Date().timeIntervalSince1970,point:point), at: 0)
         save(Array(list.prefix(100)), key: histKey)
     }
 
@@ -855,114 +856,28 @@ struct WnacgDetailView: View {
 
 // MARK: reader
 
-struct WnacgReaderView: View {
-    let comic: WnacgComic
-    let startPage: Int
-    @Environment(\.dismiss) private var dismiss
-    @State private var urls: [URL] = []
-    @State private var loadFailed = false
-    @State private var chromeVisible = true
-    @State private var currentPage = 1
-    @State private var didJump = false
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if loadFailed {
-                VStack(spacing: 12) {
-                    Text("加载失败").font(.headline).foregroundColor(.white)
-                    Button("重试") { Task { await load() } }
-                }
-            } else if urls.isEmpty {
-                ProgressView().tint(.white)
-            } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(Array(urls.enumerated()), id: \.offset) { index, url in
-                                WnacgReaderPage(url: url)
-                                    .id(index)
-                                    .onAppear {
-                                        currentPage = index + 1
-                                        WnacgStore.record(comic: comic, page: index + 1)
-                                    }
-                            }
-                            Text("— 本话完 —")
-                                .font(.caption).foregroundColor(.gray)
-                                .padding(.vertical, 24)
-                        }
-                    }
-                    .onTapGesture { chromeVisible.toggle() }
-                    .onAppear {
-                        // Jump to the saved page once the list exists.
-                        if !didJump, startPage > 1, startPage <= urls.count {
-                            didJump = true
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                                proxy.scrollTo(startPage - 1, anchor: .top)
-                            }
-                        }
-                    }
-                }
-            }
-            if chromeVisible {
-                VStack {
-                    HStack(spacing: 12) {
-                        Button { dismiss() } label: {
-                            Image(systemName: "xmark")
-                                .font(.headline).foregroundColor(.white)
-                        }
-                        Text(comic.title)
-                            .font(.subheadline).foregroundColor(.white)
-                            .lineLimit(1)
-                        Spacer()
-                        if !urls.isEmpty {
-                            Text("\(currentPage) / \(urls.count)")
-                                .font(.caption).foregroundColor(.white)
-                        }
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(Color.black.opacity(0.55))
-                    Spacer()
-                }
-            }
-        }
-        .statusBarHidden(!chromeVisible)
-        .swipeAnywhereBack { dismiss() }
-        .task { if urls.isEmpty { await load() } }
-    }
-
-    private func load() async {
-        loadFailed = false
-        do {
-            urls = try await WnacgClient.shared.pageURLs(aid: comic.aid)
-            currentPage = min(max(1, startPage), max(1, urls.count))
-            WnacgStore.record(comic: comic, page: currentPage)
-        } catch {
-            loadFailed = true
-        }
+struct WnacgReaderView:View {
+    let comic:WnacgComic
+    let startPage:Int
+    var body:some View {
+        let key = "wn:"+comic.aid
+        ReaderView(route:ReaderRoute(albumId:key,albumName:comic.title,chapters:[],startChapterId:key,
+                                     startPage:max(0,startPage-1),secondary:comic))
     }
 }
 
-struct WnacgReaderPage: View {
-    let url: URL
-    @State private var image: UIImage?
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: .infinity)
-            } else {
-                Rectangle().fill(Color.white.opacity(0.07))
-                    .aspectRatio(3 / 4, contentMode: .fit)
-                    .frame(maxWidth: .infinity)
-                    .overlay(ProgressView().tint(.gray))
-            }
-        }
-        .task(id: url) {
-            image = await WnacgImageLoader.shared.load(url)
-        }
+@MainActor
+enum SecondaryPages {
+    static var links = [String:[String:URL]]()
+    static func list(_ comic:WnacgComic) async throws ->ChapterData {
+        let id = "wn:"+comic.aid
+        let urls = try await WnacgClient.shared.pageURLs(aid:comic.aid)
+        let keys = urls.enumerated().map { String($0.offset)+"-"+$0.element.lastPathComponent }
+        links[id] = Dictionary(uniqueKeysWithValues:zip(keys,urls))
+        return ChapterData(dict:["id":id,"name":comic.title,"images":keys])
+    }
+    static func image(_ id:String,_ file:String) async -> UIImage? {
+        guard let url = links[id]?[file] else { return nil }
+        return await WnacgImageLoader.shared.load(url)
     }
 }

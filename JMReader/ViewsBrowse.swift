@@ -120,7 +120,7 @@ struct ComicGrid: View {
                     NavigationLink(value: comic.id) { ComicCell(comic: comic, columns: cols) }
                         .buttonStyle(.plain)
                         .onAppear { if comic.id == shown.last?.id { onLastAppear?() } }
-                        .onAppear { exposed?(comic.id) }
+                        .modifier(Exposure(id:comic.id,show:exposed))
                         .contextMenu {
                             if let reject { Button("不感兴趣") { reject(comic) } }
                             if let onMoveToFolder, !folders.isEmpty {
@@ -1306,7 +1306,7 @@ struct FavoritesView: View {
                 if !sortNewest || sortUpdate { await account.loadAllCloud() }
             }
             .task(id:dateKey) {
-                guard sortUpdate else { return }
+                guard !profile,sortUpdate else { return }
                 await account.loadAllCloud()
                 guard !Task.isCancelled else { return }
                 fetchingDates = true
@@ -3128,5 +3128,17 @@ private struct PromoGrid:View {
             page += 1
             failure = false
         } catch { failure = true }
+    }
+}
+
+private struct Exposure:ViewModifier {
+    let id:String
+    let show:((String)->Void)?
+    @ViewBuilder func body(content:Content)->some View {
+        if let show {
+            if #available(iOS 18.0,*) {
+                content.onScrollVisibilityChange(threshold:0.1) { if $0 { show(id) } }
+            } else { content.onAppear { show(id) } }
+        } else { content }
     }
 }

@@ -162,6 +162,7 @@ final class OfflineLibrary:ObservableObject {
 
 enum ReaderPageProvider {
     @MainActor static func image(chapter:String,file:String,stem:String,offline:Bool) async -> UIImage? {
+        if chapter.hasPrefix("wn:") { return await SecondaryPages.image(chapter,file) }
         let local = OfflineLibrary.shared.rows.first { $0.id == chapter && $0.state == "完成" }?.url(file)
         if let url = local, offline || url.pathExtension == "png",
            let image = UIImage(contentsOfFile:url.path) { return image }

@@ -1779,6 +1779,9 @@ struct ReadingPoint:Codable,Hashable {
     var file:String
     var fraction:Double
     var viewport:Double = 0.25
+    func offset(y:Double,height:Double,screen:Double,total:Double)->Double {
+        min(max(0,total-screen),max(0,y+fraction*height-viewport*screen))
+    }
     func resolve(_ files:[String])->Int {
         files.firstIndex(of:file) ?? max(0,min(files.count-1,page))
     }
@@ -1793,6 +1796,7 @@ struct PageMark:Identifiable,Codable,Hashable {
     var note = ""
     var created = Date()
     var offline = false
+    var secondary:WnacgComic? = nil
 }
 struct ReadingActivity:Codable {
     var seconds = 0

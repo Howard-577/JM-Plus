@@ -110,7 +110,7 @@ enum TasteEngine {
         for i in 0..<14 {
             if Task.isCancelled || m.pool.count >= 320 { break }
             let random = m.terms.isEmpty || i % 4 == 0
-            let term = random ? "" : m.terms[(i-i/4-1)%m.terms.count]
+            let term = random ? "" : m.terms[(i-i/4-1+round)%m.terms.count]
             let results:[Comic]
             if random {
                 results = (try? await JMClient.shared.latest(page:start+i)) ?? []
@@ -172,6 +172,7 @@ private struct ForYouContent:View {
     @EnvironmentObject private var account:AccountStore
     @EnvironmentObject var searches:SearchHistory
     @State private var model = TasteEngine.Model()
+    @State private var prepared = [Comic]()
     @State private var seen = Set<String>()
     @State private var batches = [Set<String>]()
     @State private var partial = false
@@ -223,6 +224,7 @@ private struct ForYouContent:View {
                     },reject:{ comic in
                         if !PrivateMode.enabled {
                             library.updateJournal { $0.rejected.insert(comic.id) }
+                            prepared.removeAll()
                             model.negative.formUnion(TasteEngine.keys(comic,blockStore).union(model.hints[comic.id] ?? []))
                         }
                         items.removeAll { $0.id == comic.id }
@@ -233,6 +235,18 @@ private struct ForYouContent:View {
         }
         .tabMinimizeOnScroll()
         .refreshable { await load() }
+        .task(id:items.map(\.id),priority:.background) {
+            guard !items.isEmpty else { return }
+            try? await Task.sleep(nanoseconds:400_000_000)
+            guard !Task.isCancelled else { return }
+            let source = RecommendationSeeds(local:library.favorites,cloud:account.currentRecommendationCloud(cachedCloud ?? []))
+            let j = library.journal
+            let hidden = source.ids.union(j.rejected).union(j.activity.filter { $0.value.finished }.keys)
+            let pool = blockStore.visible(model.pool.filter { !hidden.contains($0.id) })
+            let current = Set(items.map(\.id))
+            let candidates = TasteEngine.batch(model,pool,blockStore,Array(batches.suffix(1))+[current])
+            if !Task.isCancelled && candidates.allSatisfy({ !current.contains($0.id) }) { prepared = candidates }
+        }
         .task(id:shift) {
             if shift == 0 && !items.isEmpty { return }
             await load(reroll:shift > 0 && !items.isEmpty)
@@ -256,6 +270,15 @@ private struct ForYouContent:View {
         thinProfile = seeds.useRandom
         let journal = library.journal
         let excluded = seeds.ids.union(journal.rejected).union(journal.activity.filter { $0.value.finished }.keys)
+        if reroll && shift % 4 != 0 && !prepared.isEmpty {
+            let allowed = blockStore.visible(prepared.filter { !excluded.contains($0.id) })
+            if allowed.count == 36 {
+                items = allowed
+                prepared.removeAll()
+                return
+            }
+        }
+        prepared.removeAll()
         var next = model
         if !reroll || thinProfile != model.terms.isEmpty {
             if thinProfile { next = TasteEngine.Model() }

@@ -26,6 +26,12 @@ enum SmokeCheck {
             precondition(RecommendationSeeds(local:cloud,cloud:[]).ids == cloudOnly.ids)
             let point = ReadingPoint(chapter:"22",page:14,file:"15.jpg",fraction:0.63)
             precondition(point.resolve(["15.jpg","16.jpg"]) == 0 && point.resolve(["a","b"]) == 1)
+            let base = point.offset(y:2000,height:1000,screen:800,total:6000)
+            precondition(base == 2430)
+            precondition(point.offset(y:3500,height:1000,screen:800,total:7500) == base+1500)
+            precondition(point.offset(y:1000,height:500,screen:1000,total:3000) == 1065)
+            precondition(point.offset(y:0,height:100,screen:800,total:100) == 0)
+            precondition(point.offset(y:5900,height:100,screen:800,total:6000) == 5200)
             var book = UserBackupFile()
             var j = ReaderJournal()
             j.read = ["22","24"]
@@ -41,6 +47,14 @@ enum SmokeCheck {
             precondition(model.score(["a:A"]) == 1)
             model.negative.insert("a:A")
             precondition(model.score(["a:A"]) < 1)
+            let samples = (1...130).map { Comic(id:"test-\($0)",name:"Sample",author:"Author \($0%20)") }
+            let blocks = BlockTagStore()
+            let first = TasteEngine.batch(model,samples,blocks,[])
+            let second = TasteEngine.batch(model,samples,blocks,[Set(first.map(\.id))])
+            let third = TasteEngine.batch(model,samples,blocks,[Set(first.map(\.id)),Set(second.map(\.id))])
+            precondition(Set((first+second+third).map(\.id)).count == 108)
+            precondition(TasteEngine.batch(model,cloud,blocks,[]).count == 5)
+            precondition(TasteEngine.batch(model,[],blocks,[]).isEmpty)
             var legacy = UserBackupFile()
             legacy.format = 1
             legacy.app = nil

@@ -21,7 +21,11 @@ for attempt in {1..20}; do
     if [ -f "$appdata/Documents/smoke-result" ]; then break; fi
     sleep 1
 done
-grep -q OK "$appdata/Documents/smoke-result"
+cat "$appdata/Documents/smoke-progress" || true
+if ! grep -q OK "$appdata/Documents/smoke-result"; then
+    xcrun simctl spawn "$udid" log show --last 45s --predicate 'process == "JMReader"' | tail -35 || true
+    exit 1
+fi
 
 xcrun simctl shutdown "$udid"
 xcodebuild "${args[@]}" -sdk iphoneos -configuration Release -destination 'generic/platform=iOS' build

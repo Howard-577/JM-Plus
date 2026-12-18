@@ -6,7 +6,13 @@ enum SmokeCheck {
         for sub in view.subviews { if let child = findScroll(sub) { return child } }
         return nil
     }
+    private static func log(_ message:String) {
+        let url = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("smoke-progress")
+        let prior = (try? String(contentsOf:url,encoding:.utf8)) ?? ""
+        try? Data((prior + message + "\n").utf8).write(to:url)
+    }
     @MainActor static func run() {
+        log("start")
         do {
             for version in [1,2] {
                 let sample:[String:Any] = [
@@ -30,6 +36,7 @@ enum SmokeCheck {
             precondition(PrivacyManager.shouldLock(elapsed:0,delay:0))
             precondition(!PrivacyManager.shouldLock(elapsed:59,delay:60))
             precondition(PrivacyManager.shouldLock(elapsed:60,delay:60))
+            log("checking blur")
             let source = UIView(frame:CGRect(x:0,y:0,width:360,height:720))
             source.backgroundColor = .red
             let patch = UIView(frame:CGRect(x:180,y:0,width:180,height:720))
@@ -43,6 +50,7 @@ enum SmokeCheck {
                     space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
                 ctx.draw(obscured,in:CGRect(x:0,y:0,width:1,height:1))
             }
+            log("blur sample \(pixel)")
             precondition(pixel[0] > 20 && pixel[2] > 20)
             for width:CGFloat in [390,820,1180] {
                 let controls = UIHostingController(rootView:HomeControls {
@@ -51,21 +59,27 @@ enum SmokeCheck {
                     Color.clear.frame(height:32)
                 })
                 let fitted = controls.sizeThatFits(in:CGSize(width:width,height:900))
+                log("width \(width) controls \(fitted)")
                 precondition(abs(fitted.height-124) < 1)
                 for length:CGFloat in [200,580,1400] {
                     let page = UIHostingController(rootView:DockScroll {
                         Color.clear.frame(height:length)
                     }.environment(\.dockSpace,84))
+                    guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.windows.first(where:{ $0.isKeyWindow }) else { fatalError("missing test window") }
+                    window.addSubview(page.view)
+                    defer { page.view.removeFromSuperview() }
                     page.view.frame = CGRect(x:0,y:0,width:width,height:600)
                     page.view.layoutIfNeeded()
                     guard let scroll = findScroll(page.view) else { fatalError("no scroll") }
                     scroll.layoutIfNeeded()
                     let bottom = max(0,scroll.contentSize.height-scroll.bounds.height)
                     scroll.setContentOffset(CGPoint(x:0,y:bottom),animated:false)
+                    log("height \(length) viewport \(scroll.bounds) content \(scroll.contentSize)")
                     precondition(scroll.bounds.height >= 599)
                     precondition(length-scroll.contentOffset.y <= 517)
                 }
             }
+            log("checking canvas")
             let canvas = Strip.Canvas(frame:CGRect(x:0,y:0,width:400,height:600))
             canvas.oldSize = canvas.bounds.size
             canvas.contentSize = CGSize(width:400,height:2400)
@@ -125,6 +139,7 @@ enum SmokeCheck {
             let current = try UserDataBackup.decode(UserDataBackup.encode(UserBackupFile()))
             precondition(current.format == 2)
             precondition(OfflineLibrary.shared.message.isEmpty)
+            log("completed")
             try Data("OK".utf8).write(to:FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("smoke-result"))
         } catch { fatalError("Backup fixture failed") }
     }

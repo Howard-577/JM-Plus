@@ -1,5 +1,17 @@
 import XCTest
 final class RotationTests:XCTestCase {
+    @MainActor func testSweep() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sweep-test"]
+        app.launch()
+        let first = app.buttons["slot-3"]
+        let last = app.buttons["slot-8"]
+        XCTAssertTrue(last.waitForExistence(timeout:8))
+        first.press(forDuration:0.45,thenDragTo:last)
+        XCTAssertTrue(app.staticTexts["picked-6"].waitForExistence(timeout:3),app.debugDescription)
+        last.press(forDuration:0.45,thenDragTo:first)
+        XCTAssertTrue(app.staticTexts["picked-0"].waitForExistence(timeout:3),app.debugDescription)
+    }
     @MainActor func testRotation() {
         let app = XCUIApplication()
         app.launchArguments = ["--rotation","-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN"]

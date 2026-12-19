@@ -16,6 +16,8 @@ struct JMReaderApp: App {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--plus-smoke") {
                 Text("JMReader Plus").task { SmokeCheck.run() }
+            } else if ProcessInfo.processInfo.arguments.contains("--sweep-test") {
+                SweepFixture()
             } else { mainTabs }
             #else
             mainTabs
@@ -461,3 +463,24 @@ struct PickBar<Actions:View>:View {
         }.padding(.horizontal,20).frame(minHeight:52).glassSurface(Capsule()).padding(8).modifier(DockActions())
     }
 }
+
+#if DEBUG
+private struct SweepFixture:View {
+    @State private var selected = Set<String>()
+    let ids = (0..<30).map { String($0) }
+    var body:some View {
+        VStack {
+            Text("picked-\(selected.count)")
+            ScrollView {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3)) {
+                    ForEach(ids,id:\.self) { id in
+                        Button { if !selected.insert(id).inserted { selected.remove(id) } } label:{
+                            Text("slot-"+id).frame(maxWidth:.infinity,minHeight:85).background(.gray.opacity(0.25))
+                        }.buttonStyle(.plain).sweepCell(id)
+                    }
+                }
+            }.sweep(ids,$selected)
+        }
+    }
+}
+#endif

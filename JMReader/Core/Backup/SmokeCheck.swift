@@ -39,8 +39,10 @@ enum SmokeCheck {
             log("checking comment scope")
             let fixture:[String:Any] = ["list":[["AID":"42","CID":"77","content":"x"]],"total":1]
             let page42 = try JMCommentPage(dict:fixture,page:1,pageSizeHint:10,expectedID:"42")
+            log("accepted matching AID")
             precondition(page42.comments.first?.cid == "77")
             precondition((try? JMCommentPage(dict:fixture,page:1,pageSizeHint:10,expectedID:"43")) == nil)
+            log("rejected mismatched AID")
             precondition(CommentScope.targets("42",["42","43","44","43"]) == ["42","44","43"])
             log("checking blur")
             let source = UIView(frame:CGRect(x:0,y:0,width:360,height:720))

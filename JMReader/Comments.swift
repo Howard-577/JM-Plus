@@ -211,8 +211,9 @@ enum OwnCommentStore {
 /// Opened from the detail page; the first request fires only on entry.
 enum CommentScope {
     static func targets(_ album:String,_ chapters:[String]) -> [String] {
-        var seen = Set<String>()
-        return ([album] + chapters.reversed()).filter { !$0.isEmpty && seen.insert($0).inserted }
+        var seen:Set<String> = [album]
+        let unique = chapters.filter { !$0.isEmpty && seen.insert($0).inserted }
+        return [album] + unique.reversed()
     }
 }
 struct CommentsView: View {

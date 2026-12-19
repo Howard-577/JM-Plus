@@ -782,9 +782,12 @@ private struct ReaderPageView: View {
                         },including:zoom > 1 ? .all : .subviews)
                     .clipped()
             } else if failed {
-                Button("图片加载失败，点此重试") { retry += 1 }.padding(40)
+                ZStack {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { tap(0) }
+                    Button("图片加载失败，点此重试") { retry += 1 }.padding(40)
+                }
             } else {
-                Color.gray.opacity(0.1).aspectRatio(ratio,contentMode:.fit).overlay(ProgressView())
+                Color.gray.opacity(0.1).aspectRatio(ratio,contentMode:.fit).overlay(ProgressView()).onTapGesture { tap(0) }
             }
         }
         .onDisappear { image = nil }

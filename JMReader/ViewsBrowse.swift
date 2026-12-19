@@ -2785,6 +2785,44 @@ struct AuthorWorksView: View {
 
 
 // MARK: - 观看历史（数据来自 LibraryStore.progress：阅读器一直在记录的续读进度）
+struct HistoryProgress:View {
+    let chapter:String
+    let page:Int
+
+    static func short(_ raw:String,_ album:String?) -> String {
+        let name = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        let title = (album ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !name.isEmpty, name != title else { return "单话" }
+        guard !title.isEmpty, name.hasPrefix(title) else { return name }
+        let suffix = String(name.dropFirst(title.count)).trimmingCharacters(in:.whitespaces)
+        if let number = Int(suffix),number > 0 { return "第 \(number) 话" }
+        return suffix.isEmpty ? name : suffix
+    }
+
+    static func relative(_ ts:Double,now:Date = Date()) -> String {
+        let f = RelativeDateTimeFormatter()
+        f.locale = Locale(identifier:"zh_Hans_CN")
+        f.dateTimeStyle = .numeric
+        f.unitsStyle = .full
+        return f.localizedString(for:Date(timeIntervalSince1970:ts),relativeTo:now)
+    }
+
+    var body:some View {
+        let progress = Text("看到第 \(page+1) 页").monospacedDigit()
+        ViewThatFits(in:.horizontal) {
+            HStack(spacing:4) {
+                Text(chapter).lineLimit(1).truncationMode(.middle).frame(minWidth:36,alignment:.leading)
+                Text("·")
+                progress.fixedSize().layoutPriority(1)
+            }
+            VStack(alignment:.leading,spacing:2) {
+                Text(chapter).lineLimit(1)
+                progress.fixedSize(horizontal:false,vertical:true)
+            }
+        }.font(.caption).foregroundStyle(.secondary)
+    }
+}
+
 struct HistoryView: View {
     var shelfMode = false
     @State private var detailRow:Row?
@@ -2805,12 +2843,6 @@ struct HistoryView: View {
         library.visibleHistory.filter { query.isEmpty || ($0.value.albumName ?? "").localizedCaseInsensitiveContains(query) || $0.key.contains(query) }
             .map { Row(albumId: $0.key, entry: $0.value) }
             .sorted { $0.entry.updatedAt > $1.entry.updatedAt }
-    }
-
-    private func relTime(_ ts: Double) -> String {
-        let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .short
-        return f.localizedString(for: Date(timeIntervalSince1970: ts), relativeTo: Date())
     }
 
     var body: some View {
@@ -2843,10 +2875,8 @@ struct HistoryView: View {
                             Text((item.entry.albumName ?? "").isEmpty ? "未知标题" : item.entry.albumName!)
                                 .font(.subheadline).fontWeight(.semibold)
                                 .lineLimit(1)
-                            Text("\(item.entry.chapterName.isEmpty ? "单话" : item.entry.chapterName) · 看到第 \(item.entry.page + 1) 页")
-                                .font(.caption).foregroundColor(.secondary)
-                                .lineLimit(1)
-                            Text(relTime(item.entry.updatedAt))
+                            HistoryProgress(chapter:HistoryProgress.short(item.entry.chapterName,item.entry.albumName),page:item.entry.page)
+                            Text(HistoryProgress.relative(item.entry.updatedAt))
                                 .font(.caption2).foregroundColor(.secondary)
                         }
                     }

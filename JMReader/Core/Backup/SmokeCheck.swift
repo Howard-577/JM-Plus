@@ -36,6 +36,21 @@ enum SmokeCheck {
             precondition(PrivacyManager.shouldLock(elapsed:0,delay:0))
             precondition(!PrivacyManager.shouldLock(elapsed:59,delay:60))
             precondition(PrivacyManager.shouldLock(elapsed:60,delay:60))
+            let now = Date(timeIntervalSince1970:1800000000)
+            for (offset,unit) in [(3600,"小时"),(86400,"天")] {
+                let label = HistoryProgress.relative(now.timeIntervalSince1970-Double(offset),now:now)
+                log("relative \(label)")
+                precondition(label.contains(unit) && label.contains("前"))
+            }
+            precondition(HistoryProgress.short("示例","示例") == "单话")
+            precondition(HistoryProgress.short("示例 84","示例") == "第 84 话")
+            for width:CGFloat in [145,300,700] {
+                let row = HistoryProgress(chapter:String(repeating:"长标题",count:60),page:127)
+                let host = UIHostingController(rootView:row)
+                let size = host.sizeThatFits(in:CGSize(width:width,height:300))
+                log("page test \(size)")
+                precondition(size.width <= width+1 && size.height > 0)
+            }
             log("checking comment scope")
             let fixture:[String:Any] = ["list":[["AID":"42","CID":"77","content":"x"]],"total":1]
             let page42 = try JMCommentPage(dict:fixture,page:1,pageSizeHint:10,expectedID:"42")

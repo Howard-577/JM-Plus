@@ -95,6 +95,7 @@ private struct ReaderTabs: View {
                             .foregroundStyle(i == index ? tint : Color.primary)
                             .contentShape(Rectangle())
                         }.buttonStyle(DockPress(reduce:reduce))
+                        .accessibilityIdentifier("dock-\(i)")
                         .accessibilityAddTraits(index == i ? .isSelected : [])
                     }
                 }
@@ -228,7 +229,7 @@ private struct SettingsHub:View {
                             }
                         }
                         Toggle("自动签到",isOn:$checkIn)
-                        Text("JMReader Plus · 0.7.2 (115)").foregroundStyle(.secondary)
+                        Text("JMReader Plus · 0.7.3 (116)").foregroundStyle(.secondary)
                     }.modifier(DockListMargin()).frame(width:270)
                     Divider()
                     NavigationStack { panel.withDestinations() }.id(choice)
@@ -269,17 +270,12 @@ private struct DockProbe:UIViewRepresentable {
             }
         }
         defer { tokens.forEach { NotificationCenter.default.removeObserver($0) } }
-        for tab in [0,2,1,3,4] {
-            app.selectedTab = tab
-            try? await Task.sleep(nanoseconds:650_000_000)
-            for mask:UIInterfaceOrientationMask in [.landscapeLeft,.portrait] {
-                scene.requestGeometryUpdate(.iOS(interfaceOrientations:mask)) { err in
-                    Task { @MainActor in log("geometry \(err.localizedDescription)") }
-                }
-                try? await Task.sleep(nanoseconds:1_150_000_000)
-                let frame = bar?.window == nil ? CGRect.zero : bar!.convert(bar!.bounds,to:win)
-                log("tab \(tab) window \(win.bounds.size) bar \(frame) keyboard \(win.keyboardLayoutGuide.layoutFrame) bottom \(win.safeAreaInsets.bottom)")
-            }
+        var previous = ""
+        for _ in 0..<900 {
+            try? await Task.sleep(nanoseconds:100_000_000)
+            let frame = bar?.window == nil ? CGRect.zero : bar!.convert(bar!.bounds,to:win)
+            let current = "tab \(app.selectedTab) window \(win.bounds.size) bar \(frame) keyboard \(win.keyboardLayoutGuide.layoutFrame) bottom \(win.safeAreaInsets.bottom)"
+            if current != previous { log(current); previous = current }
         }
         log("finished")
     }

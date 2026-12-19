@@ -28,11 +28,12 @@ if ! grep -q OK "$appdata/Documents/smoke-result"; then
 fi
 
 xcrun simctl terminate "$udid" app.private.jmreaderplus
-xcrun simctl launch "$udid" app.private.jmreaderplus --rotation
-for attempt in {1..40}; do
-    if grep -q finished "$appdata/Documents/rotation" 2>/dev/null; then break; fi
-    sleep 1
-done
+# Add a UI test target to a temporary project copy only.
+cp -R JMReader.xcodeproj Rotation.xcodeproj
+plutil -convert xml1 Rotation.xcodeproj/project.pbxproj
+python3 Tests/rotation.py
+xcodebuild -project Rotation.xcodeproj -scheme JMReader -derivedDataPath "$tmp/rotation" -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test || { cat "$appdata/Documents/rotation" || true; exit 1; }
+appdata=$(xcrun simctl get_app_container "$udid" app.private.jmreaderplus data)
 cat "$appdata/Documents/rotation"
 xcrun simctl shutdown "$udid"
 exit 0

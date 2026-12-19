@@ -11,7 +11,7 @@ swiftc JMReader/Features/Reader/ReaderLayout.swift JMReader/Core/Storage/CBZ.swi
 "$tmp/test" "$tmp"
 unzip -t "$tmp/test.cbz"
 args=(-project JMReader.xcodeproj -scheme JMReader -derivedDataPath "$tmp/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
-udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;print(next(d["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if "iPad" in d["name"]))')
+udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;ds=[d for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if "iPad" in d["name"]];print(min(ds,key=lambda d:0 if "Air 11" in d["name"] else 1)["udid"])')
 xcrun simctl bootstatus "$udid" -b
 xcodebuild "${args[@]}" -sdk iphonesimulator -configuration Debug -destination "platform=iOS Simulator,id=$udid" build
 xcrun simctl install "$udid" "$tmp/build/Build/Products/Debug-iphonesimulator/JMReader.app"
@@ -36,7 +36,6 @@ xcodebuild -project Rotation.xcodeproj -scheme JMReader -derivedDataPath "$tmp/r
 appdata=$(xcrun simctl get_app_container "$udid" app.private.jmreaderplus data)
 cat "$appdata/Documents/rotation"
 xcrun simctl shutdown "$udid"
-exit 0
 xcodebuild "${args[@]}" -sdk iphoneos -configuration Release -destination 'generic/platform=iOS' build
 mkdir -p Payload
 cp -R "$tmp/build/Build/Products/Release-iphoneos/JMReader.app" Payload/

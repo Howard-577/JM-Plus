@@ -2811,7 +2811,7 @@ struct HistoryProgress:View {
         let progress = Text("看到第 \(page+1) 页").monospacedDigit()
         ViewThatFits(in:.horizontal) {
             HStack(spacing:4) {
-                Text(chapter).lineLimit(1).truncationMode(.middle).frame(minWidth:36,alignment:.leading)
+                Text(chapter).lineLimit(1).truncationMode(.middle).frame(minWidth:36,idealWidth:48,maxWidth:.infinity,alignment:.leading)
                 Text("·")
                 progress.fixedSize().layoutPriority(1)
             }

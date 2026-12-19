@@ -75,6 +75,14 @@ struct PlusSettings: View {
                 Toggle("批量下载仅使用 Wi-Fi",isOn:$wifi)
                 Stepper("缓存上限 \(disk) MB",value:$disk,in:256...4096,step:256)
                 Button("清除图片缓存") { ImagePipe.shared.clearDiskCache() }
+                NavigationLink("底栏旋转诊断") {
+                    ScrollView {
+                        Text(RotationCheck.report).font(.caption.monospaced()).textSelection(.enabled).padding()
+                    }.navigationTitle("底栏旋转诊断")
+                    .toolbar {
+                        Button("复制记录") { UIPasteboard.general.string = RotationCheck.report }
+                    }
+                }
                 ShareLink(item:LineManager.shared.report()) { Text("分享脱敏线路诊断") }
                 Text("自动测速与手动线路选择位于上一级设置。").font(.footnote)
             }

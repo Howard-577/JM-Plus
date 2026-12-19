@@ -111,6 +111,10 @@ private struct ReaderTabs: View {
 
     @State private var dockHeight:CGFloat = 68
     @State private var typing = false
+    @Environment(\.scenePhase) private var scenePhase
+    private func record(_ reason:String) {
+        RotationCheck.sample(reason,hidden:typing,tab:app.selectedTab)
+    }
     var body:some View {
             TabView(selection:$app.selectedTab) {
                 ShelfHub().toolbar(.hidden,for:.tabBar).tag(2)
@@ -127,14 +131,25 @@ private struct ReaderTabs: View {
             }
             .onChange(of:typing) { RotationCheck.log("typing \($0)") }
             #endif
+            .background(GeometryReader { proxy in
+                Color.clear.task(id:proxy.size) {
+                    record("resize")
+                    try? await Task.sleep(nanoseconds:700_000_000)
+                    if !Task.isCancelled { record("settled") }
+                }
+            })
+            .onChange(of:scenePhase) { phase in record("scene \(phase)") }
+            .onChange(of:typing) { _ in record("visibility") }
+            .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardDidChangeFrameNotification)) { note in
+                let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
+                record("keyboard \(end)")
+            }
             .environment(\.dockSpace,typing ? 0 : dockHeight+16)
-            .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillShowNotification)) { _ in typing = true }
-            .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)) { _ in typing = false }
+            .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillShowNotification)) { _ in record("willShow"); typing = true }
+            .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)) { _ in record("willHide"); typing = false }
             .overlay(alignment:.bottom) {
                 if !typing { dock.background(GeometryReader { proxy in
-                    #if DEBUG
                     DockProbe()
-                    #endif
                     Color.clear.onAppear { dockHeight = proxy.size.height }
                         .onChange(of:proxy.size.height) { dockHeight = $0 }
                 }) }
@@ -241,7 +256,6 @@ private struct SettingsHub:View {
     }
 }
 
-#if DEBUG
 private struct DockProbe:UIViewRepresentable {
     func makeUIView(context:Context)->UIView {
         let v = UIView()
@@ -251,8 +265,27 @@ private struct DockProbe:UIViewRepresentable {
     }
     func updateUIView(_ view:UIView,context:Context) {}
 }
-@MainActor private enum RotationCheck {
+@MainActor enum RotationCheck {
+    private static var events = [String]()
+    static var report:String {
+        (["JMReader 0.7.3 (116) iPadOS \(UIDevice.current.systemVersion)"] + events).joined(separator:"\n")
+    }
+    static func sample(_ reason:String,hidden:Bool,tab:Int) {
+        guard let window = bar?.window ?? UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene}).first(where:{$0.activationState == .foregroundActive})?.windows.first(where:{$0.isKeyWindow}) else { return }
+        let frame = bar?.window == nil ? CGRect.zero : bar!.convert(bar!.bounds,to:window)
+        var node:UIView? = bar
+        var obscured = false
+        while let view = node {
+            if view.isHidden || view.alpha < 0.01 { obscured = true }
+            node = view.superview
+        }
+        let time = Int(ProcessInfo.processInfo.systemUptime*1000)
+        let entry = "\(time) \(reason) tab=\(tab) typing=\(hidden) window=\(window.bounds.size) dock=\(frame) hiddenAncestor=\(obscured) safe=\(window.safeAreaInsets.bottom) guide=\(window.keyboardLayoutGuide.layoutFrame)"
+        events.append(entry)
+        if events.count > 96 { events.removeFirst(events.count-96) }
+    }
     static weak var bar:UIView?
+    #if DEBUG
     static let file = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("rotation")
     static func log(_ value:String) {
         guard ProcessInfo.processInfo.arguments.contains("--rotation") else { return }
@@ -279,5 +312,5 @@ private struct DockProbe:UIViewRepresentable {
         }
         log("finished")
     }
+    #endif
 }
-#endif

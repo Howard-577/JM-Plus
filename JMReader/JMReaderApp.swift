@@ -56,6 +56,48 @@ struct JMReaderApp: App {
     }
 }
 
+enum DockKeyboard {
+    static func coversBottom(_ frame:CGRect,in bounds:CGRect,safeBottom:CGFloat)->Bool {
+        let overlap = frame.intersection(bounds)
+        return !overlap.isEmpty && overlap.height > safeBottom &&
+            overlap.maxY >= bounds.maxY - 1 && overlap.width >= bounds.width - 1
+    }
+}
+
+// Remain attached even when the bar is hidden. Convert screen coordinates
+// using the receiving window, including iPad split windows.
+private struct KeyboardObserver:UIViewRepresentable {
+    @Binding var hidden:Bool
+    func makeUIView(context:Context)->Observer {
+        let observer = Observer()
+        observer.change = { hidden = $0 }
+        return observer
+    }
+    func updateUIView(_ view:Observer,context:Context) {}
+    final class Observer:UIView {
+        var change:((Bool)->Void)?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            guard window != nil else { return }
+            for event in [UIResponder.keyboardWillShowNotification,UIResponder.keyboardWillChangeFrameNotification,
+                          UIResponder.keyboardDidChangeFrameNotification,UIResponder.keyboardWillHideNotification] {
+                NotificationCenter.default.addObserver(self,selector:#selector(receive(_:)),name:event,object:nil)
+            }
+        }
+        @objc private func receive(_ note:Notification) {
+            guard let win = window,let screen = win.windowScene?.screen else { return }
+            if let origin = note.object as? UIScreen,origin !== screen { return }
+            if note.name == UIResponder.keyboardWillHideNotification { change?(false); return }
+            guard let rect = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let frame = win.convert(rect,from:screen.coordinateSpace)
+            let covered = DockKeyboard.coversBottom(frame,in:win.bounds,safeBottom:win.safeAreaInsets.bottom)
+            RotationCheck.sample("\(note.name.rawValue) \(frame)",hidden:covered,tab:-1)
+            change?(covered)
+        }
+    }
+}
+
 private struct ReaderTabs: View {
     @EnvironmentObject private var app:AppState
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -134,19 +176,23 @@ private struct ReaderTabs: View {
             .background(GeometryReader { proxy in
                 Color.clear.task(id:proxy.size) {
                     record("resize")
+                    #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("--rotation") {
+                        let end = CGRect(x:0,y:proxy.size.height,width:proxy.size.width,height:0)
+                        for event in [UIResponder.keyboardWillShowNotification,UIResponder.keyboardDidChangeFrameNotification] {
+                            NotificationCenter.default.post(name:event,object:nil,userInfo:[UIResponder.keyboardFrameEndUserInfoKey:end])
+                        }
+                        RotationCheck.log("replay empty frame \(end)")
+                    }
+                    #endif
                     try? await Task.sleep(nanoseconds:700_000_000)
                     if !Task.isCancelled { record("settled") }
                 }
             })
             .onChange(of:scenePhase) { phase in record("scene \(phase)") }
             .onChange(of:typing) { _ in record("visibility") }
-            .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardDidChangeFrameNotification)) { note in
-                let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
-                record("keyboard \(end)")
-            }
+            .background(KeyboardObserver(hidden:$typing).allowsHitTesting(false))
             .environment(\.dockSpace,typing ? 0 : dockHeight+16)
-            .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillShowNotification)) { _ in record("willShow"); typing = true }
-            .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)) { _ in record("willHide"); typing = false }
             .overlay(alignment:.bottom) {
                 if !typing { dock.background(GeometryReader { proxy in
                     DockProbe()
@@ -244,7 +290,7 @@ private struct SettingsHub:View {
                             }
                         }
                         Toggle("自动签到",isOn:$checkIn)
-                        Text("JMReader Plus · 0.7.3 (116)").foregroundStyle(.secondary)
+                        Text("JMReader Plus · 0.7.3 (117)").foregroundStyle(.secondary)
                     }.modifier(DockListMargin()).frame(width:270)
                     Divider()
                     NavigationStack { panel.withDestinations() }.id(choice)
@@ -268,7 +314,7 @@ private struct DockProbe:UIViewRepresentable {
 @MainActor enum RotationCheck {
     private static var events = [String]()
     static var report:String {
-        (["JMReader 0.7.3 (116) iPadOS \(UIDevice.current.systemVersion)"] + events).joined(separator:"\n")
+        (["JMReader 0.7.3 (117) iPadOS \(UIDevice.current.systemVersion)"] + events).joined(separator:"\n")
     }
     static func sample(_ reason:String,hidden:Bool,tab:Int) {
         guard let window = bar?.window ?? UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene}).first(where:{$0.activationState == .foregroundActive})?.windows.first(where:{$0.isKeyWindow}) else { return }

@@ -16,6 +16,7 @@ final class RotationTests:XCTestCase {
                 XCTAssertEqual(app.frame.width > app.frame.height,orientation.isLandscape)
                 let visible = tab.exists && tab.isHittable
                 print("ROTATE \(index) \(app.frame.size) visible \(visible)")
+                XCTAssertTrue(visible, "Dock missing after rotation")
                 if !visible {
                     device.press(.home)
                     sleep(1)

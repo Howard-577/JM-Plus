@@ -51,6 +51,17 @@ enum SmokeCheck {
                 log("page test \(size)")
                 precondition(size.width <= width+1 && size.height > 0)
             }
+            for size in [CGSize(width:1180,height:820),CGSize(width:820,height:1180)] {
+                let bounds = CGRect(origin:.zero,size:size)
+                for (y,width,height,expected) in [(size.height,size.width,CGFloat(0),false),
+                    (size.height-310,size.width,310,true),(size.height-20,size.width,20,false),
+                    (size.height,size.width,320,false),(size.height-245,300,245,false),
+                    (size.height-400,size.width,220,false)] {
+                    let frame = CGRect(x:0,y:y,width:width,height:height)
+                    precondition(DockKeyboard.coversBottom(frame,in:bounds,safeBottom:20) == expected)
+                }
+            }
+            log("keyboard frame checks 12")
             log("checking comment scope")
             let fixture:[String:Any] = ["list":[["AID":"42","CID":"77","content":"x"]],"total":1]
             let page42 = try JMCommentPage(dict:fixture,page:1,pageSizeHint:10,expectedID:"42")

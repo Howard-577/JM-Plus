@@ -405,6 +405,9 @@ private extension EnvironmentValues {
             view = v.superview
         }
     }
+    func restore() {
+        for case let v as UIView in cells.keyEnumerator() where v.window != nil { install(v); return }
+    }
     func stop() {
         link?.invalidate(); link = nil
         press.view?.removeGestureRecognizer(press)
@@ -416,7 +419,18 @@ private extension EnvironmentValues {
         }
         return nil
     }
+    func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith other:UIGestureRecognizer)->Bool {
+        other !== (press.view as? UIScrollView)?.panGestureRecognizer
+    }
     func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer) -> Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--sweep-test") {
+            let point = press.location(in:press.view)
+            let marker = (cells.keyEnumerator().allObjects as? [UIView])?.first
+            let debug = "begin \(point) \(hit(point) ?? "-") \(String(describing:marker?.frame))"
+            NotificationCenter.default.post(name:Notification.Name("SweepDebug"),object:debug)
+        }
+        #endif
         guard let key = hit(press.location(in:press.view)), ids.contains(key), let selection else { return false }
         first = key; last = ""
         original = selection.wrappedValue
@@ -460,6 +474,10 @@ private struct SweepCell:UIViewRepresentable {
     final class Marker:UIView {
         weak var owner:SweepController?
         override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { owner?.install(self) } }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if window != nil { owner?.install(self) }
+        }
     }
     func makeUIView(context:Context) -> Marker { let v = Marker(); v.isUserInteractionEnabled = false; return v }
     func updateUIView(_ v:Marker,context:Context) {
@@ -479,11 +497,16 @@ private struct SweepModifier:ViewModifier {
         return content.environment(\.sweep,ids.isEmpty ? nil:controller)
             .onChange(of:ids.isEmpty) { if $0 { controller.stop() } }
             .onDisappear { controller.stop() }
+            .onAppear { controller.restore() }
     }
     private func configure() { controller.ids = ids; controller.selection = selection }
 }
 extension View {
-    func sweepCell(_ id:String) -> some View { background(SweepCell(id:id)).id(id) }
+    func sweepCell(_ id:String) -> some View {
+        overlay(GeometryReader { geo in
+            SweepCell(id:id).frame(width:geo.size.width,height:geo.size.height).allowsHitTesting(false)
+        }).id(id)
+    }
     func sweep(_ ids:[String],_ selection:Binding<Set<String>>) -> some View {
         modifier(SweepModifier(ids:ids,selection:selection))
     }
@@ -528,10 +551,12 @@ struct PickBar<Actions:View>:View {
 #if DEBUG
 private struct SweepFixture:View {
     @State private var selected = Set<String>()
+    @State private var debug = "no gesture"
     let ids = (0..<30).map { String($0) }
     var body:some View {
         VStack {
             Text("picked-\(selected.count)")
+            Text("diag-"+debug).onReceive(NotificationCenter.default.publisher(for:Notification.Name("SweepDebug"))) { debug = $0.object as? String ?? "" }
             ScrollView {
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3)) {
                     ForEach(ids,id:\.self) { id in

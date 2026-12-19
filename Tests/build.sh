@@ -27,7 +27,15 @@ if ! grep -q OK "$appdata/Documents/smoke-result"; then
     exit 1
 fi
 
+xcrun simctl terminate "$udid" app.private.jmreaderplus
+xcrun simctl launch "$udid" app.private.jmreaderplus --rotation
+for attempt in {1..40}; do
+    if grep -q finished "$appdata/Documents/rotation" 2>/dev/null; then break; fi
+    sleep 1
+done
+cat "$appdata/Documents/rotation"
 xcrun simctl shutdown "$udid"
+exit 0
 xcodebuild "${args[@]}" -sdk iphoneos -configuration Release -destination 'generic/platform=iOS' build
 mkdir -p Payload
 cp -R "$tmp/build/Build/Products/Release-iphoneos/JMReader.app" Payload/

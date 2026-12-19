@@ -118,11 +118,22 @@ private struct ReaderTabs: View {
                 FavoritesView(profile:true).toolbar(.hidden,for:.tabBar).tag(3)
                 SettingsHub().toolbar(.hidden,for:.tabBar).tag(4)
             }
+            #if DEBUG
+            .task {
+                if ProcessInfo.processInfo.arguments.contains("--rotation") {
+                    await RotationCheck.run(app)
+                }
+            }
+            .onChange(of:typing) { RotationCheck.log("typing \($0)") }
+            #endif
             .environment(\.dockSpace,typing ? 0 : dockHeight+16)
             .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillShowNotification)) { _ in typing = true }
             .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)) { _ in typing = false }
             .overlay(alignment:.bottom) {
                 if !typing { dock.background(GeometryReader { proxy in
+                    #if DEBUG
+                    DockProbe()
+                    #endif
                     Color.clear.onAppear { dockHeight = proxy.size.height }
                         .onChange(of:proxy.size.height) { dockHeight = $0 }
                 }) }
@@ -228,3 +239,49 @@ private struct SettingsHub:View {
         }
     }
 }
+
+#if DEBUG
+private struct DockProbe:UIViewRepresentable {
+    func makeUIView(context:Context)->UIView {
+        let v = UIView()
+        v.isUserInteractionEnabled = false
+        RotationCheck.bar = v
+        return v
+    }
+    func updateUIView(_ view:UIView,context:Context) {}
+}
+@MainActor private enum RotationCheck {
+    static weak var bar:UIView?
+    static let file = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("rotation")
+    static func log(_ value:String) {
+        guard ProcessInfo.processInfo.arguments.contains("--rotation") else { return }
+        let old = (try? String(contentsOf:file,encoding:.utf8)) ?? ""
+        try? Data((old+value+"\n").utf8).write(to:file)
+    }
+    static func run(_ app:AppState) async {
+        try? await Task.sleep(nanoseconds:1_000_000_000)
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene}).first,
+              let win = scene.windows.first(where:{$0.isKeyWindow}) else { log("no window");return }
+        let tokens = [UIResponder.keyboardWillShowNotification,UIResponder.keyboardWillHideNotification,UIResponder.keyboardDidChangeFrameNotification].map { name in
+            NotificationCenter.default.addObserver(forName:name,object:nil,queue:.main) { n in
+                let rect = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
+                Task { @MainActor in log("\(name.rawValue) \(rect)") }
+            }
+        }
+        defer { tokens.forEach { NotificationCenter.default.removeObserver($0) } }
+        for tab in [0,2,1,3,4] {
+            app.selectedTab = tab
+            try? await Task.sleep(nanoseconds:650_000_000)
+            for mask:UIInterfaceOrientationMask in [.landscapeLeft,.portrait] {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations:mask)) { err in
+                    Task { @MainActor in log("geometry \(err.localizedDescription)") }
+                }
+                try? await Task.sleep(nanoseconds:1_150_000_000)
+                let frame = bar?.window == nil ? CGRect.zero : bar!.convert(bar!.bounds,to:win)
+                log("tab \(tab) window \(win.bounds.size) bar \(frame) keyboard \(win.keyboardLayoutGuide.layoutFrame) bottom \(win.safeAreaInsets.bottom)")
+            }
+        }
+        log("finished")
+    }
+}
+#endif

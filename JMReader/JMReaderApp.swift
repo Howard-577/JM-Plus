@@ -370,65 +370,126 @@ enum SweepSelection {
         return original.contains(first) ? original.subtracting(span) : original.union(span)
     }
 }
-private struct SweepFrames:PreferenceKey {
-    static var defaultValue:[String:CGRect] { [:] }
-    static func reduce(value:inout [String:CGRect],nextValue:()->[String:CGRect]) { value.merge(nextValue()){ _,b in b } }
-}
-private struct SweepModifier:ViewModifier {
-    let ids:[String]
-    @Binding var selection:Set<String>
-    @State private var frames:[String:CGRect] = [:]
-    @State private var start:String?
-    @State private var original = Set<String>()
-    @State private var point = CGPoint.zero
-    @GestureState private var dragging = false
-    func hit(_ p:CGPoint)->String? { frames.first { $0.value.contains(p) }?.key }
-    func apply() {
-        guard let start, let end = hit(point) else { return }
-        let next = SweepSelection.range(ids,original,start,end)
-        if selection != next { selection = next }
+private struct SweepKey:EnvironmentKey { static let defaultValue:SweepController? = nil }
+private extension EnvironmentValues {
+    var sweep:SweepController? {
+        get { self[SweepKey.self] }
+        set { self[SweepKey.self] = newValue }
     }
-    func body(content:Content)->some View {
-        let gesture = LongPressGesture(minimumDuration:0.16).sequenced(before:DragGesture(minimumDistance:0,coordinateSpace:.global))
-            .updating($dragging) { _,v,_ in v = true }
-            .onChanged { phase in
-                guard case .second(true,let value?) = phase else { return }
-                if start == nil { original = selection; start = hit(value.startLocation) }
-                point = value.location
-                apply()
+}
+@MainActor private final class SweepController:NSObject,ObservableObject,UIGestureRecognizerDelegate {
+    var ids:[String] = []
+    var selection:Binding<Set<String>>?
+    let cells = NSMapTable<UIView,NSString>.weakToStrongObjects()
+    private var original = Set<String>()
+    private var first = ""
+    private var last = ""
+    private var link:CADisplayLink?
+    private lazy var press:UILongPressGestureRecognizer = {
+        let p = UILongPressGestureRecognizer(target:self,action:#selector(handle))
+        p.minimumPressDuration = 0.16
+        p.delegate = self
+        return p
+    }()
+    func install(_ cell:UIView) {
+        var view = cell.superview
+        while let v = view {
+            if let scroll = v as? UIScrollView {
+                if press.view !== scroll {
+                    stop()
+                    scroll.addGestureRecognizer(press)
+                    scroll.panGestureRecognizer.require(toFail:press)
+                }
+                return
             }
-        return ScrollViewReader { proxy in
-            content.onPreferenceChange(SweepFrames.self) { if !ids.isEmpty { frames = $0 } }
-                .simultaneousGesture(gesture,including:ids.isEmpty ? .subviews:.all)
-                .onChange(of:dragging) { if !$0 { start = nil } }
-                .background(GeometryReader { geo in
-                    Color.clear.task(id:start) {
-                        guard start != nil else { return }
-                        while !Task.isCancelled {
-                            do { try await Task.sleep(nanoseconds:140_000_000) } catch { return }
-                            let rect = geo.frame(in:.global)
-                            let direction = point.y < rect.minY+55 ? -1 : point.y > rect.maxY-80 ? 1 : 0
-                            guard direction != 0 else { continue }
-                            let visible = ids.indices.filter { i in frames[ids[i]].map { rect.contains($0) } ?? false }
-                            guard let i = direction > 0 ? visible.last:visible.first, ids.indices.contains(i+direction) else { continue }
-                            proxy.scrollTo(ids[i+direction],anchor:direction > 0 ? .bottom:.top)
-                            if let start { selection = SweepSelection.range(ids,original,start,ids[i+direction]) }
-                        }
-                    }
-                })
+            view = v.superview
         }
     }
+    func stop() {
+        link?.invalidate(); link = nil
+        press.view?.removeGestureRecognizer(press)
+    }
+    private func hit(_ point:CGPoint) -> String? {
+        guard let host = press.view else { return nil }
+        for case let v as UIView in cells.keyEnumerator() where v.window != nil && v.isDescendant(of:host) {
+            if v.convert(v.bounds,to:host).contains(point), let key = cells.object(forKey:v) { return key as String }
+        }
+        return nil
+    }
+    func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer) -> Bool {
+        guard let key = hit(press.location(in:press.view)), ids.contains(key), let selection else { return false }
+        first = key; last = ""
+        original = selection.wrappedValue
+        return true
+    }
+    @objc private func handle() {
+        switch press.state {
+        case .began:
+            link = CADisplayLink(target:self,selector:#selector(step))
+            link?.preferredFramesPerSecond = 60
+            link?.add(to:.main,forMode:.common)
+            step()
+        case .changed: update(false)
+        default:
+            if press.state == .ended { update(false) }
+            link?.invalidate(); link = nil
+        }
+    }
+    @objc private func step() { update(true) }
+    private func update(_ advance:Bool) {
+        guard let scroll = press.view as? UIScrollView, let selection else { return }
+        var p = press.location(in:scroll)
+        let lo = -scroll.adjustedContentInset.top
+        let hi = scroll.contentSize.height-scroll.bounds.height+scroll.adjustedContentInset.bottom
+        let top = scroll.bounds.minY + scroll.adjustedContentInset.top
+        let bottom = scroll.bounds.maxY - scroll.adjustedContentInset.bottom
+        let delta:CGFloat = p.y < top+44 ? -6 : p.y > bottom-44 ? 6 : 0
+        if advance && delta != 0 {
+            scroll.contentOffset.y = max(lo,min(hi,scroll.contentOffset.y+delta))
+            p.y = max(top+12,min(bottom-12,press.location(in:scroll).y))
+        }
+        guard let end = hit(p), end != last else { return }
+        last = end
+        let next = SweepSelection.range(ids,original,first,end)
+        if next != selection.wrappedValue { selection.wrappedValue = next }
+    }
+}
+private struct SweepCell:UIViewRepresentable {
+    @Environment(\.sweep) private var controller
+    let id:String
+    final class Marker:UIView {
+        weak var owner:SweepController?
+        override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { owner?.install(self) } }
+    }
+    func makeUIView(context:Context) -> Marker { let v = Marker(); v.isUserInteractionEnabled = false; return v }
+    func updateUIView(_ v:Marker,context:Context) {
+        v.owner?.cells.removeObject(forKey:v)
+        v.owner = controller
+        controller?.cells.setObject(id as NSString,forKey:v)
+        if v.window != nil { controller?.install(v) }
+    }
+    static func dismantleUIView(_ v:Marker,coordinator:()) { v.owner?.cells.removeObject(forKey:v) }
+}
+private struct SweepModifier:ViewModifier {
+    @StateObject private var controller = SweepController()
+    let ids:[String]
+    let selection:Binding<Set<String>>
+    func body(content:Content) -> some View {
+        let _ = configure()
+        return content.environment(\.sweep,ids.isEmpty ? nil:controller)
+            .onChange(of:ids.isEmpty) { if $0 { controller.stop() } }
+            .onDisappear { controller.stop() }
+    }
+    private func configure() { controller.ids = ids; controller.selection = selection }
 }
 extension View {
-    func sweepCell(_ id:String) -> some View {
-        background(GeometryReader { geo in Color.clear.preference(key:SweepFrames.self,value:[id:geo.frame(in:.global)]) }).id(id)
-    }
+    func sweepCell(_ id:String) -> some View { background(SweepCell(id:id)).id(id) }
     func sweep(_ ids:[String],_ selection:Binding<Set<String>>) -> some View {
         modifier(SweepModifier(ids:ids,selection:selection))
     }
     func shelfTitle(_ title:String) -> some View {
-        navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement:.principal) { Text(title).font(.title2.bold()).lineLimit(1) } }
+        navigationTitle("").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.topBarLeading) { Text(title).font(.title2.bold()).lineLimit(1) } }
     }
 }
 struct PickButton:View {
@@ -478,6 +539,11 @@ private struct SweepFixture:View {
                             Text("slot-"+id).frame(maxWidth:.infinity,minHeight:85).background(.gray.opacity(0.25))
                         }.buttonStyle(.plain).sweepCell(id)
                     }
+                }
+            }.sweep(ids,$selected)
+            List {
+                ForEach(ids,id:\.self) { id in
+                    Text("line-"+id).frame(maxWidth:.infinity,minHeight:48).sweepCell(id)
                 }
             }.sweep(ids,$selected)
         }

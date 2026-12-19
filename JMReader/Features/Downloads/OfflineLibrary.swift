@@ -36,9 +36,9 @@ final class OfflineLibrary:ObservableObject {
     private var runner:Task<Void,Never>?
     private var active:String?
     private let fm = FileManager.default
-    private init() {
-        try? fm.createDirectory(at:Self.root,withIntermediateDirectories:true)
-        guard sqlite3_open(Self.root.appendingPathComponent("library.sqlite").path,&db) == SQLITE_OK,
+    private init(database:URL = OfflineLibrary.root.appendingPathComponent("library.sqlite")) {
+        try? fm.createDirectory(at:database.deletingLastPathComponent(),withIntermediateDirectories:true)
+        guard sqlite3_open(database.path,&db) == SQLITE_OK,
               sqlite3_exec(db,"CREATE TABLE IF NOT EXISTS jobs(k TEXT PRIMARY KEY, data BLOB NOT NULL)",nil,nil,nil) == SQLITE_OK else {
             message = "离线库无法打开"; return
         }
@@ -53,6 +53,32 @@ final class OfflineLibrary:ObservableObject {
             rows.append(row)
         }
     }
+    deinit { if let db { sqlite3_close(db) } }
+    #if DEBUG
+    static func test117(_ data:Data) throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:temp) }
+        let url = temp.appendingPathComponent("library.sqlite")
+        let row = try JSONDecoder().decode(OfflineChapter.self,from:data)
+        let one = OfflineLibrary(database:url)
+        let blob = data.map { String(format:"%02x",$0) }.joined()
+        precondition(sqlite3_exec(one.db,"INSERT INTO jobs VALUES ('\(row.key)',X'\(blob)')",nil,nil,nil) == SQLITE_OK)
+        let two = OfflineLibrary(database:url)
+        precondition(two.rows.first?.state == "缺页")
+        precondition(two.rows.first?.pages == row.pages)
+        var saved = row
+        saved.state = "暂停"
+        precondition(two.save(saved))
+        let three = OfflineLibrary(database:url)
+        precondition(three.rows.first?.state == "暂停")
+        saved.state = "完成"
+        precondition(three.save(saved))
+        three.clearRecord(saved)
+        precondition(three.rows.count == 1 && three.rows.first?.cleared == true)
+        let four = OfflineLibrary(database:url)
+        precondition(four.rows.first?.cleared == true && four.rows.first?.key == row.key)
+    }
+    #endif
     @discardableResult private func save(_ row:OfflineChapter) -> Bool {
         var q:OpaquePointer?
         defer { sqlite3_finalize(q) }

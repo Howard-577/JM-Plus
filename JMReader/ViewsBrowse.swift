@@ -1451,7 +1451,7 @@ struct FavoritesView: View {
     }
 
     private var batchItems:[Comic] {
-        CoverLayout.distinct(blockStore.visible((account.isLoggedIn ? shownCloud:[]) + shownLocal))
+        CoverLayout.distinct((account.isLoggedIn ? shownCloud:[]) + shownLocal)
     }
     private var batchIds:[String] { batchItems.map(\.id) }
     private var batchBar:some View {

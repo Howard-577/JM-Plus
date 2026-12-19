@@ -14,6 +14,8 @@ enum SmokeCheck {
     @MainActor static func run() {
         log("start")
         let old = Data(#"{"album":"007","title":"test","id":"008","name":"chapter","sort":1,"pages":["1.jpg"],"count":1,"state":"完成","bytes":12}"#.utf8)
+        try! OfflineLibrary.test117(old)
+        log("117 SQLite reopen, missing, paused and clear OK")
         var row117 = try! JSONDecoder().decode(OfflineChapter.self,from:old)
         let pdf117 = try! JSONDecoder().decode(DownloadedRecord.self,from:Data(#"{"albumId":"007","title":"test","chapters":2,"pages":1,"bytes":32,"fileName":"test.pdf","date":1}"#.utf8))
         let merged = OfflineBook.merge([row117],[pdf117])

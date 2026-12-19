@@ -11,6 +11,8 @@ final class RotationTests:XCTestCase {
         XCTAssertTrue(app.staticTexts["picked-6"].waitForExistence(timeout:3),app.debugDescription)
         last.press(forDuration:0.45,thenDragTo:first)
         XCTAssertTrue(app.staticTexts["picked-0"].waitForExistence(timeout:3),app.debugDescription)
+        app.staticTexts["line-1"].press(forDuration:0.45,thenDragTo:app.staticTexts["line-5"])
+        XCTAssertTrue(app.staticTexts["picked-5"].waitForExistence(timeout:3),app.debugDescription)
     }
     @MainActor func testRotation() {
         let app = XCUIApplication()

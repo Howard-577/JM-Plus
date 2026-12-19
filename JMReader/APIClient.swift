@@ -119,7 +119,7 @@ final class JMClient {
     func comments(albumId: String, page: Int, pageSizeHint: Int = 10) async throws -> JMCommentPage {
         let data = try await request("forum", params: ["mode": "manhua", "aid": albumId, "page": "\(page)"])
         guard let obj = data as? [String: Any] else { throw JMError.badResponse }
-        return try JMCommentPage(dict: obj, page: page, pageSizeHint: pageSizeHint)
+        return try JMCommentPage(dict: obj, page: page, pageSizeHint: pageSizeHint,expectedID:albumId)
     }
 
     /// Post a top-level comment; returns the server's confirmation message.

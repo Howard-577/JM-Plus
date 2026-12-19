@@ -92,7 +92,6 @@ struct ReaderPreferences: View {
     @AppStorage("plus.gap") var gap = 0.0
     @AppStorage("plus.next") var next = 6
     @AppStorage("plus.ahead") var ahead = 3
-    @AppStorage("plus.hide") var hide = true
     @AppStorage("plus.pull") var pull = true
     @AppStorage("plus.zoom") var zoom = true
     @AppStorage("plus.bg") var bg = 0
@@ -112,7 +111,6 @@ struct ReaderPreferences: View {
                 }
                 Toggle("卷轴连续切章",isOn:$pull)
                 Toggle("双击缩放",isOn:$zoom)
-                Toggle("3 秒后隐藏工具栏",isOn:$hide)
             }
             Section("画面") {
                 Picker("背景",selection:$bg) {

@@ -292,7 +292,7 @@ struct BookshelfView: View {
                 }
                 content
             }
-            .navigationTitle(segment == 1 ? "离线漫画":"本地导入").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(segment == 1 ? "离线漫画":"本地导入").navigationBarTitleDisplayMode(.large)
             .fullScreenCover(item: $readerRoute) { route in
                 ReaderView(route: route)
             }
@@ -1022,8 +1022,9 @@ struct ShelfHub:View {
         offline.rows.filter { ["排队","下载中"].contains($0.state) }.count +
         downloads.jobs.filter { $0.state == .working || $0.state == .queued }.count
     }
-    @ViewBuilder private var page:some View {
-        switch selection {
+    @State private var visited = Set<Int>()
+    @ViewBuilder private func page(_ index:Int) -> some View {
+        switch index {
         case 1: FavoritesView()
         case 2: BookmarkCenter()
         case 3: BookshelfView(segment:1)
@@ -1064,7 +1065,20 @@ struct ShelfHub:View {
                     }.frame(height:52)
                 }
                 Divider()
-                page.id(selection).frame(maxWidth:.infinity,maxHeight:.infinity)
+                ZStack {
+                    ForEach(names.indices,id:\.self) { i in
+                        if visited.contains(i) || i == selection {
+                            page(i).opacity(i == selection ? 1:0)
+                                .allowsHitTesting(i == selection).accessibilityHidden(i != selection)
+                        }
+                    }
+                }
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+                .onAppear { visited.insert(selection) }
+                .onChange(of:selection) { index in
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
+                    visited.insert(index)
+                }
             }
         }
     }
@@ -1138,7 +1152,7 @@ private struct BookmarkCenter:View {
                         }.buttonStyle(.plain)
                     }
                 }.padding()
-            }.navigationTitle("我的书签")
+            }.navigationTitle("我的书签").navigationBarTitleDisplayMode(.large)
         }.fullScreenCover(item:$route) { ReaderView(route:$0) }
     }
 }

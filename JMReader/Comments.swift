@@ -6,6 +6,7 @@ import Foundation
 /// practice — real threaded replies only exist on the website behind a
 /// captcha), so the list is rendered flat in server order.
 struct JMComment: Identifiable {
+    var sourceID = ""
     var cid: String         // CID, may be empty on odd rows
     var name: String
     var contentHTML: String
@@ -61,6 +62,7 @@ struct JMComment: Identifiable {
     }
 
     init(dict d: [String: Any]) {
+        sourceID = anyString(d["AID"])
         cid = anyString(d["CID"])
         let nick = anyString(d["nickname"])
         let user = anyString(d["username"])
@@ -122,9 +124,12 @@ struct JMCommentPage {
     var pageSize: Int
     var hasMore: Bool
 
-    init(dict d: [String: Any], page: Int, pageSizeHint: Int) throws {
+    init(dict d: [String: Any], page: Int, pageSizeHint: Int, expectedID:String) throws {
         guard let rows = d["list"] as? [Any] else { throw JMError.badResponse }
         let parsed = rows.compactMap { ($0 as? [String: Any]).map(JMComment.init(dict:)) }
+        guard parsed.count == rows.count,parsed.allSatisfy({ $0.sourceID == expectedID }) else {
+            throw JMError.badResponse
+        }
         var seen = Set<String>()
         comments = parsed.filter { seen.insert($0.stableKey).inserted }
         pageSize = (page == 1 && !rows.isEmpty) ? rows.count : pageSizeHint
@@ -204,8 +209,22 @@ enum OwnCommentStore {
 
 /// Per-album comment section: flat paginated list + top-level posting.
 /// Opened from the detail page; the first request fires only on entry.
+enum CommentScope {
+    static func targets(_ album:String,_ chapters:[String]) -> [String] {
+        var seen = Set<String>()
+        return ([album] + chapters.reversed()).filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+}
 struct CommentsView: View {
     let albumId: String
+    var chapterLabel:String? = nil
+    var chapterIDs:[String] = []
+    @State private var targetIndex = 0
+    @State private var moreTask:Task<Void,Never>?
+    @Environment(\.dockSpace) private var reserve
+    private var targets:[String] { CommentScope.targets(albumId,chapterIDs) }
+    private var title:String { (chapterLabel ?? "作品") + "评论" }
+    private var remaining:Bool { hasMore || targetIndex+1 < targets.count }
     @EnvironmentObject var account: AccountStore
     @State private var comments: [JMComment] = []
     @State private var total: Int?
@@ -231,7 +250,7 @@ struct CommentsView: View {
     }
     private var visibleComments: [JMComment] { pendingEchoes + comments }
     private var displayTotal: Int? {
-        total.map { $0 + pendingEchoes.count }
+        targets.count > 1 ? nil : total.map { $0 + pendingEchoes.count }
     }
 
     var body: some View {
@@ -246,7 +265,9 @@ struct CommentsView: View {
             }
             composeBar
         }
-        .navigationTitle(displayTotal.map { "作品评论（\($0)）" } ?? "作品评论")
+        .padding(.bottom,reserve)
+        .onDisappear { moreTask?.cancel() }
+        .navigationTitle(displayTotal.map { "\(title)（\($0)）" } ?? title)
         .navigationBarTitleDisplayMode(.inline)
         .task {
             if echoes.isEmpty { echoes = OwnCommentStore.load(albumId: albumId) }
@@ -267,18 +288,18 @@ struct CommentsView: View {
                 Button("重试") { Task { await loadFirst() } }
             }
             Spacer()
-        } else if loadedOnce && visibleComments.isEmpty {
+        } else if loadedOnce && visibleComments.isEmpty && !remaining {
             Spacer()
-            Text("暂无评论").foregroundColor(.secondary)
+            Text(chapterLabel == nil ? "暂无评论":"本话暂无评论").foregroundColor(.secondary)
             Spacer()
         } else {
-            DockScroll {
+            ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(visibleComments) { c in
                         commentRow(c)
                             .onAppear {
                                 if c.stableKey == comments.last?.stableKey {
-                                    Task { await loadMore() }
+                                    if hasMore && !moreFailed { next() }
                                 }
                             }
                         Divider().padding(.leading, 64)
@@ -286,6 +307,7 @@ struct CommentsView: View {
                     footer
                 }
             }
+            .refreshable { if !loading { await loadFirst() } }
             .tabMinimizeOnScroll()
         }
     }
@@ -295,9 +317,12 @@ struct CommentsView: View {
         if loading && loadedOnce {
             HStack { Spacer(); ProgressView().padding(14); Spacer() }
         } else if moreFailed {
-            Button("加载失败，点此重试") { Task { await loadMore() } }
+            Button("加载失败，点此重试") { next() }
                 .font(.subheadline).foregroundColor(accentPink)
                 .frame(maxWidth: .infinity).padding(14)
+        } else if remaining {
+            Button(hasMore ? "加载更多评论" : "加载其他章节评论") { next() }
+                .frame(maxWidth:.infinity,minHeight:44)
         } else if !hasMore && comments.count > pageSize {
             Text("— 没有更多了 —")
                 .font(.caption).foregroundColor(.secondary)
@@ -314,6 +339,9 @@ struct CommentsView: View {
                     Spacer()
                     Text(c.dateText).font(.caption).foregroundColor(.secondary)
                 }
+                if chapterLabel == nil, c.sourceID != albumId,let index = chapterIDs.firstIndex(of:c.sourceID) {
+                    Text("第\(index+1)话").font(.caption).foregroundStyle(.secondary)
+                }
                 Text(c.text.isEmpty ? "[图片]" : c.text)
                     .font(.body)
                     .textSelection(.enabled)
@@ -327,7 +355,7 @@ struct CommentsView: View {
         Divider()
         if account.isLoggedIn {
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("写下你的评论…", text: $draft, axis: .vertical)
+                TextField(chapterLabel.map { "评论\($0)…" } ?? "写下你的评论…", text: $draft, axis: .vertical)
                     .lineLimit(1...4)
                     .focused($composerFocused)
                     .padding(.horizontal, 10).padding(.vertical, 7)
@@ -357,6 +385,8 @@ struct CommentsView: View {
         defer { loading = false }
         do {
             let p = try await JMClient.shared.comments(albumId: albumId, page: 1)
+            try Task.checkCancellation()
+            targetIndex = 0
             comments = p.comments
             pageSize = p.pageSize
             total = p.total
@@ -364,27 +394,42 @@ struct CommentsView: View {
             page = 1
             loadedOnce = true
         } catch {
+            if Task.isCancelled { return }
             firstFailed = true
             loadedOnce = true
         }
     }
 
+    private func next() {
+        guard !loading else { return }
+        moreTask = Task { await loadMore() }
+    }
     private func loadMore() async {
-        guard loadedOnce, hasMore, !loading, !firstFailed else { return }
+        guard loadedOnce, remaining, !loading, !firstFailed else { return }
         loading = true
         moreFailed = false
         defer { loading = false }
         do {
-            let p = try await JMClient.shared.comments(albumId: albumId, page: page + 1,
-                                                       pageSizeHint: pageSize)
-            let known = Set(comments.map(\.stableKey))
-            comments.append(contentsOf: p.comments.filter { !known.contains($0.stableKey) })
-            pageSize = p.pageSize
-            if let t = p.total { total = t }
-            hasMore = p.hasMore
-            page += 1
+            // Walk at most three empty chapters per explicit request.
+            for _ in 0..<3 {
+                let index = hasMore ? targetIndex : targetIndex + 1
+                let number = hasMore ? page + 1 : 1
+                guard targets.indices.contains(index) else { break }
+                let p = try await JMClient.shared.comments(albumId:targets[index],page:number,
+                                                          pageSizeHint:number == 1 ? 10 : pageSize)
+                try Task.checkCancellation()
+                let known = Set(comments.map(\.stableKey))
+                let added = p.comments.filter { !known.contains($0.stableKey) }
+                comments.append(contentsOf:added)
+                targetIndex = index
+                page = number
+                pageSize = p.pageSize
+                if let t = p.total { total = t }
+                hasMore = p.hasMore && !added.isEmpty
+                if !added.isEmpty || !remaining { break }
+            }
         } catch {
-            moreFailed = true
+            if !Task.isCancelled { moreFailed = true }
         }
     }
 

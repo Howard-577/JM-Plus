@@ -1311,7 +1311,7 @@ struct FavoritesView: View {
             }
             .tabMinimizeOnScroll()
             .navigationTitle(profile ? "个人":"我的收藏")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(profile ? .inline : .large)
             .toolbar { ToolbarItem(placement:.topBarTrailing) { if !profile { ColumnButton() } } }
             .withDestinations()
             .sheet(isPresented: $showLogin) { LoginView() }
@@ -1694,7 +1694,7 @@ struct DetailView: View {
                         startPage:pos?.chapterId == ch.id ? pos?.page ?? 0 : 0))
                 }
             } else {
-                CommentsView(albumId:d.id)
+                CommentsView(albumId:d.id,chapterIDs:d.chapters.map(\.id))
             }
         }
     }
@@ -2865,7 +2865,8 @@ struct HistoryView: View {
                         Label("删除", systemImage: "trash")
                     }
                 }
-            }.modifier(DockListMargin())
+            }
+            DockListTail()
         }
         .navigationDestination(isPresented:Binding(get:{ detailRow != nil },set:{ if !$0 { detailRow = nil } })) {
             if let item = detailRow { DetailView(albumId:item.albumId) }
@@ -2873,7 +2874,7 @@ struct HistoryView: View {
             }
         }
         .navigationTitle(shelfMode ? "最近阅读":"观看历史")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(shelfMode ? .large : .inline)
         .fullScreenCover(item: $readerRoute) { route in
             ReaderView(route: route)
         }

@@ -176,7 +176,7 @@ struct ReaderView: View {
     @State private var pages: [String] = []
     @State private var seriesFromAPI: [ChapterRef] = []
     @State private var currentPage: Int = 0
-    @State private var showChrome = true
+    @State private var showChrome = false
     @State private var loading = true
     @State private var loadFailed = false
     @State private var jumpTarget: Int?
@@ -187,7 +187,6 @@ struct ReaderView: View {
     /// and for a beat after it ends, to cover callback ordering — the
     /// back gesture is suppressed.
     @State private var sliderEditing = false
-    @State private var sliderEditEndedAt = Date.distantPast
     @State private var didInit = false
     @State private var displayIndex: Int = 0
     @State private var cursor = ReadingCursor()
@@ -212,7 +211,6 @@ struct ReaderView: View {
     @AppStorage("plus.gap") private var gap = 0.0
     @AppStorage("plus.cover") private var cover = true
     @AppStorage("plus.offset") private var offset = false
-    @AppStorage("plus.hide") private var hide = true
     @AppStorage("plus.next") private var nextPages = 6
     @AppStorage("plus.ahead") private var ahead = 3
     @AppStorage("plus.pull") private var pull = true
@@ -243,7 +241,6 @@ struct ReaderView: View {
     @State private var jump = false
     @State private var entered = ""
     @Environment(\.accessibilityReduceMotion) private var reduce
-    @Environment(\.accessibilityReduceTransparency) private var solid
     private var sidePanel:Bool { landscape && size.width >= 800 }
     private var tools:some View {
         NavigationStack {
@@ -261,7 +258,11 @@ struct ReaderView: View {
                         panel = nil
                         if ch.id != chapterId { Task { await openChapter(id:ch.id,page:0) } }
                     }.navigationTitle("目录")
-                case .comments: CommentsView(albumId:route.albumId)
+                case .comments:
+                    if !chapterId.isEmpty {
+                        CommentsView(albumId:chapterId,chapterLabel:chapterIndex.map { "第\($0+1)话" } ?? (chapterName.isEmpty ? "本话":chapterName))
+                            .id(chapterId)
+                    } else { ProgressView() }
                 case .marks:
                     MarkList(album:route.albumId,create:{ begin(nil) },adjust:{ begin($0) }) { m in
                         panel = nil
@@ -274,23 +275,28 @@ struct ReaderView: View {
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("关闭") { panel = nil } } }
         }
     }
-    private var canHide:Bool { showChrome && hide && !sliderEditing && !jump && panel == nil }
     var body: some View {
         ZStack {
             [Color.black,Color(white:0.16),Color(red:0.96,green:0.93,blue:0.85)][bg].ignoresSafeArea()
             ZStack {
                 content
-                if original != nil { marker } else if showChrome { chromeOverlay }
+                if original != nil { marker } else { chromeOverlay }
             }
             .frame(width:readingWidth)
             .offset(x:panel == nil ? 0 : -panelWidth/2)
             .animation(reduce ? nil : .easeInOut(duration:0.2),value:panel != nil)
-            .animation(reduce ? nil : .easeOut(duration:0.16),value:showChrome)
+            .animation(reduce ? nil : .easeInOut(duration:0.25),value:showChrome)
             if sidePanel && panel != nil {
                 tools.environment(\.dockSpace,0).frame(width:panelWidth).frame(maxWidth:.infinity,alignment:.trailing)
                     .transition(.move(edge:.trailing))
             }
 
+            if pages.isEmpty && !showChrome {
+                Button { dismiss() } label: {
+                    Image(systemName:"chevron.backward").frame(width:44,height:44)
+                }.glassSurface(Circle()).accessibilityLabel("返回")
+                    .padding(12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            }
             if loading { ProgressView().tint(.white) }
             if loadFailed {
                 Button("章节加载失败，重试") {
@@ -314,11 +320,6 @@ struct ReaderView: View {
         .sheet(isPresented:Binding(get:{ panel != nil && !sidePanel },set:{ if !$0 && !sidePanel { panel = nil } })) {
             tools.environment(\.dockSpace,0).presentationDetents([.large])
         }
-        .onChange(of:appState.searchFocusToken) { _ in
-            saveProgress()
-            panel = nil
-            dismiss()
-        }
         .alert("跳转至第 1–\(pages.count) 页",isPresented:$jump) {
             TextField("页码",text:$entered).keyboardType(.numberPad)
             Button("跳转") {
@@ -330,20 +331,11 @@ struct ReaderView: View {
             }.disabled((Int(entered) ?? 0) <= 0 || (Int(entered) ?? 0) > pages.count)
             Button("取消",role:.cancel) {}
         }
-        .task(id:canHide) {
-            guard canHide else { return }
-            try? await Task.sleep(nanoseconds:3_000_000_000)
-            if !Task.isCancelled { showChrome = false }
-        }
         .onChange(of:pairs) { groups in
             displayIndex = groups.firstIndex { $0.contains(currentPage) } ?? 0
         }
         .toolbar(.hidden, for: .navigationBar)
-        .restoreSwipeBack()
-        .swipeAnywhereBack(enabled: !sliderEditing && !paged && original == nil) {
-            if panel != nil { return }
-            if Date().timeIntervalSince(sliderEditEndedAt) > 0.35 { dismiss() }
-        }
+        .interactiveDismissDisabled(true)
         .onChange(of: readerRTL) { _ in
             if paged { displayIndex = displayIndex(forLogical: currentPage) }
         }
@@ -471,7 +463,6 @@ struct ReaderView: View {
         editing = nil
         loadFailed = false
         position(old)
-        showChrome = true
     }
     private func displayIndex(forLogical page: Int) -> Int {
         pairs.firstIndex { $0.contains(page) } ?? 0
@@ -547,12 +538,12 @@ struct ReaderView: View {
                     if route.secondary == nil {
                         tool("info.circle","作品详情") { toggleDetails() }
                         tool("list.bullet","目录") { toggle(.directory) }
-                        if readingWidth >= 520 { tool("text.bubble","作品评论") { toggle(.comments) } }
+                        if readingWidth >= 520 { tool("text.bubble","本话评论") { toggle(.comments) } }
                     }
                     tool("bookmark","书签") { toggle(.marks) }
                     if readingWidth < 520 && route.secondary == nil {
                         Menu {
-                            Button("作品评论") { toggle(.comments) }
+                            Button("本话评论") { toggle(.comments) }
                             Button("阅读设置") { toggle(.settings) }
                         } label: {
                             Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle())
@@ -561,8 +552,8 @@ struct ReaderView: View {
                 }.font(.title3).fixedSize()
             }
             .padding(.horizontal,6).padding(.vertical,3)
-            .background(Color(uiColor:.systemBackground).opacity(solid ? 1 : 0.84),in:Capsule())
             .glassSurface(Capsule()).padding(.horizontal,10)
+            .offset(y:showChrome || reduce ? 0 : -14)
             Spacer()
             HStack(spacing:8) {
                 Button("上一话") { stepChapter(-1) }
@@ -574,7 +565,6 @@ struct ReaderView: View {
                     Slider(value: $sliderValue, in: 0...Double(max(pages.count - 1, 1)), step: 1) { editing in
                         sliderEditing = editing
                         if !editing {
-                            sliderEditEndedAt = Date()
                             let target = min(pages.count - 1, Int(sliderValue))
                             currentPage = max(0,target)
                             saveProgress()
@@ -588,12 +578,14 @@ struct ReaderView: View {
             }
             .font(.subheadline.weight(.medium))
             .padding(.horizontal,16).padding(.vertical,3)
-            .background(Color(uiColor:.systemBackground).opacity(solid ? 1 : 0.84),in:Capsule())
-            .glassSurface(RoundedRectangle(cornerRadius: 30))
+            .glassSurface(Capsule())
+            .offset(y:showChrome || reduce ? 0 : 14)
             .padding(.horizontal, 10).padding(.bottom, 8)
         }
         .buttonStyle(.plain).foregroundStyle(.primary)
-        .transition(.opacity)
+        .opacity(showChrome ? 1 : 0)
+        .allowsHitTesting(showChrome)
+        .accessibilityHidden(!showChrome)
     }
 
     // MARK: - actions

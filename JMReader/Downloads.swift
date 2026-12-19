@@ -397,7 +397,7 @@ struct DownloadsView: View {
                 }.modifier(DockListMargin())
             }
             .tabMinimizeOnScroll()
-            .navigationTitle("下载")
+            .navigationTitle("下载管理").navigationBarTitleDisplayMode(.large)
                                     .toolbar {
                 if downloads.jobs.contains(where: { $0.state == .done || $0.state == .failed || $0.state == .cancelled }) {
                     ToolbarItem(placement: .topBarTrailing) {

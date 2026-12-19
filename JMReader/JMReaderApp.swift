@@ -109,6 +109,7 @@ private struct ReaderTabs: View {
     }
 
     @State private var dockHeight:CGFloat = 68
+    @State private var typing = false
     var body:some View {
             TabView(selection:$app.selectedTab) {
                 ShelfHub().toolbar(.hidden,for:.tabBar).tag(2)
@@ -117,12 +118,14 @@ private struct ReaderTabs: View {
                 FavoritesView(profile:true).toolbar(.hidden,for:.tabBar).tag(3)
                 SettingsHub().toolbar(.hidden,for:.tabBar).tag(4)
             }
-            .environment(\.dockSpace,dockHeight+16)
+            .environment(\.dockSpace,typing ? 0 : dockHeight+16)
+            .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillShowNotification)) { _ in typing = true }
+            .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)) { _ in typing = false }
             .overlay(alignment:.bottom) {
-                dock.background(GeometryReader { proxy in
+                if !typing { dock.background(GeometryReader { proxy in
                     Color.clear.onAppear { dockHeight = proxy.size.height }
                         .onChange(of:proxy.size.height) { dockHeight = $0 }
-                })
+                }) }
             }
     }
 }
@@ -145,6 +148,17 @@ struct DockScroll<Content:View>:View {
             if reserve > 0 {
                 Color.clear.frame(height:reserve).accessibilityHidden(true).allowsHitTesting(false)
             }
+        }
+    }
+}
+
+struct DockListTail:View {
+    @Environment(\.dockSpace) private var reserve
+    var body:some View {
+        if reserve > 0 {
+            Color.clear.frame(height:reserve)
+                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                .listRowSeparator(.hidden).allowsHitTesting(false).accessibilityHidden(true)
         }
     }
 }
@@ -203,7 +217,7 @@ private struct SettingsHub:View {
                             }
                         }
                         Toggle("自动签到",isOn:$checkIn)
-                        Text("JMReader Plus · 0.7.1 (114)").foregroundStyle(.secondary)
+                        Text("JMReader Plus · 0.7.2 (115)").foregroundStyle(.secondary)
                     }.modifier(DockListMargin()).frame(width:270)
                     Divider()
                     NavigationStack { panel.withDestinations() }.id(choice)

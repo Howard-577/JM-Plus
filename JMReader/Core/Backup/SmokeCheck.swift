@@ -36,6 +36,12 @@ enum SmokeCheck {
             precondition(PrivacyManager.shouldLock(elapsed:0,delay:0))
             precondition(!PrivacyManager.shouldLock(elapsed:59,delay:60))
             precondition(PrivacyManager.shouldLock(elapsed:60,delay:60))
+            log("checking comment scope")
+            let fixture:[String:Any] = ["list":[["AID":"42","CID":"77","content":"x"]],"total":1]
+            let page42 = try JMCommentPage(dict:fixture,page:1,pageSizeHint:10,expectedID:"42")
+            precondition(page42.comments.first?.cid == "77")
+            precondition((try? JMCommentPage(dict:fixture,page:1,pageSizeHint:10,expectedID:"43")) == nil)
+            precondition(CommentScope.targets("42",["42","43","44","43"]) == ["42","44","43"])
             log("checking blur")
             let source = UIView(frame:CGRect(x:0,y:0,width:360,height:720))
             source.backgroundColor = .red
@@ -61,6 +67,27 @@ enum SmokeCheck {
                 let fitted = controls.sizeThatFits(in:CGSize(width:width,height:900))
                 log("width \(width) controls \(fitted)")
                 precondition(abs(fitted.height-124) < 1)
+                guard let hostWindow = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.windows.first(where:{ $0.isKeyWindow }) else { fatalError("missing test window") }
+                let history = UIHostingController(rootView:List {
+                    ForEach(0..<24,id:\.self) { i in Text("Row \(i)").frame(height:52) }
+                    DockListTail()
+                }.listStyle(.plain).environment(\.dockSpace,84))
+                hostWindow.addSubview(history.view)
+                history.view.frame = CGRect(x:0,y:0,width:width,height:600)
+                history.view.layoutIfNeeded()
+                guard let list = findScroll(history.view) as? UICollectionView else { fatalError("history list") }
+                let paths = (0..<list.numberOfSections).flatMap { section in
+                    (0..<list.numberOfItems(inSection:section)).map { IndexPath(item:$0,section:section) }
+                }
+                log("history rows \(paths.count)")
+                precondition(paths.count == 25)
+                list.scrollToItem(at:paths[24],at:.bottom,animated:false)
+                list.layoutIfNeeded()
+                guard let last = list.layoutAttributesForItem(at:paths[23]) else { fatalError("last row") }
+                let gap = list.bounds.maxY - last.frame.maxY
+                log("history gap \(gap)")
+                precondition(gap >= 83)
+                history.view.removeFromSuperview()
                 for length:CGFloat in [200,580,1400] {
                     let page = UIHostingController(rootView:DockScroll {
                         Color.clear.frame(height:length)

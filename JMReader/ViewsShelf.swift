@@ -145,6 +145,7 @@ struct BookshelfView: View {
     @State private var typeFilter = 0     // 0 全部 1 漫画 2 小说 (全部/导入 segments)
     @State private var dlCategory = "__all__"   // downloads segment: JM category filter
     @State private var showImporter = false
+    @State private var toast = ""
     @State private var note: String?
     @State private var pendingDelete: LocalBook?
     @State private var selecting = false
@@ -229,21 +230,9 @@ struct BookshelfView: View {
     }
 
     private var batchBar: some View {
-        HStack(spacing: 14) {
-            Button("全选") { selection = Set(allItems.map(\.id)) }
-            Spacer()
-            Text("已选 \(selection.count) 本")
-                .font(.subheadline).foregroundColor(.secondary)
-            Spacer()
-            Button(role: .destructive) { showBatchConfirm = true } label: {
-                Text("删除").fontWeight(.semibold)
-            }
-            .disabled(selection.isEmpty)
+        PickBar(ids:allItems.map(\.id),selection:$selection) {
+            Button(role:.destructive) { showBatchConfirm = true } label:{ Label("删除",systemImage:"trash") }
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
-        .glassSurface(Capsule())
-        .padding(.horizontal, 16).padding(.bottom, 10)
-        .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
     }
 
     /// Runs the import for files chosen in the document picker. The
@@ -262,6 +251,7 @@ struct BookshelfView: View {
             if !r.added.isEmpty { parts.append("已导入 \(r.added.count) 本") }
             if !r.failed.isEmpty { parts.append("失败：\n\(r.failed.joined(separator: "\n"))") }
             try? await Task.sleep(nanoseconds: 350_000_000)
+            if r.failed.isEmpty && !r.added.isEmpty { toast = parts.joined(); return }
             note = parts.isEmpty ? "没有导入任何文件" : parts.joined(separator: "\n")
         }
     }
@@ -281,36 +271,24 @@ struct BookshelfView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 controls
-                if segment == 1 { OfflineAlbums() }
-                if !shelf.lastImportStatus.isEmpty {
-                    Text(shelf.lastImportStatus)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 4)
-                }
                 content
             }
-            .navigationTitle(segment == 1 ? "离线漫画":"本地导入").navigationBarTitleDisplayMode(.large)
+            .shelfTitle(segment == 1 ? "离线漫画":"本地导入")
+            .sweep(selecting ? allItems.map(\.id):[],$selection)
+            .onChange(of:allItems.map(\.id)) { selection.formIntersection($0) }
+            .overlay(alignment:.top) {
+                if !toast.isEmpty { Text(toast).padding().glassSurface(Capsule()).task(id:toast) {
+                    do { try await Task.sleep(nanoseconds:2_000_000_000); toast = "" } catch {}
+                } }
+            }
             .fullScreenCover(item: $readerRoute) { route in
                 ReaderView(route: route)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    if selecting {
-                        Button("完成") {
-                            selecting = false
-                            selection.removeAll()
-                        }
-                    } else {
-                        HStack(spacing: 14) {
-                            Button { selecting = true } label: {
-                                Label("多选", systemImage: "checkmark.circle")
-                            }
-                            .disabled(allItems.isEmpty)
-                            if segment == 2 { Button { showImporter = true } label: { Label("导入", systemImage: "plus") } }
-                        }
+                    HStack {
+                        PickButton(active:$selecting,selection:$selection).disabled(allItems.isEmpty && !selecting)
+                        if segment == 2 && !selecting { Button { showImporter = true } label: { Label("导入", systemImage: "plus") } }
                     }
                 }
             }
@@ -328,7 +306,7 @@ struct BookshelfView: View {
                 }
             }
             .safeAreaInset(edge:.bottom,spacing:0) {
-                if selecting { batchBar.modifier(DockActions()) }
+                if selecting { batchBar }
             }
             .alert("删除所选书籍？", isPresented: $showBatchConfirm) {
                 Button("取消", role: .cancel) { }
@@ -494,6 +472,7 @@ struct BookshelfView: View {
                                     }
                                 }
                             }
+                            .sweepCell(item.id)
                             .overlay(alignment: .topTrailing) {
                                 if selecting {
                                     ZStack {
@@ -1016,8 +995,8 @@ struct ShelfHub:View {
     }
     @ObservedObject private var offline = OfflineLibrary.shared
     @EnvironmentObject private var downloads:DownloadManager
-    private let names = ["最近阅读","我的收藏","我的书签","离线漫画","本地导入","下载管理"]
-    private let icons = ["clock","star","bookmark","books.vertical","folder","arrow.down.circle"]
+    private let names = ["最近阅读","我的收藏","我的书签","离线漫画","本地导入"]
+    private let icons = ["clock","star","bookmark","books.vertical","folder"]
     private var count:Int {
         offline.rows.filter { ["排队","下载中"].contains($0.state) }.count +
         downloads.jobs.filter { $0.state == .working || $0.state == .queued }.count
@@ -1027,9 +1006,9 @@ struct ShelfHub:View {
         switch index {
         case 1: FavoritesView()
         case 2: BookmarkCenter()
-        case 3: BookshelfView(segment:1)
+        case 3: OfflineShelf()
         case 4: BookshelfView(segment:2)
-        case 5: NavigationStack { DownloadsView(embedded:true) }
+
         default: NavigationStack { HistoryView(shelfMode:true).withDestinations() }
         }
     }
@@ -1040,7 +1019,7 @@ struct ShelfHub:View {
                     if wide { Image(systemName:icons[i]).frame(width:24) }
                     Text(names[i]).font(.subheadline.weight(.medium)).fixedSize()
                     if wide { Spacer() }
-                    if i == 5 && count > 0 { Text("\(count)").font(.caption.bold()) }
+                    if i == 3 && count > 0 { Text("\(count)").font(.caption.bold()) }
                 }.padding(.horizontal,12).frame(minHeight:44)
                 .background(selection == i ? accentPink.opacity(0.15) : Color.clear,in:RoundedRectangle(cornerRadius:14))
                 .foregroundStyle(selection == i ? accentPink : Color.primary)
@@ -1074,7 +1053,7 @@ struct ShelfHub:View {
                     }
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
-                .onAppear { visited.insert(selection) }
+                .onAppear { if !names.indices.contains(selection) { selection = 3 }; visited.insert(selection) }
                 .onChange(of:selection) { index in
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
                     visited.insert(index)
@@ -1084,47 +1063,16 @@ struct ShelfHub:View {
     }
 }
 
-private struct OfflineAlbums:View {
-    @ObservedObject private var store = OfflineLibrary.shared
-    @EnvironmentObject private var library:LibraryStore
-    @State private var route:ReaderRoute?
-    var body:some View {
-        let groups = Dictionary(grouping:store.rows.filter { $0.state == "完成" },by:\.album)
-        if !groups.isEmpty {
-            ScrollView(.horizontal,showsIndicators:false) {
-                HStack(spacing:12) {
-                    ForEach(groups.keys.sorted(),id:\.self) { id in
-                        let rows = (groups[id] ?? []).sorted { $0.sort < $1.sort }
-                        if let first = rows.first {
-                            Button {
-                                let progress = library.progressFor(albumId:id)
-                                let start = rows.first { $0.id == progress?.chapterId } ?? first
-                                let chapters = rows.map { ChapterRef(id:$0.id,name:$0.name,sort:$0.sort) }
-                                route = ReaderRoute(albumId:id,albumName:first.title,chapters:chapters,
-                                    startChapterId:start.id,startPage:progress?.chapterId == start.id ? progress?.page ?? 0 : 0,offline:true)
-                            } label: {
-                                VStack(alignment:.leading) {
-                                    Text(first.title).lineLimit(1).font(.headline)
-                                    Label("已下载 \(rows.count) 话 · 阅读",systemImage:"book")
-                                }.padding().frame(width:205,alignment:.leading)
-                                .background(accentPink.opacity(0.09),in:RoundedRectangle(cornerRadius:16))
-                            }
-                        }
-                    }
-                    NavigationLink("选章与导出") { OfflineView() }
-                }.padding(.horizontal)
-            }.frame(height:92)
-            .fullScreenCover(item:$route) { ReaderView(route:$0) }
-        }
-    }
-}
-
 private struct BookmarkCenter:View {
+    @State private var picking = false
+    @State private var chosen = Set<String>()
+    @State private var confirm = false
     @EnvironmentObject var library:LibraryStore
     @State private var route:ReaderRoute?
     var body:some View {
         let marks = library.journal.marks.sorted { $0.created > $1.created }
         let groups = Dictionary(grouping:marks,by:\.album)
+        let ids = marks.filter { groups[$0.album]?.first?.id == $0.id }.map(\.album)
         NavigationStack {
             DockScroll {
                 if marks.isEmpty { Text("阅读时点顶部书签按钮即可添加").padding().foregroundStyle(.secondary) }
@@ -1149,10 +1097,26 @@ private struct BookmarkCenter:View {
                                 Text(m.title).font(.subheadline.weight(.semibold)).lineLimit(2,reservesSpace:true)
                                 Text("\(groups[m.album]?.count ?? 0) 个书签").font(.caption).foregroundStyle(.secondary)
                             }
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).allowsHitTesting(!picking)
+                        .overlay {
+                            if picking { Button {
+                                if !chosen.insert(m.album).inserted { chosen.remove(m.album) }
+                            } label:{ Color.clear.contentShape(Rectangle()).overlay(alignment:.topTrailing) { PickCircle(picked:chosen.contains(m.album)).padding(6) } }.buttonStyle(.plain) }
+                        }.sweepCell(m.album)
                     }
                 }.padding()
-            }.navigationTitle("我的书签").navigationBarTitleDisplayMode(.large)
+            }.sweep(picking ? ids:[],$chosen).shelfTitle("我的书签")
+            .toolbar { PickButton(active:$picking,selection:$chosen) }
+            .safeAreaInset(edge:.bottom) {
+                if picking { PickBar(ids:ids,selection:$chosen) {
+                    Button(role:.destructive) { confirm = true } label:{ Label("删除书签",systemImage:"trash") }
+                } }
+            }.confirmationDialog("移除所选作品的全部书签？",isPresented:$confirm,titleVisibility:.visible) {
+                Button("移除书签",role:.destructive) {
+                    library.updateJournal { j in j.marks.removeAll { chosen.contains($0.album) } }
+                    chosen.removeAll(); picking = false
+                }
+            }
         }.fullScreenCover(item:$route) { ReaderView(route:$0) }
     }
 }

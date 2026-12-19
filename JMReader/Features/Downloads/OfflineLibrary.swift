@@ -1,5 +1,6 @@
 import SwiftUI
 import SQLite3
+import PDFKit
 
 struct OfflineChapter: Codable,Identifiable {
     var album:String
@@ -11,6 +12,10 @@ struct OfflineChapter: Codable,Identifiable {
     var count = 0
     var state = "排队"
     var bytes:Int64 = 0
+    var date:Double?
+    var cleared:Bool?
+    var category:String?
+    var total:Int?
     var key:String { JMCrypto.md5Hex("JM/\(album)/\(id)") }
     func url(_ file:String) -> URL {
         let base = OfflineLibrary.root.appendingPathComponent(key).appendingPathComponent(JMCrypto.md5Hex(file))
@@ -63,19 +68,26 @@ final class OfflineLibrary:ObservableObject {
     }
     func enqueue(_ album:AlbumDetail,_ chapters:[ChapterRef]) {
         for ch in chapters where !rows.contains(where:{$0.album == album.id && $0.id == ch.id}) {
-            save(OfflineChapter(album:album.id,title:album.name,id:ch.id,name:ch.name,sort:ch.sort))
+            save(OfflineChapter(album:album.id,title:album.name,id:ch.id,name:ch.name,sort:ch.sort,date:Date().timeIntervalSince1970,category:album.categoryTitle,total:max(1,album.chapters.count)))
         }
         resumeAll()
     }
     func change(_ row:OfflineChapter,_ status:String) {
         guard var item = rows.first(where:{$0.key == row.key}) else { return }
         if active == row.key { runner?.cancel() }
+        item.cleared = false
         item.state = status
         save(item)
         resumeAll()
     }
+    func clearRecord(_ row:OfflineChapter) {
+        guard var item = rows.first(where:{$0.key == row.key}), item.state == "完成" else { return }
+        item.cleared = true
+        save(item)
+    }
     func remove(_ row:OfflineChapter) {
         if active == row.key { runner?.cancel() }
+        guard let db, rows.contains(where:{$0.key == row.key && $0.state == row.state}) else { return }
         guard sqlite3_exec(db,"DELETE FROM jobs WHERE k='\(row.key)'",nil,nil,nil) == SQLITE_OK else { message = "删除失败"; return }
         rows.removeAll { $0.key == row.key }
         let dir = Self.root.appendingPathComponent(row.key)
@@ -139,14 +151,15 @@ final class OfflineLibrary:ObservableObject {
         if let size = try Self.root.resourceValues(forKeys:[.volumeAvailableCapacityKey]).volumeAvailableCapacity, size < 52428800 { throw OfflineError.space }
     }
     func onWifi() {
+        NotificationCenter.default.post(name:Notification.Name("JMNetworkReady"),object:nil)
         for row in rows where row.state == "等待 Wi-Fi" { change(row,"排队") }
     }
     func chapter(_ id:String) -> ChapterData? {
         guard let row = rows.first(where:{$0.id == id && $0.state == "完成"}) else { return nil }
         return ChapterData(dict:["id":id,"name":row.name,"images":row.pages])
     }
-    func export(_ album:String, pdf:Bool) async {
-        let group = rows.filter { $0.album == album && $0.state == "完成" }.sorted { $0.sort < $1.sort }
+    func export(_ album:String, pdf:Bool, keys:Set<String>? = nil) async {
+        let group = rows.filter { (keys?.contains($0.key) ?? true) && $0.album == album && $0.state == "完成" }.sorted { $0.sort < $1.sort }
         let files = group.flatMap { item in item.pages.map { item.url($0) } }
         let dest = fm.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("JM-\(album.filter(\.isNumber))-\(UUID().uuidString.prefix(6))." + (pdf ? "pdf":"cbz"))
         do {
@@ -174,87 +187,373 @@ enum ReaderPageProvider {
     }
 }
 
+
 struct OfflinePicker:View {
     let album:AlbumDetail
     @State private var selected = Set<String>()
+    @ObservedObject private var store = OfflineLibrary.shared
     @Environment(\.dismiss) var dismiss
     var chapters:[ChapterRef] { album.chapters.isEmpty ? [ChapterRef(id:album.id,name:album.name,sort:1)] : album.chapters }
     var body:some View {
+        let existing = Set(store.rows.filter { $0.album == album.id }.map(\.id))
+        let available = Set(chapters.map(\.id)).subtracting(existing)
+        let picks = Binding<Set<String>>(get:{ selected.intersection(available) },set:{ selected = $0.intersection(available) })
         VStack {
-            HStack {
-                Button("全选") { selected = Set(chapters.map(\.id)) }
-                Button("反选") { selected = Set(chapters.map(\.id)).subtracting(selected) }
-                Button("未下载") {
-                    selected = Set(chapters.map(\.id)).subtracting(OfflineLibrary.shared.rows.filter { $0.state == "完成" }.map(\.id))
-                }
-                NavigationLink("任务") { OfflineView() }
+            HStack(spacing:20) {
+                Button("全选未下载") { selected = available }
+                Button("反选") { selected = available.subtracting(selected) }
+                NavigationLink("任务") { DownloadsView(embedded:true) }
             }.buttonStyle(.borderless)
-            ChapterDirectory(chapters:chapters,current:nil,selected:selected) { ch in
+            ChapterDirectory(chapters:chapters,current:nil,selected:picks.wrappedValue,picks:picks,blocked:existing) { ch in
                 if !selected.insert(ch.id).inserted { selected.remove(ch.id) }
             }
-        }.navigationTitle("选择章节").toolbar {
-            Button("保存 \(selected.count)") {
-                OfflineLibrary.shared.enqueue(album,chapters.filter { selected.contains($0.id) })
-                dismiss()
-            }.disabled(selected.isEmpty)
+        }.navigationTitle("选择章节").navigationBarTitleDisplayMode(.inline).toolbar {
+            ToolbarItem(placement:.cancellationAction) { Button("取消") { dismiss() } }
+            ToolbarItem(placement:.confirmationAction) {
+                Button("下载 \(picks.wrappedValue.count)") {
+                    store.enqueue(album,chapters.filter { picks.wrappedValue.contains($0.id) })
+                    dismiss()
+                }.disabled(picks.wrappedValue.isEmpty)
+            }
         }
     }
 }
 
-struct OfflineView:View {
-    @ObservedObject var store = OfflineLibrary.shared
-    @EnvironmentObject var library:LibraryStore
-    @State private var filter = "全部"
-    @State private var pending:OfflineChapter?
-    private var visible:[OfflineChapter] {
-        store.rows.filter { row in
-            switch filter {
-            case "下载中": return ["下载中","排队"].contains(row.state)
-            case "已完成": return row.state == "完成"
-            case "等待": return ["等待 Wi-Fi","暂停"].contains(row.state)
-            case "异常": return ["失败","空间不足","缺页"].contains(row.state)
-            default: return true
+struct OfflineBook:Identifiable {
+    let id:String
+    let rows:[OfflineChapter]
+    let pdf:DownloadedRecord?
+    var title:String { rows.first?.title ?? pdf?.title ?? id }
+    var bytes:Int64 { rows.reduce(pdf?.bytes ?? 0) { $0 + $1.bytes } }
+    var date:Double { max(pdf?.date ?? 0,rows.compactMap(\.date).max() ?? 0) }
+    var summary:String {
+        let count = rows.compactMap(\.total).max().map { "/\($0)" } ?? ""
+        return (rows.isEmpty ? "" : "\(rows.count)\(count) 话") + (pdf == nil ? "" : rows.isEmpty ? "整本 PDF":" + PDF")
+    }
+    static func merge(_ rows:[OfflineChapter],_ records:[DownloadedRecord])->[OfflineBook] {
+        let groups = Dictionary(grouping:rows.filter { $0.state == "完成" },by:\.album)
+        let pdfs = Dictionary(grouping:records,by:\.albumId)
+        return Set(groups.keys).union(pdfs.keys).sorted().map { id in
+            OfflineBook(id:id,rows:(groups[id] ?? []).sorted { $0.sort < $1.sort },pdf:pdfs[id]?.first)
+        }
+    }
+}
+private func diskLabel(_ bytes:Int64)->String { ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file) }
+
+private struct OfflineCover:View {
+    let book:OfflineBook
+    @State private var thumb:UIImage?
+    var body:some View {
+        Color.clear.aspectRatio(0.75,contentMode:.fit).overlay {
+            if let thumb { Image(uiImage:thumb).resizable().scaledToFill() }
+            else { RemoteImage(path:ImagePipe.coverPath(albumId:book.id),targetWidth:400) }
+        }.clipped().cornerRadius(CoverLayout.radius).task(id:book.id) {
+            let b = book
+            thumb = await Task.detached(priority:.utility) { () -> UIImage? in
+                if let row = b.rows.first, let page = row.pages.first,
+                   let image = UIImage(contentsOfFile:row.url(page).path)?.preparingThumbnail(of:CGSize(width:400,height:540)) { return image }
+                if let url = b.pdf?.fileURL { return PDFDocument(url:url)?.page(at:0)?.thumbnail(of:CGSize(width:400,height:540),for:.mediaBox) }
+                return nil
+            }.value
+        }
+    }
+}
+
+struct OfflineShelf:View {
+    @ObservedObject private var store = OfflineLibrary.shared
+    @EnvironmentObject private var downloads:DownloadManager
+    @EnvironmentObject private var library:LibraryStore
+    @State private var query = ""
+    @State private var category = ""
+    @AppStorage("offline.order") private var order = "下载时间"
+    @State private var picking = false
+    @State private var chosen = Set<String>()
+    @State private var deleting = [OfflineBook]()
+    @State private var directory:OfflineBook?
+    @State private var pdf:DownloadedRecord?
+    @State private var reader:ReaderRoute?
+    @State private var detail = ""
+    private func group(_ b:OfflineBook)->String {
+        let c = b.rows.first?.category ?? downloads.store.category(for:b.id)
+        return c.isEmpty ? "未分类":c
+    }
+    private func read(_ b:OfflineBook,_ row:OfflineChapter? = nil) {
+        let pos = library.progressFor(albumId:b.id)
+        if b.rows.isEmpty { pdf = b.pdf; return }
+        guard let start = row ?? b.rows.first(where:{ $0.id == pos?.chapterId }) ?? (pos == nil ? b.rows.first:nil) else {
+            directory = b; return
+        }
+        reader = ReaderRoute(albumId:b.id,albumName:b.title,chapters:b.rows.map { ChapterRef(id:$0.id,name:$0.name,sort:$0.sort) },
+            startChapterId:start.id,startPage:pos?.chapterId == start.id ? pos?.page ?? 0 : 0,offline:true)
+    }
+    private func ordered(_ books:[OfflineBook])->[OfflineBook] {
+        books.filter { (category.isEmpty || group($0) == category) && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.id.contains(query)) }.sorted { a,b in
+            switch order {
+            case "书名": return a.title.localizedStandardCompare(b.title) == .orderedAscending
+            case "占用空间": return a.bytes > b.bytes
+            case "最近阅读": return (library.progressFor(albumId:a.id)?.updatedAt ?? 0) > (library.progressFor(albumId:b.id)?.updatedAt ?? 0)
+            default: return a.date > b.date
             }
         }
     }
-    @State private var route:ReaderRoute?
+    private func card(_ b:OfflineBook)->some View {
+        Button {
+            if picking { if !chosen.insert(b.id).inserted { chosen.remove(b.id) } }
+            else { read(b) }
+        } label:{
+            VStack(alignment:.leading,spacing:5) {
+                OfflineCover(book:b).overlay(alignment:.topTrailing) { if picking { PickCircle(picked:chosen.contains(b.id)).padding(6) } }
+                Text(b.title).font(.subheadline.bold()).lineLimit(2,reservesSpace:true)
+                Text(b.summary+" · "+diskLabel(b.bytes)).font(.caption).foregroundStyle(.secondary)
+                if let p = library.progressFor(albumId:b.id) { Text("看到第 \(p.page+1) 页").font(.caption) }
+            }
+        }.buttonStyle(.plain).sweepCell(b.id).contextMenu {
+            if !picking {
+                Button("继续阅读") { read(b) }
+                Button("章节与文件") { directory = b }
+                Button("简介与补下章节") { detail = b.id }
+                if let file = b.pdf { Button("打开整本 PDF") { pdf = file }; ShareLink(item:file.fileURL) }
+                if !b.rows.isEmpty {
+                    Button("校验补全") { for r in b.rows { store.change(r,"排队") } }
+                    Button("导出 PDF") { Task { await store.export(b.id,pdf:true) } }
+                    Button("导出 CBZ") { Task { await store.export(b.id,pdf:false) } }
+                }
+                Button("删除离线文件",role:.destructive) { deleting = [b] }
+            }
+        }
+    }
     var body:some View {
-        List {
-            Picker("状态",selection:$filter) {
-                ForEach(["全部","下载中","已完成","等待","异常"],id:\.self) { Text($0).tag($0) }
-            }.pickerStyle(.segmented)
-            if !store.message.isEmpty { Text(store.message) }
-            if store.rows.isEmpty { Text("在漫画详情中选择章节保存") }
-            ForEach(Array(Set(visible.map(\.album))).sorted(),id:\.self) { album in
-                let rows = visible.filter { $0.album == album }.sorted { $0.sort < $1.sort }
-                Section(rows.first?.title ?? album) {
-                    ForEach(rows) { row in
-                        VStack(alignment:.leading) {
-                            Text(row.name)
-                            Text("\(row.state) · \(row.count)/\(row.pages.count) · \(ByteCountFormatter.string(fromByteCount:row.bytes,countStyle:.file))").font(.caption)
-                            HStack {
-                                if row.state == "完成" {
-                                    Button("阅读") {
-                                        let chapters = rows.filter { $0.state == "完成" }.map { ChapterRef(id:$0.id,name:$0.name,sort:$0.sort) }
-                                        let pos = library.progressFor(albumId:album)
-                                        route = ReaderRoute(albumId:album,albumName:row.title,chapters:chapters,startChapterId:row.id,startPage:pos?.chapterId == row.id ? pos?.page ?? 0 : 0,offline:true)
-                                    }
-                                }
-                                let running = ["排队","下载中"].contains(row.state)
-                                Button(running ? "暂停" : row.state == "完成" ? "校验补全" : "继续") { store.change(row,running ? "暂停":"排队") }
-                            }.buttonStyle(.borderless)
-                        }.swipeActions { Button("删除",role:.destructive) { pending = row } }
+        let books = OfflineBook.merge(store.rows,downloads.store.records)
+        let shown = ordered(books)
+        let ids = shown.map(\.id)
+        NavigationStack {
+            DockScroll {
+                if !store.message.isEmpty { Text(store.message).padding() }
+                if shown.isEmpty {
+                    VStack(spacing:16) {
+                        Image(systemName:"books.vertical").font(.largeTitle)
+                        Text(books.isEmpty ? "暂无离线漫画":"未找到作品")
+                        NavigationLink("查看下载任务") { DownloadsView(embedded:true) }
+                    }.padding(.top,90)
+                }
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:145),spacing:CoverLayout.gutter)],alignment:.leading,spacing:CoverLayout.row) {
+                    ForEach(shown) { book in card(book) }
+                }.padding(CoverLayout.margin)
+            }.sweep(picking ? ids:[],$chosen)
+            .shelfTitle("离线漫画").searchable(text:$query,prompt:"书名或编号")
+            .onChange(of:ids) { chosen.formIntersection($0) }
+            .toolbar {
+                ToolbarItemGroup(placement:.topBarTrailing) {
+                    Menu {
+                        Picker("排序",selection:$order) { ForEach(["下载时间","最近阅读","书名","占用空间"],id:\.self) { Text($0) } }
+                        Picker("分类",selection:$category) {
+                            Text("全部").tag("")
+                            ForEach(Set(books.map(group)).union([category]).filter { !$0.isEmpty }.sorted(),id:\.self) { Text($0) }
+                        }
+                    } label:{ Label("排序和分类",systemImage:"line.3.horizontal.decrease.circle") }
+                    NavigationLink { DownloadsView(embedded:true) } label:{ Label("下载任务",systemImage:"arrow.down.circle") }
+                    PickButton(active:$picking,selection:$chosen)
+                }
+            }
+            .safeAreaInset(edge:.bottom) {
+                if picking {
+                    PickBar(ids:ids,selection:$chosen) {
+                        Button(role:.destructive) { deleting = shown.filter { chosen.contains($0.id) } } label:{ Label("删除离线文件",systemImage:"trash") }
                     }
-                    if rows.contains(where:{$0.state == "完成"}) {
-                        Menu("导出已完成章节") {
-                            Button("PDF") { Task { await store.export(album,pdf:true) } }
-                            Button("CBZ") { Task { await store.export(album,pdf:false) } }
+                }
+            }
+            .navigationDestination(isPresented:Binding(get:{directory != nil},set:{if !$0 { directory = nil }})) {
+                if let b = directory { OfflineFiles(album:b.id,title:b.title,read:{ read($0,$1) },open:{ pdf = $0 }) }
+            }
+            .navigationDestination(isPresented:Binding(get:{!detail.isEmpty},set:{if !$0 { detail = "" }})) { DetailView(albumId:detail) }
+            .withDestinations()
+            .sheet(item:$pdf) { file in NavigationStack { LocalPdfView(url:file.fileURL,title:file.title).toolbar { Button("完成") { pdf = nil } } } }
+            .fullScreenCover(item:$reader) { r in NavigationStack { ReaderView(route:r) } }
+            .confirmationDialog("删除 \(deleting.count) 部作品的离线文件，共 \(diskLabel(deleting.reduce(0){$0+$1.bytes}))？",isPresented:Binding(get:{!deleting.isEmpty},set:{if !$0 { deleting = [] }}),titleVisibility:.visible,presenting:deleting) { list in
+                Button("删除本地文件",role:.destructive) {
+                    for b in list { for row in b.rows { store.remove(row) }; if let file = b.pdf { downloads.store.delete(file) } }
+                    chosen.removeAll(); picking = false
+                }
+            }
+        }
+    }
+}
+
+private struct OfflineFiles:View {
+    let album:String
+    let title:String
+    let read:(OfflineBook,OfflineChapter)->Void
+    let open:(DownloadedRecord)->Void
+    @ObservedObject private var store = OfflineLibrary.shared
+    @EnvironmentObject private var downloads:DownloadManager
+    @State private var picking = false
+    @State private var chosen = Set<String>()
+    @State private var confirm = false
+    var body:some View {
+        let b = OfflineBook(id:album,rows:store.rows.filter { $0.album == album && $0.state == "完成" }.sorted { $0.sort < $1.sort },pdf:downloads.store.record(for:album))
+        let ids = b.rows.map(\.key) + (b.pdf == nil ? []:["pdf"])
+        let rows = b.rows.filter { chosen.contains($0.key) }
+        let size = rows.reduce(chosen.contains("pdf") ? b.pdf?.bytes ?? 0:0){$0+$1.bytes}
+        List {
+            if let pdf = b.pdf {
+                Button { if picking { toggle("pdf") } else { open(pdf) } } label:{
+                    HStack { if picking { PickCircle(picked:chosen.contains("pdf")) }; Text("整本 PDF · "+diskLabel(pdf.bytes)) }
+                }.sweepCell("pdf")
+            }
+            ForEach(b.rows) { row in
+                Button { if picking { toggle(row.key) } else { read(b,row) } } label:{
+                    HStack {
+                        if picking { PickCircle(picked:chosen.contains(row.key)) }
+                        Text(row.name); Spacer(); Text(diskLabel(row.bytes)).font(.caption)
+                    }
+                }.sweepCell(row.key)
+            }
+            if !store.message.isEmpty { Text(store.message) }
+            DockListTail()
+        }.sweep(picking ? ids:[],$chosen).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .toolbar { PickButton(active:$picking,selection:$chosen) }
+        .safeAreaInset(edge:.bottom) {
+            if picking {
+                PickBar(ids:ids,selection:$chosen) {
+                    Menu {
+                        Button("导出 PDF") { Task { await store.export(album,pdf:true,keys:chosen) } }
+                        Button("导出 CBZ") { Task { await store.export(album,pdf:false,keys:chosen) } }
+                        Button("校验补全") { for r in rows { store.change(r,"排队") }; chosen.removeAll() }
+                    } label:{ Label("导出或校验所选章节",systemImage:"square.and.arrow.up") }.disabled(rows.isEmpty)
+                    Button(role:.destructive) { confirm = true } label:{ Label("删除",systemImage:"trash") }
+                }
+            }
+        }.confirmationDialog("删除 \(chosen.count) 项离线文件，共 \(diskLabel(size))？",isPresented:$confirm,titleVisibility:.visible) {
+            Button("删除本地文件",role:.destructive) {
+                for r in rows { store.remove(r) }
+                if chosen.contains("pdf"),let file = b.pdf { downloads.store.delete(file) }
+                chosen.removeAll(); picking = false
+            }
+        }
+    }
+    func toggle(_ key:String) { if !chosen.insert(key).inserted { chosen.remove(key) } }
+}
+
+private struct Transfer:Identifiable {
+    let id:String
+    let album:String
+    let title:String
+    let name:String
+    let status:String
+    let detail:String
+    let progress:Double
+    var row:OfflineChapter?
+    var job:DownloadJob?
+    var active:Bool { ["下载中","排队"].contains(status) }
+    var finished:Bool { status == "完成" }
+    var filter:String { active ? "进行中":finished ? "完成":["暂停","等待 Wi-Fi"].contains(status) ? "等待":"异常" }
+    init(_ r:OfflineChapter) {
+        id = r.key; album = r.album; title = r.title; name = r.name; status = r.state; row = r
+        detail = "\(r.state) · \(r.count)/\(r.pages.count) 页 · "+diskLabel(r.bytes)
+        progress = Double(r.count)/Double(max(1,r.pages.count))
+    }
+    init(_ j:DownloadJob) {
+        id = j.id.uuidString; album = j.albumId; title = j.title; name = "整本 PDF"; job = j
+        switch j.state {
+        case .working: status = "下载中"
+        case .queued: status = "排队"
+        case .paused: status = "暂停"
+        case .waiting: status = "等待 Wi-Fi"
+        case .done: status = "完成"
+        default: status = "失败"
+        }
+        detail = "\(j.phase) · \(j.donePages)/\(j.totalPages) 页 · "+diskLabel(j.bytes)
+        progress = j.fraction
+    }
+}
+struct DownloadsView:View {
+    var embedded = false
+    @ObservedObject private var store = OfflineLibrary.shared
+    @EnvironmentObject private var downloads:DownloadManager
+    @State private var filter = "全部"
+    @State private var collapsed = Set<String>()
+    @State private var picking = false
+    @State private var chosen = Set<String>()
+    @State private var confirm = false
+    private func change(_ t:Transfer,_ pause:Bool) {
+        guard !t.finished else { return }
+        if let row = t.row { store.change(row,pause ? "暂停":"排队") }
+        if let job = t.job { if pause { downloads.pause(job) } else { downloads.resume(job) } }
+    }
+    private func forget(_ t:Transfer) {
+        if let row = t.row { if t.finished { store.clearRecord(row) } else { store.remove(row) } }
+        if let job = t.job { downloads.discard(job) }
+    }
+    private func cell(_ t:Transfer)->some View {
+        HStack {
+            if picking { PickCircle(picked:chosen.contains(t.id)) }
+            VStack(alignment:.leading,spacing:5) {
+                Text(t.name).lineLimit(2)
+                Text(t.detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if t.finished { Image(systemName:"checkmark.circle.fill").foregroundStyle(.green) }
+            else if !picking {
+                Button { change(t,t.active) } label:{
+                    ZStack {
+                        Circle().stroke(Color.secondary.opacity(0.25),lineWidth:3)
+                        Circle().trim(from:0,to:CGFloat(min(1,t.progress))).stroke(accentPink,lineWidth:3).rotationEffect(.degrees(-90))
+                        Image(systemName:t.active ? "pause.fill":t.filter == "异常" ? "arrow.clockwise":"play.fill")
+                    }.frame(width:34,height:34).frame(width:44,height:44)
+                }.buttonStyle(.borderless).accessibilityLabel(t.active ? "暂停":"继续或重试")
+            }
+        }.frame(minHeight:48).contentShape(Rectangle()).onTapGesture {
+            if picking && !chosen.insert(t.id).inserted { chosen.remove(t.id) }
+        }.sweepCell(t.id)
+    }
+    var body:some View {
+        let all = downloads.jobs.map(Transfer.init) + store.rows.filter { $0.cleared != true || $0.state != "完成" }.sorted { $0.sort < $1.sort }.map(Transfer.init)
+        let groups = Dictionary(grouping:all.filter { filter == "全部" || $0.filter == filter },by:\.album)
+        let albums = groups.keys.sorted()
+        let visible = albums.filter { !collapsed.contains($0) }.flatMap { groups[$0] ?? [] }
+        let ids = visible.map(\.id)
+        let picks = visible.filter { chosen.contains($0.id) }
+        List {
+            Picker("筛选",selection:$filter) {
+                ForEach(["全部","进行中","等待","异常","完成"],id:\.self) { Text($0) }
+            }.pickerStyle(.segmented)
+            if groups.isEmpty { Text("当前没有任务").foregroundStyle(.secondary) }
+            if !store.message.isEmpty { Text(store.message) }
+            ForEach(albums,id:\.self) { album in
+                let list = groups[album] ?? []
+                Section {
+                    if !collapsed.contains(album) { ForEach(list) { t in cell(t) } }
+                } header:{
+                    Button { if !collapsed.insert(album).inserted { collapsed.remove(album) } } label:{
+                        HStack {
+                            Text(list.first?.title ?? album); Spacer(); Text("\(list.count)")
+                            Image(systemName:collapsed.contains(album) ? "chevron.right":"chevron.down")
                         }
                     }
                 }
             }
-        }.modifier(DockListMargin()).confirmationDialog("删除此章节及其本地文件？",isPresented:Binding(get:{pending != nil},set:{if !$0 { pending = nil }}),presenting:pending) { row in
-            Button("删除本地文件",role:.destructive) { store.remove(row) }
-        }.navigationTitle("离线漫画库").fullScreenCover(item:$route) { r in NavigationStack { ReaderView(route:r) } }
+            DockListTail()
+        }.sweep(picking ? ids:[],$chosen).navigationTitle("下载任务").navigationBarTitleDisplayMode(.inline)
+        .onChange(of:ids) { chosen.formIntersection($0) }
+        .toolbar {
+            ToolbarItemGroup(placement:.topBarTrailing) {
+                Menu {
+                    Button("清除已完成记录，保留文件") { for t in all where t.finished { forget(t) } }
+                    Button("全部暂停") { for t in all where t.active { change(t,true) } }
+                    Button("全部继续") { for t in all where t.filter == "等待" { change(t,false) } }
+                } label:{ Label("管理",systemImage:"ellipsis.circle") }
+                PickButton(active:$picking,selection:$chosen)
+            }
+        }.safeAreaInset(edge:.bottom) {
+            if picking {
+                PickBar(ids:ids,selection:$chosen) {
+                    Button { for t in picks where t.active { change(t,true) } } label:{ Label("暂停",systemImage:"pause.fill") }
+                    Button { for t in picks where !t.active { change(t,false) } } label:{ Label("继续",systemImage:"play.fill") }
+                    Button(role:.destructive) { confirm = true } label:{ Label("移除任务",systemImage:"trash") }
+                }
+            }
+        }.confirmationDialog("移除 \(picks.count) 项任务？未完成的临时页面将删除，已完成的漫画保留。",isPresented:$confirm,titleVisibility:.visible) {
+            Button("移除任务",role:.destructive) { for t in picks { forget(t) }; chosen.removeAll(); picking = false }
+        }
     }
 }

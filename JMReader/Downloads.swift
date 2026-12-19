@@ -44,7 +44,7 @@ enum PdfWriter {
 
         // Publish only a complete PDF; an interrupted export cannot leave a
         // seemingly valid partial file at the final path.
-        try? fm.removeItem(at: url)
+        try Task.checkCancellation()
         try fm.moveItem(at: tempURL, to: url)
     }
 }
@@ -104,7 +104,11 @@ final class DownloadedStore: ObservableObject {
     }
 
     func delete(_ r: DownloadedRecord) {
-        try? FileManager.default.removeItem(at: r.fileURL)
+        guard r.fileName == r.fileURL.lastPathComponent, r.fileURL.pathExtension.lowercased() == "pdf",
+              record(for:r.albumId)?.fileName == r.fileName else { return }
+        if FileManager.default.fileExists(atPath:r.fileURL.path) {
+            do { try FileManager.default.removeItem(at:r.fileURL) } catch { return }
+        }
         records.removeAll { $0.albumId == r.albumId }
         if categoryMap[r.albumId] != nil {
             categoryMap[r.albumId] = nil
@@ -144,7 +148,7 @@ final class DownloadJob: ObservableObject, Identifiable {
     let albumId: String
     let title: String
     var category: String = ""
-    enum State { case queued, working, done, failed, cancelled }
+    enum State:String,Codable { case queued, working, done, failed, cancelled, paused, waiting }
     @Published var state: State = .queued
     @Published var totalPages = 0
     @Published var donePages = 0
@@ -169,7 +173,35 @@ final class DownloadManager: ObservableObject {
     private var currentJobId: UUID?
     private var cancellables = Set<AnyCancellable>()
 
+    struct Ticket:Codable {
+        var album:String
+        var title:String
+        var category:String
+        var state:DownloadJob.State
+    }
+    private let ticketKey = "jm.pdf.queue.v1"
+    private func persist() {
+        let items = jobs.filter { $0.state != .cancelled && $0.state != .done }.map {
+            Ticket(album:$0.albumId,title:$0.title,category:$0.category,state:$0.state)
+        }
+        if let data = try? JSONEncoder().encode(items) { UserDefaults.standard.set(data,forKey:ticketKey) }
+        objectWillChange.send()
+    }
     init() {
+        if let data = UserDefaults.standard.data(forKey:ticketKey), let items = try? JSONDecoder().decode([Ticket].self,from:data) {
+            for item in items where store.record(for:item.album) == nil {
+                let j = DownloadJob(albumId:item.album,title:item.title)
+                j.category = item.category
+                if item.state == .paused { j.state = .paused; j.phase = "已暂停" }
+                if item.state == .failed { j.state = .failed; j.phase = "下载失败" }
+                jobs.append(j)
+            }
+        }
+        NotificationCenter.default.publisher(for:Notification.Name("JMNetworkReady")).receive(on:RunLoop.main).sink { [weak self] _ in
+            guard let self else { return }
+            for j in self.jobs where j.state == .waiting { self.resume(j) }
+        }.store(in:&cancellables)
+        pump()
         store.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -180,25 +212,40 @@ final class DownloadManager: ObservableObject {
     }
 
     func enqueue(albumId: String, title: String, category: String = "") {
-        if job(for: albumId) != nil { return }
+        guard store.record(for:albumId) == nil, job(for:albumId) == nil else { return }
         jobs.removeAll { $0.albumId == albumId && $0.state != .done }
         let j = DownloadJob(albumId: albumId, title: title)
         j.category = category
         jobs.append(j)
+        persist()
         pump()
     }
 
-    func cancel(_ job: DownloadJob) {
-        if job.id == currentJobId {
-            job.state = .cancelled
-            currentTask?.cancel()
-        } else {
-            job.state = .cancelled
-        }
+    private func folder(_ job:DownloadJob)->URL {
+        OfflineLibrary.root.appendingPathComponent("pdf-"+JMCrypto.md5Hex(job.albumId))
     }
-
-    func clearFinished() {
-        jobs.removeAll { $0.state == .done || $0.state == .cancelled || $0.state == .failed }
+    func pause(_ j:DownloadJob) {
+        guard [.queued,.working,.waiting].contains(j.state) else { return }
+        j.state = .paused; j.phase = "已暂停"
+        if j.id == currentJobId { currentTask?.cancel() }
+        persist()
+    }
+    func resume(_ j:DownloadJob) {
+        guard [.paused,.failed,.waiting].contains(j.state) else { return }
+        j.state = .queued; j.phase = "排队中"; persist(); pump()
+    }
+    func discard(_ j:DownloadJob) {
+        if j.id == currentJobId { currentTask?.cancel() }
+        j.state = .cancelled
+        jobs.removeAll { $0.id == j.id }
+        try? FileManager.default.removeItem(at:folder(j))
+        persist()
+    }
+    private func checkNetwork() throws {
+        try Task.checkCancellation()
+        if UserDefaults.standard.object(forKey:"plus.wifi") as? Bool != false && !LineManager.shared.wifi {
+            throw OfflineLibrary.OfflineError.wifi
+        }
     }
 
     private func pump() {
@@ -222,10 +269,14 @@ final class DownloadManager: ObservableObject {
 
     private func run(_ job: DownloadJob) async {
         let fm = FileManager.default
-        let tmp = fm.temporaryDirectory.appendingPathComponent("jm-dl-\(job.albumId)-\(job.id.uuidString)")
+        guard job.state == .queued, !Task.isCancelled else { return }
+        let tmp = folder(job)
+        job.bytes = 0; job.donePages = 0
+        defer { persist() }
         job.state = .working
         job.phase = "获取章节列表…"
         do {
+            try checkNetwork()
             let album = try await JMClient.shared.album(id: job.albumId)
             if job.category.isEmpty { job.category = album.categoryTitle }
             let chapters: [ChapterRef] = album.chapters.isEmpty
@@ -234,7 +285,9 @@ final class DownloadManager: ObservableObject {
             var plan: [(chapter: ChapterRef, images: [String])] = []
             for ch in chapters {
                 if Task.isCancelled { throw CancellationError() }
+                try checkNetwork()
                 let cd = try await JMClient.shared.chapter(id: ch.id)
+                guard !cd.images.isEmpty else { throw JMError.badResponse }
                 plan.append((ch, cd.images))
             }
             job.totalPages = plan.reduce(0) { $0 + $1.images.count }
@@ -243,9 +296,8 @@ final class DownloadManager: ObservableObject {
                 job.phase = "没有可下载的页面"
                 return
             }
-            try? fm.removeItem(at: tmp)
             try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
-            defer { try? fm.removeItem(at: tmp) }
+
 
             var entries: [(name: String, file: URL)] = []
             var samples: [(Date, Int64)] = [(Date(), 0)]
@@ -257,6 +309,7 @@ final class DownloadManager: ObservableObject {
                 var idx = 0
                 while idx < files.count {
                     if Task.isCancelled { throw CancellationError() }
+                    try checkNetwork()
                     let batch = Array(files[idx..<min(idx + 3, files.count)])
                     let base = idx
                     let chapId = item.chapter.id
@@ -264,13 +317,14 @@ final class DownloadManager: ObservableObject {
                         for (off, file) in batch.enumerated() {
                             let pageIndex = base + off
                             group.addTask {
+                                let dest = tmp.appendingPathComponent(JMCrypto.md5Hex(chapId+"/"+file)+".png")
+                                if UIImage(contentsOfFile:dest.path) != nil { return (pageIndex,dest) }
                                 let stem = (file as NSString).deletingPathExtension
                                 let num = ImagePipe.splitNum(chapterId: chapId, stem: stem)
                                 guard let data = await ImagePipe.shared.loadPNG(
                                     path: ImagePipe.pagePath(chapterId: chapId, file: file),
                                     scrambleNum: num) else { return (pageIndex, nil) }
-                                let dest = tmp.appendingPathComponent("\(ci)-\(pageIndex).png")
-                                do { try data.write(to: dest); return (pageIndex, dest) }
+                                do { try Task.checkCancellation(); try data.write(to:dest,options:.atomic); return (pageIndex,dest) }
                                 catch { return (pageIndex, nil) }
                             }
                         }
@@ -278,6 +332,8 @@ final class DownloadManager: ObservableObject {
                         for await r in group { collected.append(r) }
                         return collected
                     }
+                    try checkNetwork()
+                    guard results.allSatisfy({ $0.1 != nil }) else { throw JMError.badResponse }
                     for (pageIndex, fileURL) in results.sorted(by: { $0.0 < $1.0 }) {
                         job.donePages += 1
                         if let fileURL {
@@ -297,159 +353,36 @@ final class DownloadManager: ObservableObject {
                         }
                     }
                     idx += batch.count
+                    objectWillChange.send()
                 }
             }
 
             if Task.isCancelled { throw CancellationError() }
             job.phase = "打包中…"
             job.speedBps = 0
-            let fileName = "\(job.albumId) - \(Self.sanitize(job.title)).pdf"
-            let dest = DownloadedStore.documents.appendingPathComponent(fileName)
-            try? fm.removeItem(at: dest)
-            try PdfWriter.write(entries: entries, to: dest)
+            let fileName = "\(Self.sanitize(job.albumId)) - \(Self.sanitize(job.title)).pdf"
+            let target = DownloadedStore.documents.appendingPathComponent(fileName)
+            let dest = fm.fileExists(atPath:target.path) ? DownloadedStore.documents.appendingPathComponent(UUID().uuidString+".pdf") : target
+            let pages = entries
+            let writer = Task.detached { try PdfWriter.write(entries:pages,to:dest) }
+            try await withTaskCancellationHandler(operation:{ try await writer.value },onCancel:{ writer.cancel() })
+            if Task.isCancelled { try? fm.removeItem(at:dest); return }
             let totalBytes = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? 0
             store.add(DownloadedRecord(albumId: job.albumId, title: job.title,
                                         chapters: plan.count, pages: entries.count,
-                                        bytes: totalBytes, fileName: fileName,
+                                        bytes: totalBytes, fileName: dest.lastPathComponent,
                                         date: Date().timeIntervalSince1970))
             store.setCategory(job.category, for: job.albumId)
+            try? fm.removeItem(at:tmp)
             job.state = .done
             job.phase = "完成"
-        } catch is CancellationError {
-            job.state = .cancelled
-            job.phase = "已取消"
         } catch {
-            if Task.isCancelled {
-                job.state = .cancelled
-                job.phase = "已取消"
+            if Task.isCancelled { return }
+            if error is OfflineLibrary.OfflineError {
+                job.state = .waiting; job.phase = "等待 Wi-Fi"
             } else {
-                job.state = .failed
-                job.phase = "下载失败，检查网络后重试"
+                job.state = .failed; job.phase = "下载失败，检查网络或空间后重试"
             }
         }
-    }
-}
-
-// MARK: - downloads screen
-
-struct DownloadsView: View {
-    @EnvironmentObject var appState: AppState
-    @EnvironmentObject var downloads: DownloadManager
-
-    private func fmtSize(_ b: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: b, countStyle: .file)
-    }
-    private func fmtSpeed(_ s: Double) -> String {
-        if s <= 0 { return "—" }
-        return ByteCountFormatter.string(fromByteCount: Int64(s), countStyle: .file) + "/s"
-    }
-
-    var embedded = false
-
-    private var listView: some View {
-        List {
-            NavigationLink("离线漫画库与任务") { OfflineView() }
-                if !downloads.jobs.isEmpty {
-                    Section("下载队列") {
-                        ForEach(downloads.jobs) { job in
-                            JobRow(job: job, fmtSpeed: fmtSpeed)
-                        }
-                    }
-                }
-                Section {
-                    if downloads.store.records.isEmpty {
-                        Text("还没有已下载的漫画\n在任意漫画详情页点「下载」就会存到这里")
-                            .foregroundColor(.secondary).font(.subheadline)
-                    } else {
-                        ForEach(downloads.store.records) { rec in
-                            HStack(spacing: 12) {
-                                RemoteImage(path: ImagePipe.coverPath(albumId: rec.albumId))
-                                    .frame(width: 40, height: 54).clipped().cornerRadius(6)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(rec.title).font(.subheadline).fontWeight(.semibold).lineLimit(2)
-                                    Text("\(rec.chapters) 话 · \(rec.pages) 页 · \(fmtSize(rec.bytes))")
-                                        .font(.caption).foregroundColor(.secondary)
-                                }
-                                Spacer()
-                                ShareLink(item: rec.fileURL) {
-                                    Image(systemName: "square.and.arrow.up").foregroundColor(accentPink)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            .padding(.vertical, 2)
-                            .background {
-                                if rec.fileURL.pathExtension.lowercased() == "pdf" {
-                                    NavigationLink(destination: LocalPdfView(url: rec.fileURL, title: rec.title)) {
-                                        EmptyView()
-                                    }
-                                    .opacity(0)
-                                }
-                            }
-                        }
-                        .onDelete { idx in
-                            for i in idx { downloads.store.delete(downloads.store.records[i]) }
-                        }
-                    }
-                } header: {
-                    Text("已下载")
-                } footer: {
-                    Text("点已下载的条目即可在 App 里直接打开阅读（PDF）；文件也保存在「文件」App → 我的 iPhone → JM Reader 里。左滑可删除。")
-                }.modifier(DockListMargin())
-            }
-            .tabMinimizeOnScroll()
-            .navigationTitle("下载管理").navigationBarTitleDisplayMode(.large)
-                                    .toolbar {
-                if downloads.jobs.contains(where: { $0.state == .done || $0.state == .failed || $0.state == .cancelled }) {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("清除记录") { downloads.clearFinished() }
-                    }
-                }
-            }
-    }
-
-    var body: some View {
-        if embedded {
-            listView
-        } else {
-            NavigationStack { listView.withDestinations() }
-        }
-    }
-}
-
-private struct JobRow: View {
-    @ObservedObject var job: DownloadJob
-    var fmtSpeed: (Double) -> String
-    @EnvironmentObject var downloads: DownloadManager
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(job.title).font(.subheadline).fontWeight(.semibold).lineLimit(1)
-                Spacer()
-                switch job.state {
-                case .queued, .working:
-                    Button("取消") { downloads.cancel(job) }.font(.caption)
-                case .done:
-                    Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
-                case .failed:
-                    Button("重试") { downloads.enqueue(albumId: job.albumId, title: job.title) }.font(.caption)
-                case .cancelled:
-                    Text("已取消").font(.caption).foregroundColor(.secondary)
-                }
-            }
-            if job.state == .working || job.state == .queued {
-                ProgressView(value: job.fraction)
-                    .tint(accentPink)
-                HStack {
-                    Text(job.phase).font(.caption).foregroundColor(.secondary).lineLimit(1)
-                    Spacer()
-                    Text("\(job.donePages)/\(job.totalPages) 页 · \(fmtSpeed(job.speedBps))")
-                        .font(.caption).foregroundColor(.secondary)
-                }
-            } else {
-                Text(job.phase).font(.caption).foregroundColor(.secondary)
-            }
-        }
-        .padding(.vertical, 2)
     }
 }

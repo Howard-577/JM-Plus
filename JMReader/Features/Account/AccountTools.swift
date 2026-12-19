@@ -112,7 +112,31 @@ struct CloudList:View {
                     MailContent(row:row)
                 } else {
                     NavigationLink { DetailView(albumId:row.id) } label: {
-                        Text(row.title.isEmpty ? row.id : row.title)
+                        HStack(spacing:12) {
+                            if kind == "album_tracking" {
+                                RemoteImage(path:ImagePipe.coverPath(albumId:row.id),targetWidth:240)
+                                    .frame(width:60,height:80).clipped().cornerRadius(8)
+                            }
+                            VStack(alignment:.leading,spacing:5) {
+                                Text(row.title.isEmpty ? row.id : row.title).font(.headline).lineLimit(2)
+                                if kind == "album_tracking" {
+                                    Text(row.body.isEmpty ? "JM "+row.id:row.body).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                            }
+                        }
+                    }.swipeActions(allowsFullSwipe:false) {
+                        if kind == "album_tracking" {
+                            Button("取消追踪",role:.destructive) {
+                                Task {
+                                    do {
+                                        if try await JMClient.shared.trackingStatus(row.id) {
+                                            try await JMClient.shared.plusWrite("album_sertracking",["id":row.id])
+                                        }
+                                        if try await JMClient.shared.trackingStatus(row.id) == false { items.removeAll { $0.id == row.id } }
+                                    } catch { errorText = "无法确认追踪状态" }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -267,7 +291,31 @@ struct ServiceTabs:View {
                                 HStack {
                                     RemoteImage(path:ImagePipe.coverPath(albumId:row.id),targetWidth:160)
                                         .frame(width:48,height:64).clipped().cornerRadius(6)
-                                    Text(row.title.isEmpty ? row.id : row.title)
+                                    HStack(spacing:12) {
+                            if kind == "album_tracking" {
+                                RemoteImage(path:ImagePipe.coverPath(albumId:row.id),targetWidth:240)
+                                    .frame(width:60,height:80).clipped().cornerRadius(8)
+                            }
+                            VStack(alignment:.leading,spacing:5) {
+                                Text(row.title.isEmpty ? row.id : row.title).font(.headline).lineLimit(2)
+                                if kind == "album_tracking" {
+                                    Text(row.body.isEmpty ? "JM "+row.id:row.body).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                            }
+                        }
+                    }.swipeActions(allowsFullSwipe:false) {
+                        if kind == "album_tracking" {
+                            Button("取消追踪",role:.destructive) {
+                                Task {
+                                    do {
+                                        if try await JMClient.shared.trackingStatus(row.id) {
+                                            try await JMClient.shared.plusWrite("album_sertracking",["id":row.id])
+                                        }
+                                        if try await JMClient.shared.trackingStatus(row.id) == false { items.removeAll { $0.id == row.id } }
+                                    } catch { errorText = "无法确认追踪状态" }
+                                }
+                            }
+                        }
                                     Spacer()
                                     Text(row.body).font(.caption).foregroundStyle(.secondary)
                                 }

@@ -120,7 +120,7 @@ struct ComicGrid: View {
                         ComicCell(comic: comic, columns: cols,
                                   selecting: true, selected: selectedIds.contains(comic.id))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).sweepCell(comic.id)
                     .onAppear { if comic.id == shown.last?.id { onLastAppear?() } }
                 } else if directDetailLinks {
                     NavigationLink { DetailView(albumId: comic.id) } label: {
@@ -1205,6 +1205,10 @@ struct FavoritesView: View {
     @State private var showLogin = false
     @State private var selecting = false
     @State private var selectedIds: Set<String> = []
+    @State private var processing = false
+    @State private var removeBatch = false
+    @State private var movingNew = false
+    @State private var batchNote = ""
     @State private var favQuery = ""
     @State private var showNewFolder = false
     @State private var newFolderName = ""
@@ -1289,7 +1293,9 @@ struct FavoritesView: View {
                     }
                     if !shownLocal.isEmpty {
                         sectionTitle(account.isLoggedIn ? "本地收藏" : "收藏")
-                        ComicGrid(items: shownLocal)
+                        ComicGrid(items: shownLocal,selecting:selecting,selectedIds:selectedIds,onToggleSelect:{ comic in
+                            if !selectedIds.insert(comic.id).inserted { selectedIds.remove(comic.id) }
+                        })
                     } else if !favQuery.isEmpty {
                         Text("没有匹配的收藏").foregroundColor(.secondary)
                             .padding(.horizontal, 16).padding(.top, 10)
@@ -1307,12 +1313,19 @@ struct FavoritesView: View {
                 .padding(.bottom, 20)
             }
             .safeAreaInset(edge: .bottom) {
-                if selecting { batchBar.modifier(DockActions()) }
+                if selecting { batchBar }
             }
+            .sweep(selecting && !processing ? batchIds:[],$selectedIds)
+            .disabled(processing)
+            .overlay { if processing { ProgressView().padding().glassSurface(Circle()) } }
+            .confirmationDialog("取消所选作品的收藏？",isPresented:$removeBatch,titleVisibility:.visible) {
+                Button("取消收藏",role:.destructive) { Task { await updateFavorites(nil) } }
+            }
+            .alert("批量操作",isPresented:Binding(get:{!batchNote.isEmpty},set:{ if !$0 { batchNote = "" } })) { Button("好") {} } message:{ Text(batchNote) }
+            .onChange(of:account.cloudFolderId) { _ in selectedIds.removeAll() }
             .tabMinimizeOnScroll()
-            .navigationTitle(profile ? "个人":"我的收藏")
-            .navigationBarTitleDisplayMode(profile ? .inline : .large)
-            .toolbar { ToolbarItem(placement:.topBarTrailing) { if !profile { ColumnButton() } } }
+            .shelfTitle(profile ? "个人":"我的收藏")
+            .toolbar { ToolbarItem(placement:.topBarTrailing) { if !profile { PickButton(active:$selecting,selection:$selectedIds) } } }
             .withDestinations()
             .sheet(isPresented: $showLogin) { LoginView() }
             .task(id: account.username) {
@@ -1334,7 +1347,7 @@ struct FavoritesView: View {
                     attempted.insert(c.id)
                 }
             }
-            .onChange(of: favQuery) { _ in cloudRenderLimit = 60 }
+            .onChange(of: favQuery) { _ in cloudRenderLimit = 60; selectedIds.removeAll() }
             .onChange(of: sortNewest) { isNewest in
                 cloudRenderLimit = 60
                 if !isNewest { Task { await account.loadAllCloud() } }
@@ -1432,44 +1445,60 @@ struct FavoritesView: View {
                         .padding(.horizontal,8).frame(minHeight:44).glassSurface(Capsule(),interactive:true)
                 }
             }
-            if account.isLoggedIn {
-                Button {
-                    selecting.toggle()
-                    if !selecting { selectedIds.removeAll() }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.down.circle").font(.caption)
-                        Text(selecting ? "取消批量" : "批量下载").font(.caption.weight(.semibold))
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 7)
-                    .glassSurface(Capsule(), interactive: true)
-                }
-                .buttonStyle(.plain)
-            }
+            ColumnButton()
         }
         .padding(.horizontal, 16).padding(.top, 14)
     }
 
-    private var batchBar: some View {
-        HStack(spacing: 12) {
-            Text("已选 \(selectedIds.count) 本")
-                .font(.subheadline.weight(.semibold))
-            Spacer()
-            Button("下载已选") { downloadSelected() }
-                .font(.subheadline.weight(.bold))
-                .foregroundColor(.white)
-                .padding(.horizontal, 16).padding(.vertical, 9)
-                .background(selectedIds.isEmpty ? Color.gray : accentPink)
-                .clipShape(Capsule())
-                .disabled(selectedIds.isEmpty)
+    private var batchItems:[Comic] {
+        CoverLayout.distinct(blockStore.visible((account.isLoggedIn ? shownCloud:[]) + shownLocal))
+    }
+    private var batchIds:[String] { batchItems.map(\.id) }
+    private var batchBar:some View {
+        PickBar(ids:batchIds,selection:$selectedIds) {
+            if account.isLoggedIn {
+                Menu {
+                    ForEach(account.displayFolders,id:\.id) { folder in
+                        Button(folder.name) { Task { await updateFavorites(folder.id) } }
+                            .disabled(folder.id == account.cloudFolderId || folder.id.hasPrefix("pending-"))
+                    }
+                    Button("新建并移入") { newFolderName = ""; movingNew = true; showNewFolder = true }
+                } label:{ Label("移动到收藏夹",systemImage:"folder") }
+            }
+            Button(action:downloadSelected) { Label("下载",systemImage:"arrow.down.circle") }
+            Button(role:.destructive) { removeBatch = true } label:{ Label("取消收藏",systemImage:"star.slash") }
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .glassSurface(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .padding(.horizontal, CoverLayout.margin).padding(.bottom, 6)
+    }
+    private func updateFavorites(_ folder:String?) async {
+        guard !processing else { return }
+        processing = true
+        defer { processing = false }
+        let cloud = Set(account.isLoggedIn ? shownCloud.map(\.id):[])
+        let user = account.username
+        for comic in batchItems where selectedIds.contains(comic.id) {
+            guard user == account.username else { break }
+            do {
+                if cloud.contains(comic.id) {
+                    if let folder {
+                        try await JMClient.shared.favoriteFolderMove(albumId:comic.id,folderId:folder)
+                        await account.applyFolderMove(aid:comic.id,toFolder:folder)
+                    } else {
+                        guard try await JMClient.shared.toggleFavorite(albumId:comic.id) == false else { continue }
+                        account.applyCloudRemoval(aid:comic.id)
+                    }
+                } else {
+                    guard folder == nil, library.isFavorite(comic.id) else { continue }
+                    library.toggleFavorite(comic)
+                }
+                selectedIds.remove(comic.id)
+            } catch { continue }
+        }
+        if selectedIds.isEmpty { selecting = false }
+        else { batchNote = "未处理 \(selectedIds.count) 本，已保留选择。仅账号收藏可移动，请检查网络或收藏状态。" }
     }
 
     private func downloadSelected() {
-        for comic in shownCloud where selectedIds.contains(comic.id) {
+        for comic in batchItems where selectedIds.contains(comic.id) {
             downloads.enqueue(albumId: comic.id, title: comic.name, category: comic.categoryTitle)
         }
         selecting = false
@@ -1500,6 +1529,7 @@ struct FavoritesView: View {
                     }
                 }
                 Button {
+                    movingNew = false
                     newFolderName = ""
                     showNewFolder = true
                 } label: {
@@ -1519,7 +1549,16 @@ struct FavoritesView: View {
         .padding(.top, 12)
         .alert("新建收藏夹", isPresented: $showNewFolder) {
             TextField("收藏夹名称", text: $newFolderName)
-            Button("创建") { Task { await account.createFolder(name: newFolderName) } }
+            Button("创建") { Task {
+                let name = newFolderName.trimmingCharacters(in:.whitespacesAndNewlines)
+                let before = Set(account.displayFolders.map(\.id))
+                await account.createFolder(name:name)
+                if movingNew {
+                    if let folder = account.displayFolders.first(where:{ $0.name == name && !before.contains($0.id) && !$0.id.hasPrefix("pending-") }) {
+                        await updateFavorites(folder.id)
+                    } else { batchNote = "暂未确认新收藏夹，未移动作品" }
+                }
+            } }
             Button("取消", role: .cancel) {}
         }
         .confirmationDialog("删除收藏夹「\(folderToDelete?.name ?? "")」？",
@@ -1653,7 +1692,7 @@ struct DetailView: View {
                 VStack {
                     downloadButton(d)
                     OfflinePicker(album:d)
-                }.toolbar { Button("完成") { downloadOptions = false } }
+                }
             }
         }
     }
@@ -1900,7 +1939,7 @@ struct DetailView: View {
             Button {
                 downloads.enqueue(albumId: d.id, title: d.name, category: d.categoryTitle)
             } label: {
-                Label("下载全本", systemImage: "arrow.down.circle")
+                Label("下载整本 PDF", systemImage: "arrow.down.circle")
                     .font(.headline).foregroundColor(accentPink)
                     .frame(maxWidth: .infinity).padding(.vertical, 12)
                     .background(Color.white.opacity(0.08)).cornerRadius(12)
@@ -2793,13 +2832,19 @@ struct HistoryProgress:View {
         let name = raw.trimmingCharacters(in:.whitespacesAndNewlines)
         let title = (album ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
         guard !name.isEmpty, name != title else { return "单话" }
-        guard !title.isEmpty, name.hasPrefix(title) else { return name }
-        let suffix = String(name.dropFirst(title.count)).trimmingCharacters(in:.whitespaces)
-        if let number = Int(suffix),number > 0 { return "第 \(number) 话" }
-        return suffix.isEmpty ? name : suffix
+        let trim = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+        let base = title.trimmingCharacters(in:trim)
+        if !base.isEmpty, name.hasPrefix(base) {
+            let suffix = String(name.dropFirst(base.count)).trimmingCharacters(in:trim)
+            if let number = Int(suffix),number > 0 { return "第 \(number) 话" }
+            if suffix.isEmpty { return "单话" }
+            if suffix.hasPrefix("第") { return suffix }
+        }
+        return name
     }
 
     static func relative(_ ts:Double,now:Date = Date()) -> String {
+        if now.timeIntervalSince1970-ts < 60 { return "刚刚" }
         let f = RelativeDateTimeFormatter()
         f.locale = Locale(identifier:"zh_Hans_CN")
         f.dateTimeStyle = .numeric
@@ -2811,7 +2856,7 @@ struct HistoryProgress:View {
         let progress = Text("看到第 \(page+1) 页").monospacedDigit()
         ViewThatFits(in:.horizontal) {
             HStack(spacing:4) {
-                Text(chapter).lineLimit(1).truncationMode(.middle).frame(minWidth:36,idealWidth:48,maxWidth:.infinity,alignment:.leading)
+                Text(chapter).lineLimit(1).truncationMode(.middle)
                 Text("·")
                 progress.fixedSize().layoutPriority(1)
             }
@@ -2847,9 +2892,6 @@ struct HistoryView: View {
 
     var body: some View {
         Group {
-            if selecting {
-                HistorySelection(rows:entries.map { ($0.id,$0.entry.albumName ?? $0.id) },selected:$selected)
-            } else {
             List {
             ForEach(entries) { item in
                 HStack {
@@ -2867,6 +2909,7 @@ struct HistoryView: View {
                     )
                 } label: {
                     HStack(spacing: 12) {
+                        if selecting { PickCircle(picked:selected.contains(item.id)).transition(.move(edge:.leading).combined(with:.opacity)) }
                         RemoteImage(path: ImagePipe.coverPath(albumId: item.albumId), targetWidth: 200)
                             .frame(width: 46, height: 61)
                             .clipped()
@@ -2887,10 +2930,10 @@ struct HistoryView: View {
                 if !selecting { Button { detailRow = item } label: {
                     Image(systemName:"info.circle").frame(width:44,height:44)
                 }.buttonStyle(.borderless).accessibilityLabel("作品详情") }
-                }.tag(item.id)
+                }.sweepCell(item.id)
                 .swipeActions(edge: .trailing) {
                     Button(role: .destructive) {
-                        library.removeHistory([item.id],erase:false)
+                        if !selecting { library.removeHistory([item.id],erase:false) }
                     } label: {
                         Label("删除", systemImage: "trash")
                     }
@@ -2901,10 +2944,9 @@ struct HistoryView: View {
         .navigationDestination(isPresented:Binding(get:{ detailRow != nil },set:{ if !$0 { detailRow = nil } })) {
             if let item = detailRow { DetailView(albumId:item.albumId) }
         }
-            }
         }
-        .navigationTitle(shelfMode ? "最近阅读":"观看历史")
-        .navigationBarTitleDisplayMode(shelfMode ? .large : .inline)
+        .sweep(selecting ? entries.map(\.id):[],$selected)
+        .shelfTitle(shelfMode ? "最近阅读":"观看历史")
         .fullScreenCover(item: $readerRoute) { route in
             ReaderView(route: route)
         }
@@ -2912,18 +2954,14 @@ struct HistoryView: View {
         .onChange(of:query) { _ in selected.removeAll() }
         .toolbar {
             ToolbarItem(placement:.topBarTrailing) {
-                Button(selecting ? "完成":"选择") { selected.removeAll(); selecting.toggle() }
+                PickButton(active:$selecting,selection:$selected)
             }
         }
         .safeAreaInset(edge:.bottom) {
             if selecting {
-                HStack {
-                    Button("全选") { selected = Set(entries.map(\.id)) }
-                    Button("反选") { selected = Set(entries.map(\.id)).subtracting(selected) }
-                    Button("取消选择") { selected.removeAll() }
-                    Spacer()
-                    Button("移除 \(selected.count)",role:.destructive) { showClearConfirm = true }.disabled(selected.isEmpty)
-                }.padding().background(.regularMaterial).modifier(DockActions())
+                PickBar(ids:entries.map(\.id),selection:$selected) {
+                    Button(role:.destructive) { showClearConfirm = true } label:{ Label("移除",systemImage:"trash") }
+                }
             }
         }
         .confirmationDialog("如何处理所选记录？",isPresented:$showClearConfirm,titleVisibility:.visible) {
@@ -2957,6 +2995,13 @@ struct ChapterDirectory:View {
     let chapters:[ChapterRef]
     let current:String?
     var selected:Set<String>? = nil
+    var picks:Binding<Set<String>>? = nil
+    var blocked:Set<String> = []
+    private var dragIDs:[String] {
+        guard picks != nil else { return [] }
+        let visible = chapters.indices.filter { chapters.count <= 10 || opened.contains($0/10*10) }.map { chapters[$0].id }
+        return descending ? Array(visible.reversed()):visible
+    }
     let choose:(ChapterRef)->Void
     @ObservedObject private var library = OfflineLibrary.shared
     @State private var opened = Set<Int>()
@@ -2989,10 +3034,16 @@ struct ChapterDirectory:View {
                     }.frame(minHeight:44).contentShape(Rectangle())
                 }
             }
+            if let picks, opened.contains(start) {
+                let keys = Set(indices.map { chapters[$0].id }).subtracting(blocked)
+                Button(keys.isSubset(of:picks.wrappedValue) ? "取消本组":"选择本组") {
+                    picks.wrappedValue = keys.isSubset(of:picks.wrappedValue) ? picks.wrappedValue.subtracting(keys):picks.wrappedValue.union(keys)
+                }.disabled(keys.isEmpty)
+            }
             if opened.contains(start) || chapters.count <= 10 {
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:155))],alignment:.leading) {
                     ForEach(descending ? Array(indices.reversed()) : indices,id:\.self) { i in
-                        cell(chapters[i]).id(chapters[i].id)
+                        cell(chapters[i]).disabled(blocked.contains(chapters[i].id)).sweepCell(chapters[i].id)
                     }
                 }
             }
@@ -3015,9 +3066,9 @@ struct ChapterDirectory:View {
             .background(marked ? accentPink.opacity(0.15) : Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
         }.buttonStyle(.plain)
         .contextMenu {
-            Button(seen ? "标为未读":"标为已读") {
+            if picks == nil { Button(seen ? "标为未读":"标为已读") {
                 history.updateJournal { if seen { $0.read.remove(ch.id) } else { $0.read.insert(ch.id) } }
-            }
+            } }
         }
     }
     var body:some View {
@@ -3041,7 +3092,7 @@ struct ChapterDirectory:View {
                             Divider()
                         }
                     }
-                }
+                }.sweep(dragIDs,picks ?? .constant([]))
             }.padding(.horizontal)
             .onAppear { locate(chapters.firstIndex(where:{$0.id == current}) ?? 0,proxy) }
             .onChange(of:current) { id in locate(chapters.firstIndex(where:{$0.id == id}) ?? 0,proxy) }
@@ -3074,72 +3125,6 @@ private struct RecentStrip:View {
         }.padding(.bottom,14)
         .fullScreenCover(item:$route) { ReaderView(route:$0) }
         .navigationDestination(isPresented:Binding(get:{ !detail.isEmpty },set:{ if !$0 { detail = "" } })) { DetailView(albumId:detail) }
-    }
-}
-
-private struct HistorySelection:View {
-    let rows:[(String,String)]
-    @Binding var selected:Set<String>
-    @State private var first:Int?
-    @State private var end = 0
-    @State private var base = Set<String>()
-    @State private var direction = 0
-    @State private var offset:CGFloat = 0
-    private let height:CGFloat = 62
-    private func index(_ y:CGFloat) -> Int {
-        max(0,min(rows.count-1,Int((y-offset)/height)))
-    }
-    private func update(_ i:Int) {
-        guard let start = first, rows.indices.contains(start), rows.indices.contains(i) else { return }
-        end = i
-        let range = rows[min(i,start)...max(i,start)].map { $0.0 }
-        selected = base.contains(rows[start].0) ? base.subtracting(range) : base.union(range)
-    }
-    var body:some View {
-        ScrollViewReader { proxy in
-            GeometryReader { geo in
-                DockScroll {
-                    LazyVStack(spacing:0) {
-                        ForEach(rows.indices,id:\.self) { i in
-                            let item = rows[i]
-                            Button {
-                                if !selected.insert(item.0).inserted { selected.remove(item.0) }
-                            } label: {
-                                HStack {
-                                    Image(systemName:selected.contains(item.0) ? "checkmark.circle.fill":"circle")
-                                        .frame(width:52)
-                                    Text(item.1).lineLimit(2).foregroundStyle(.primary)
-                                    Spacer()
-                                }.frame(height:height).contentShape(Rectangle())
-                            }.id(i)
-                        }
-                    }
-                    .background(GeometryReader { g in
-                        let y = g.frame(in:.named("selectHistory")).minY
-                        Color.clear.onAppear { offset = y }.onChange(of:y) { offset = $0 }
-                    })
-                }
-                .overlay(alignment:.leading) {
-                    Color.clear.frame(width:52).contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance:0).onChanged { v in
-                            guard !rows.isEmpty else { return }
-                            if first == nil { base = selected; first = index(v.startLocation.y) }
-                            update(index(v.location.y))
-                            direction = v.location.y < 32 ? -1 : v.location.y > geo.size.height-32 ? 1 : 0
-                        }.onEnded { _ in first = nil; direction = 0 })
-                }
-                .coordinateSpace(name:"selectHistory")
-                .task(id:direction) {
-                    while direction != 0 && first != nil {
-                        do { try await Task.sleep(nanoseconds:160_000_000) } catch { return }
-                        let n = end+direction
-                        guard rows.indices.contains(n) else { return }
-                        update(n)
-                        proxy.scrollTo(n,anchor:direction > 0 ? .bottom : .top)
-                    }
-                }
-            }
-        }
     }
 }
 

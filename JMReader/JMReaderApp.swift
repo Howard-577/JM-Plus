@@ -290,7 +290,7 @@ private struct SettingsHub:View {
                             }
                         }
                         Toggle("自动签到",isOn:$checkIn)
-                        Text("JMReader Plus · 0.7.3 (117)").foregroundStyle(.secondary)
+                        Text("JMReader Plus · 0.8.0 (118)").foregroundStyle(.secondary)
                     }.modifier(DockListMargin()).frame(width:270)
                     Divider()
                     NavigationStack { panel.withDestinations() }.id(choice)
@@ -314,7 +314,7 @@ private struct DockProbe:UIViewRepresentable {
 @MainActor enum RotationCheck {
     private static var events = [String]()
     static var report:String {
-        (["JMReader 0.7.3 (117) iPadOS \(UIDevice.current.systemVersion)"] + events).joined(separator:"\n")
+        (["JMReader 0.8.0 (118) iPadOS \(UIDevice.current.systemVersion)"] + events).joined(separator:"\n")
     }
     static func sample(_ reason:String,hidden:Bool,tab:Int) {
         guard let window = bar?.window ?? UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene}).first(where:{$0.activationState == .foregroundActive})?.windows.first(where:{$0.isKeyWindow}) else { return }
@@ -359,4 +359,105 @@ private struct DockProbe:UIViewRepresentable {
         log("finished")
     }
     #endif
+}
+
+enum SweepSelection {
+    static func range(_ ids:[String], _ original:Set<String>, _ first:String, _ last:String) -> Set<String> {
+        guard let a = ids.firstIndex(of:first), let b = ids.firstIndex(of:last) else { return original }
+        let span = ids[min(a,b)...max(a,b)]
+        return original.contains(first) ? original.subtracting(span) : original.union(span)
+    }
+}
+private struct SweepFrames:PreferenceKey {
+    static var defaultValue:[String:CGRect] { [:] }
+    static func reduce(value:inout [String:CGRect],nextValue:()->[String:CGRect]) { value.merge(nextValue()){ _,b in b } }
+}
+private struct SweepModifier:ViewModifier {
+    let ids:[String]
+    @Binding var selection:Set<String>
+    @State private var frames:[String:CGRect] = [:]
+    @State private var start:String?
+    @State private var original = Set<String>()
+    @State private var point = CGPoint.zero
+    @GestureState private var dragging = false
+    func hit(_ p:CGPoint)->String? { frames.first { $0.value.contains(p) }?.key }
+    func apply() {
+        guard let start, let end = hit(point) else { return }
+        let next = SweepSelection.range(ids,original,start,end)
+        if selection != next { selection = next }
+    }
+    func body(content:Content)->some View {
+        let gesture = LongPressGesture(minimumDuration:0.16).sequenced(before:DragGesture(minimumDistance:0,coordinateSpace:.global))
+            .updating($dragging) { _,v,_ in v = true }
+            .onChanged { phase in
+                guard case .second(true,let value?) = phase else { return }
+                if start == nil { original = selection; start = hit(value.startLocation) }
+                point = value.location
+                apply()
+            }
+        return ScrollViewReader { proxy in
+            content.onPreferenceChange(SweepFrames.self) { if !ids.isEmpty { frames = $0 } }
+                .simultaneousGesture(gesture,including:ids.isEmpty ? .subviews:.all)
+                .onChange(of:dragging) { if !$0 { start = nil } }
+                .background(GeometryReader { geo in
+                    Color.clear.task(id:start) {
+                        guard start != nil else { return }
+                        while !Task.isCancelled {
+                            do { try await Task.sleep(nanoseconds:140_000_000) } catch { return }
+                            let rect = geo.frame(in:.global)
+                            let direction = point.y < rect.minY+55 ? -1 : point.y > rect.maxY-80 ? 1 : 0
+                            guard direction != 0 else { continue }
+                            let visible = ids.indices.filter { i in frames[ids[i]].map { rect.contains($0) } ?? false }
+                            guard let i = direction > 0 ? visible.last:visible.first, ids.indices.contains(i+direction) else { continue }
+                            proxy.scrollTo(ids[i+direction],anchor:direction > 0 ? .bottom:.top)
+                            if let start { selection = SweepSelection.range(ids,original,start,ids[i+direction]) }
+                        }
+                    }
+                })
+        }
+    }
+}
+extension View {
+    func sweepCell(_ id:String) -> some View {
+        background(GeometryReader { geo in Color.clear.preference(key:SweepFrames.self,value:[id:geo.frame(in:.global)]) }).id(id)
+    }
+    func sweep(_ ids:[String],_ selection:Binding<Set<String>>) -> some View {
+        modifier(SweepModifier(ids:ids,selection:selection))
+    }
+    func shelfTitle(_ title:String) -> some View {
+        navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.principal) { Text(title).font(.title2.bold()).lineLimit(1) } }
+    }
+}
+struct PickButton:View {
+    @Binding var active:Bool
+    @Binding var selection:Set<String>
+    var body:some View {
+        Button { withAnimation(.easeInOut(duration:0.22)) { selection.removeAll(); active.toggle() } } label:{
+            Label(active ? "完成":"选择",systemImage:active ? "checkmark.circle.fill":"checkmark.circle")
+        }.labelStyle(.iconOnly)
+    }
+}
+struct PickCircle:View {
+    let picked:Bool
+    var body:some View {
+        Image(systemName:picked ? "checkmark.circle.fill":"circle").font(.title2)
+            .foregroundStyle(picked ? accentPink:Color.secondary).background(.background,in:Circle()).allowsHitTesting(false)
+    }
+}
+struct PickBar<Actions:View>:View {
+    let ids:[String]
+    @Binding var selection:Set<String>
+    @ViewBuilder let actions:()->Actions
+    var body:some View {
+        HStack(spacing:16) {
+            Menu("已选 \(selection.count)") {
+                Button("全选") { selection = Set(ids) }
+                Button("反选") { selection = Set(ids).subtracting(selection) }
+                Button("取消选择") { selection.removeAll() }
+            }
+            Spacer()
+            Group { actions() }.disabled(selection.isEmpty).labelStyle(.iconOnly)
+        }.padding(.horizontal,20).frame(minHeight:52).glassSurface(Capsule()).padding(8).modifier(DockActions())
+    }
 }

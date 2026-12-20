@@ -162,6 +162,8 @@ final class OfflineLibrary:ObservableObject {
                     }
                     try Task.checkCancellation()
                     row.state = "完成"
+                    let id = row.album
+                    Task { _ = await AlbumArtwork.load(id) }
                 } catch {
                     if Task.isCancelled { return }
                     row.state = (error as? OfflineError)?.rawValue ?? "失败"
@@ -239,7 +241,7 @@ struct OfflinePicker:View {
                 Button("下载 \(picks.wrappedValue.count)") {
                     store.enqueue(album,chapters.filter { picks.wrappedValue.contains($0.id) })
                     dismiss()
-                }.disabled(picks.wrappedValue.isEmpty)
+                }.disabled(picks.wrappedValue.isEmpty).accessibilityIdentifier("download-\(picks.wrappedValue.count)")
             }
         }
     }
@@ -266,26 +268,37 @@ struct OfflineBook:Identifiable {
 }
 private func diskLabel(_ bytes:Int64)->String { ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file) }
 
+enum AlbumArtwork {
+    static func load(_ id:String) async -> UIImage? {
+        let dir = OfflineLibrary.root.appendingPathComponent("Covers")
+        let url = dir.appendingPathComponent(JMCrypto.md5Hex(id)+".png")
+        if let local = UIImage(contentsOfFile:url.path) { return local }
+        guard let image = await ImagePipe.shared.load(path:ImagePipe.coverPath(albumId:id)) else { return nil }
+        try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        try? image.pngData()?.write(to:url,options:.atomic)
+        return image
+    }
+}
 private struct OfflineCover:View {
     let book:OfflineBook
     @State private var thumb:UIImage?
     var body:some View {
-        Color.clear.aspectRatio(0.75,contentMode:.fit).overlay {
+        Color.secondary.opacity(0.08).aspectRatio(0.75,contentMode:.fit).overlay {
             if let thumb { Image(uiImage:thumb).resizable().scaledToFill() }
-            else { RemoteImage(path:ImagePipe.coverPath(albumId:book.id),targetWidth:400) }
+            else { Image(systemName:"book.closed").foregroundStyle(.secondary) }
         }.clipped().cornerRadius(CoverLayout.radius).task(id:book.id) {
-            let b = book
-            thumb = await Task.detached(priority:.utility) { () -> UIImage? in
-                if let row = b.rows.first, let page = row.pages.first,
-                   let image = UIImage(contentsOfFile:row.url(page).path)?.preparingThumbnail(of:CGSize(width:400,height:540)) { return image }
-                if let url = b.pdf?.fileURL { return PDFDocument(url:url)?.page(at:0)?.thumbnail(of:CGSize(width:400,height:540),for:.mediaBox) }
-                return nil
-            }.value
+            thumb = await AlbumArtwork.load(book.id)
         }
     }
 }
 
 struct OfflineShelf:View {
+    @AppStorage("plus.autoGrid") private var autoGrid = true
+    @EnvironmentObject private var appState:AppState
+    private var layout:[GridItem] {
+        autoGrid ? [GridItem(.adaptive(minimum:145),spacing:CoverLayout.gutter)] :
+            Array(repeating:GridItem(.flexible(),spacing:CoverLayout.gutter),count:max(1,appState.gridColumns))
+    }
     @ObservedObject private var store = OfflineLibrary.shared
     @EnvironmentObject private var downloads:DownloadManager
     @EnvironmentObject private var library:LibraryStore
@@ -362,7 +375,7 @@ struct OfflineShelf:View {
                         NavigationLink("查看下载任务") { DownloadsView(embedded:true) }
                     }.padding(.top,90)
                 }
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:145),spacing:CoverLayout.gutter)],alignment:.leading,spacing:CoverLayout.row) {
+                LazyVGrid(columns:layout,alignment:.leading,spacing:CoverLayout.row) {
                     ForEach(shown) { book in card(book) }
                 }.padding(CoverLayout.margin)
             }.sweep(picking ? ids:[],$chosen)
@@ -512,7 +525,7 @@ struct DownloadsView:View {
     }
     private func cell(_ t:Transfer)->some View {
         HStack {
-            if picking { PickCircle(picked:chosen.contains(t.id)) }
+
             VStack(alignment:.leading,spacing:5) {
                 Text(t.name).lineLimit(2)
                 Text(t.detail).font(.caption).foregroundStyle(.secondary)
@@ -528,9 +541,7 @@ struct DownloadsView:View {
                     }.frame(width:34,height:34).frame(width:44,height:44)
                 }.buttonStyle(.borderless).accessibilityLabel(t.active ? "暂停":"继续或重试")
             }
-        }.frame(minHeight:48).contentShape(Rectangle()).onTapGesture {
-            if picking && !chosen.insert(t.id).inserted { chosen.remove(t.id) }
-        }.sweepCell(t.id)
+        }.frame(minHeight:48).contentShape(Rectangle())
     }
     var body:some View {
         let all = downloads.jobs.map(Transfer.init) + store.rows.filter { $0.cleared != true || $0.state != "完成" }.sorted { $0.sort < $1.sort }.map(Transfer.init)
@@ -539,7 +550,7 @@ struct DownloadsView:View {
         let visible = albums.filter { !collapsed.contains($0) }.flatMap { groups[$0] ?? [] }
         let ids = visible.map(\.id)
         let picks = visible.filter { chosen.contains($0.id) }
-        List {
+        List(selection:picking ? $chosen:nil) {
             Picker("筛选",selection:$filter) {
                 ForEach(["全部","进行中","等待","异常","完成"],id:\.self) { Text($0) }
             }.pickerStyle(.segmented)
@@ -548,7 +559,7 @@ struct DownloadsView:View {
             ForEach(albums,id:\.self) { album in
                 let list = groups[album] ?? []
                 Section {
-                    if !collapsed.contains(album) { ForEach(list) { t in cell(t) } }
+                    if !collapsed.contains(album) { ForEach(list) { t in cell(t).tag(t.id) } }
                 } header:{
                     Button { if !collapsed.insert(album).inserted { collapsed.remove(album) } } label:{
                         HStack {
@@ -559,12 +570,12 @@ struct DownloadsView:View {
                 }
             }
             DockListTail()
-        }.sweep(picking ? ids:[],$chosen).navigationTitle("下载任务").navigationBarTitleDisplayMode(.inline)
+        }.environment(\.editMode,.constant(picking ? .active:.inactive)).navigationTitle("下载任务").navigationBarTitleDisplayMode(.inline)
         .onChange(of:ids) { chosen.formIntersection($0) }
         .toolbar {
             ToolbarItemGroup(placement:.topBarTrailing) {
                 Menu {
-                    Button("清除已完成记录，保留文件") { for t in all where t.finished { forget(t) } }
+                    Button("清除记录") { for t in all where t.finished { forget(t) } }
                     Button("全部暂停") { for t in all where t.active { change(t,true) } }
                     Button("全部继续") { for t in all where t.filter == "等待" { change(t,false) } }
                 } label:{ Label("管理",systemImage:"ellipsis.circle") }

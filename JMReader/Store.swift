@@ -446,6 +446,8 @@ final class AccountStore: ObservableObject {
 
     func deleteFolder(id: String) async {
         guard id != "0" else { return }
+        guard let data = try? await JMClient.shared.favorites(page:1,folderId:id) else { folderNotice = "无法检查收藏夹"; return }
+        guard data.total == 0 && data.items.isEmpty else { folderNotice = "请先清空收藏夹"; return }
         // Optimistic removal, same stale-read problem as create. The
         // tombstone keeps later (stale) server lists from bringing
         // the folder back — see noteFolders.
@@ -474,41 +476,74 @@ final class AccountStore: ObservableObject {
         }
     }
 
-    private func refreshFolderList() async {
+    func setFavorite(_ comic:Comic,_ desired:Bool) async throws {
+        let owner = username
+        guard isLoggedIn, pendingChanges.insert(comic.id).inserted else { throw JMError.badResponse }
+        defer { pendingChanges.remove(comic.id) }
+        let state = try await JMClient.shared.album(id:comic.id)
+        guard owner == username, state.id == comic.id else { throw JMError.badResponse }
+        if state.isFavorite != desired {
+            do {
+                let result = try await JMClient.shared.toggleFavorite(albumId:comic.id)
+                guard result == desired else { throw JMError.badResponse }
+            } catch {
+                guard owner == username, let actual = try? await JMClient.shared.album(id:comic.id),
+                      actual.id == comic.id, actual.isFavorite == desired else { throw error }
+            }
+        }
+        guard owner == username else { throw JMError.badResponse }
+        if desired { applyCloudAddition(comic) } else { applyCloudRemoval(aid:comic.id) }
+    }
+    private var pendingChanges = Set<String>()
+    func refreshFolderList() async {
         if let res = try? await JMClient.shared.favorites(page: 1, folderId: cloudFolderId) {
             noteFolders(res.folders)
         }
     }
 
     func moveFavorite(aid: String, toFolder: String) async {
-        guard !toFolder.hasPrefix("pending-") else { return }
-        do {
-            try await JMClient.shared.favoriteFolderMove(albumId: aid, folderId: toFolder)
-            await applyFolderMove(aid: aid, toFolder: toFolder)
-        } catch { /* keep state */ }
+        do { try await assign(aid,to:toFolder) }
+        catch { folderNotice = "未能确认收藏夹归属，请刷新" }
     }
 
-    /// After a move: drop the comic from every cached list except the
-    /// target's, and invalidate the target so it refetches.
-    func applyFolderMove(aid: String, toFolder: String) async {
-        if toFolder != "0" { clearAddedFav(aid) }
-        if toFolder != "0", cloudFavorites.contains(where: { $0.id == aid }) {
-            cloudFavorites.removeAll { $0.id == aid }
-            cloudTotal = max(0, cloudTotal - 1)
-            syncFavoritesCount(cloudTotal)
-            persistCloudSnapshot()
+    @Published var folderNotice = ""
+    func rename(_ id:String,name:String) async {
+        let clean = name.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !clean.isEmpty,id != "0",!id.hasPrefix("pending-") else { return }
+        do {
+            try await JMClient.shared.renameFolder(id,name:clean)
+            await refreshFolderList()
+            if !cloudFolders.contains(where:{$0.id == id && $0.name == clean}) { folderNotice = "云端暂未确认新名称，请刷新后查看" }
+        } catch { folderNotice = "重命名失败" }
+    }
+    func membership(_ id:String,in folder:String) async throws -> Bool {
+        let owner = username
+        var page = 1
+        var seen = Set<String>()
+        while true {
+            try Task.checkCancellation()
+            let r = try await JMClient.shared.favorites(page:page,folderId:folder)
+            guard owner == username else { throw JMError.badResponse }
+            if r.items.contains(where:{$0.id == id}) { return true }
+            let prior = seen.count
+            seen.formUnion(r.items.map(\.id))
+            if seen.count >= r.total && r.total > 0 || r.items.isEmpty && seen.count >= r.total { return false }
+            guard seen.count > prior else { throw JMError.badResponse }
+            page += 1
         }
-        for key in Array(folderItems.keys) where key != toFolder {
-            folderItems[key]?.removeAll { $0.id == aid }
-            if let items = folderItems[key] { folderTotals[key] = items.count }
-        }
-        if toFolder != "0" {
-            folderItems[toFolder] = nil; folderTotals[toFolder] = nil; folderPages[toFolder] = nil
-            if cloudFolderId == toFolder { await loadFolderPage() }
-        } else if cloudFolderId == "0" {
-            // Moved back to the default folder: a front-reconcile picks it up.
-            await reconcileCloudCache()
-        }
+    }
+    func applyFolderMove(aid:String,toFolder:String) async {
+        // Invalidate custom views only. The default list is owned by the server.
+        folderItems.removeAll(); folderTotals.removeAll(); folderPages.removeAll(); folderBulkDone.removeAll()
+        if cloudFolderId != "0" { await loadFolderPage(reset:true) }
+    }
+    func assign(_ id:String,to folder:String) async throws {
+        let owner = username
+        guard isLoggedIn,folder != "0" else { throw JMError.badResponse }
+        try await JMClient.shared.favoriteFolderMove(albumId:id,folderId:folder)
+        guard owner == username else { throw JMError.badResponse }
+        await applyFolderMove(aid:id,toFolder:folder)
+        guard try await membership(id,in:folder) else { throw JMError.badResponse }
     }
 
     /// After a favorite addition: clear any removal tombstone and prepend

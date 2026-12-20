@@ -274,10 +274,13 @@ final class JMClient {
         _ = try await postForm("favorite_folder", fields: ["type": "del", "folder_id": folderId])
     }
 
-    /// A comic lives in exactly one folder; moving reassigns it.
+    func renameFolder(_ id:String,name:String) async throws {
+        _ = try await postForm("favorite_folder",fields:["type":"edit","folder_id":id,"folder_name":name],retryable:false)
+    }
+    // Re-read membership after assignment. Folder zero is a query scope.
     func favoriteFolderMove(albumId: String, folderId: String) async throws {
-        _ = try await postForm("favorite_folder",
-                               fields: ["type": "move", "folder_id": folderId, "aid": albumId])
+        guard folderId != "0", !folderId.isEmpty, !folderId.hasPrefix("pending-") else { throw JMError.badResponse }
+        _ = try await postForm("favorite_folder",fields:["type":"move","folder_id":folderId,"aid":albumId],retryable:false)
     }
 
     /// The favorite endpoint is a TOGGLE (verified live 2026-11-05):

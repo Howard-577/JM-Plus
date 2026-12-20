@@ -4,15 +4,26 @@ final class RotationTests:XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--sweep-test"]
         app.launch()
-        let first = app.buttons["slot-3"]
-        let last = app.buttons["slot-8"]
-        XCTAssertTrue(last.waitForExistence(timeout:8))
-        first.press(forDuration:0.45,thenDragTo:last)
-        XCTAssertTrue(app.staticTexts["picked-6"].waitForExistence(timeout:3),app.debugDescription)
-        last.press(forDuration:0.45,thenDragTo:first)
-        XCTAssertTrue(app.staticTexts["picked-0"].waitForExistence(timeout:3),app.debugDescription)
-        app.staticTexts["line-1"].press(forDuration:0.45,thenDragTo:app.staticTexts["line-5"])
-        XCTAssertTrue(app.staticTexts["picked-5"].waitForExistence(timeout:3),app.debugDescription)
+        let elements = app.descendants(matching:.any)
+        func node(_ id:String)->XCUIElement { elements.matching(identifier:id).firstMatch }
+        func drag(_ a:XCUIElement,_ b:XCUIElement,_ x:CGFloat = 0.5) {
+            XCTAssertTrue(a.waitForExistence(timeout:6),app.debugDescription)
+            XCTAssertTrue(b.waitForExistence(timeout:6),app.debugDescription)
+            let offset = CGVector(dx:x,dy:0.5)
+            a.coordinate(withNormalizedOffset:offset).press(forDuration:0,thenDragTo:b.coordinate(withNormalizedOffset:offset))
+        }
+        app.buttons["chapter-test"].firstMatch.tap()
+        drag(node("chapter-0"),node("chapter-2"))
+        XCTAssertTrue(node("download-3").waitForExistence(timeout:3),app.debugDescription)
+        drag(node("chapter-2"),node("chapter-0"))
+        XCTAssertTrue(node("download-0").waitForExistence(timeout:3),app.debugDescription)
+        app.terminate(); app.launch()
+        app.buttons["history-test"].firstMatch.tap()
+        node("pick-mode").tap()
+        sleep(1)
+        let rows = app.cells
+        drag(rows.element(boundBy:0),rows.element(boundBy:4),0.035)
+        XCTAssertTrue(node("picked-5").waitForExistence(timeout:3),app.debugDescription)
     }
     @MainActor func testRotation() {
         let app = XCUIApplication()

@@ -17,7 +17,10 @@ struct JMReaderApp: App {
             if ProcessInfo.processInfo.arguments.contains("--plus-smoke") {
                 Text("JMReader Plus").task { SmokeCheck.run() }
             } else if ProcessInfo.processInfo.arguments.contains("--sweep-test") {
-                SweepFixture()
+                NavigationStack { TestShelf().withDestinations() }
+                    .environmentObject(library).environmentObject(account).environmentObject(downloads)
+                    .environmentObject(appState).environmentObject(blockStore).environmentObject(localBooks)
+                    .environmentObject(readingStats).environmentObject(history)
             } else { mainTabs }
             #else
             mainTabs
@@ -292,7 +295,7 @@ private struct SettingsHub:View {
                             }
                         }
                         Toggle("自动签到",isOn:$checkIn)
-                        Text("JMReader Plus · 0.8.0 (118)").foregroundStyle(.secondary)
+                        Text("JMReader Plus · 0.8.1 (119)").foregroundStyle(.secondary)
                     }.modifier(DockListMargin()).frame(width:270)
                     Divider()
                     NavigationStack { panel.withDestinations() }.id(choice)
@@ -316,7 +319,7 @@ private struct DockProbe:UIViewRepresentable {
 @MainActor enum RotationCheck {
     private static var events = [String]()
     static var report:String {
-        (["JMReader 0.8.0 (118) iPadOS \(UIDevice.current.systemVersion)"] + events).joined(separator:"\n")
+        (["JMReader 0.8.1 (119) iPadOS \(UIDevice.current.systemVersion)"] + events).joined(separator:"\n")
     }
     static func sample(_ reason:String,hidden:Bool,tab:Int) {
         guard let window = bar?.window ?? UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene}).first(where:{$0.activationState == .foregroundActive})?.windows.first(where:{$0.isKeyWindow}) else { return }
@@ -385,9 +388,9 @@ private extension EnvironmentValues {
     private var first = ""
     private var last = ""
     private var link:CADisplayLink?
-    private lazy var press:UILongPressGestureRecognizer = {
-        let p = UILongPressGestureRecognizer(target:self,action:#selector(handle))
-        p.minimumPressDuration = 0.16
+    private lazy var press:UIPanGestureRecognizer = {
+        let p = UIPanGestureRecognizer(target:self,action:#selector(handle))
+        p.maximumNumberOfTouches = 2
         p.delegate = self
         return p
     }()
@@ -423,15 +426,18 @@ private extension EnvironmentValues {
         other !== (press.view as? UIScrollView)?.panGestureRecognizer
     }
     func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer) -> Bool {
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--sweep-test") {
-            let point = press.location(in:press.view)
-            let marker = (cells.keyEnumerator().allObjects as? [UIView])?.first
-            let debug = "begin \(point) \(hit(point) ?? "-") \(String(describing:marker?.frame))"
-            NotificationCenter.default.post(name:Notification.Name("SweepDebug"),object:debug)
+        guard let host = press.view, let selection else { return false }
+        let delta = press.translation(in:host)
+        let now = press.location(in:host)
+        let origin = CGPoint(x:now.x-delta.x,y:now.y-delta.y)
+        guard let key = hit(origin), ids.contains(key) else { return false }
+        if press.numberOfTouches == 1 {
+            let list = host is UICollectionView || host is UITableView
+            if list {
+                guard let marker = cells.keyEnumerator().allObjects.compactMap({ $0 as? UIView }).first(where:{ cells.object(forKey:$0) as String? == key }),
+                      origin.x < marker.convert(marker.bounds,to:host).minX + 55 else { return false }
+            } else if abs(delta.x) <= abs(delta.y) { return false }
         }
-        #endif
-        guard let key = hit(press.location(in:press.view)), ids.contains(key), let selection else { return false }
         first = key; last = ""
         original = selection.wrappedValue
         return true
@@ -439,6 +445,7 @@ private extension EnvironmentValues {
     @objc private func handle() {
         switch press.state {
         case .began:
+            selection?.wrappedValue = SweepSelection.range(ids,original,first,first)
             link = CADisplayLink(target:self,selector:#selector(step))
             link?.preferredFramesPerSecond = 60
             link?.add(to:.main,forMode:.common)
@@ -511,8 +518,7 @@ extension View {
         modifier(SweepModifier(ids:ids,selection:selection))
     }
     func shelfTitle(_ title:String) -> some View {
-        navigationTitle("").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement:.topBarLeading) { Text(title).font(.title2.bold()).lineLimit(1) } }
+        navigationTitle(title).navigationBarTitleDisplayMode(.large)
     }
 }
 struct PickButton:View {
@@ -521,7 +527,7 @@ struct PickButton:View {
     var body:some View {
         Button { withAnimation(.easeInOut(duration:0.22)) { selection.removeAll(); active.toggle() } } label:{
             Label(active ? "完成":"选择",systemImage:active ? "checkmark.circle.fill":"checkmark.circle")
-        }.labelStyle(.iconOnly)
+        }.labelStyle(.iconOnly).accessibilityIdentifier("pick-mode")
     }
 }
 struct PickCircle:View {
@@ -542,6 +548,7 @@ struct PickBar<Actions:View>:View {
                 Button("反选") { selection = Set(ids).subtracting(selection) }
                 Button("取消选择") { selection.removeAll() }
             }
+            .accessibilityIdentifier("picked-\(selection.count)")
             Spacer()
             Group { actions() }.disabled(selection.isEmpty).labelStyle(.iconOnly)
         }.padding(.horizontal,20).frame(minHeight:52).glassSurface(Capsule()).padding(8).modifier(DockActions())
@@ -549,28 +556,23 @@ struct PickBar<Actions:View>:View {
 }
 
 #if DEBUG
-private struct SweepFixture:View {
-    @State private var selected = Set<String>()
-    @State private var debug = "no gesture"
-    let ids = (0..<30).map { String($0) }
+private struct TestShelf:View {
+    @EnvironmentObject var library:LibraryStore
     var body:some View {
-        VStack {
-            Text("picked-\(selected.count)")
-            Text("diag-"+debug).onReceive(NotificationCenter.default.publisher(for:Notification.Name("SweepDebug"))) { debug = $0.object as? String ?? "" }
-            ScrollView {
-                LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3)) {
-                    ForEach(ids,id:\.self) { id in
-                        Button { if !selected.insert(id).inserted { selected.remove(id) } } label:{
-                            Text("slot-"+id).frame(maxWidth:.infinity,minHeight:85).background(.gray.opacity(0.25))
-                        }.buttonStyle(.plain).sweepCell(id)
-                    }
-                }
-            }.sweep(ids,$selected)
-            List {
-                ForEach(ids,id:\.self) { id in
-                    Text("line-"+id).frame(maxWidth:.infinity,minHeight:48).sweepCell(id)
-                }
-            }.sweep(ids,$selected)
+        let series = (1...24).map { ["id":String(91000+$0),"name":"Episode \($0)","sort":String($0)] }
+        let album = AlbumDetail(dict:["id":"90000","name":"Sample","series":series])
+        List {
+            NavigationLink("history-test") { HistoryView(shelfMode:true) }
+            NavigationLink("chapter-test") { OfflinePicker(album:album) }
+            NavigationLink("favorites-test") { FavoritesView() }
+            NavigationLink("tasks-test") { DownloadsView(embedded:true) }
+        }.onAppear {
+            for i in 1...24 {
+                let id = String(90000+i)
+                library.saveProgress(albumId:id,chapterId:id,chapterName:"Episode",page:i,albumName:"History \(i)")
+                let c = Comic(id:id,name:"Favorite \(i)",author:"Example")
+                if !library.isFavorite(id) { library.toggleFavorite(c) }
+            }
         }
     }
 }

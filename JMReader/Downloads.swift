@@ -374,6 +374,7 @@ final class DownloadManager: ObservableObject {
                                         date: Date().timeIntervalSince1970))
             store.setCategory(job.category, for: job.albumId)
             try? fm.removeItem(at:tmp)
+            Task { _ = await AlbumArtwork.load(job.albumId) }
             job.state = .done
             job.phase = "完成"
         } catch {

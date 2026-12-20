@@ -89,7 +89,7 @@ struct ComicGrid: View {
     var columnsOverride: Int? = nil
     var applyBlockFilter = false
     var onLastAppear: (() -> Void)? = nil
-    /// When set, cells get a "移动到收藏夹" context menu (cloud favorites only).
+    /// When set, cells get a "管理收藏夹" context menu (cloud favorites only).
     var folders: [FavFolder] = []
     var onMoveToFolder: ((Comic, String) -> Void)? = nil
     /// Batch-select mode: cells toggle selection instead of navigating.
@@ -120,7 +120,7 @@ struct ComicGrid: View {
                         ComicCell(comic: comic, columns: cols,
                                   selecting: true, selected: selectedIds.contains(comic.id))
                     }
-                    .buttonStyle(.plain).sweepCell(comic.id)
+                    .buttonStyle(.plain).sweepCell(comic.id).accessibilityIdentifier("fav-\(comic.id)")
                     .onAppear { if comic.id == shown.last?.id { onLastAppear?() } }
                 } else if directDetailLinks {
                     NavigationLink { DetailView(albumId: comic.id) } label: {
@@ -136,8 +136,8 @@ struct ComicGrid: View {
                         .contextMenu {
                             if let reject { Button("不感兴趣") { reject(comic) } }
                             if let onMoveToFolder, !folders.isEmpty {
-                                Menu("移动到收藏夹") {
-                                    ForEach(folders) { f in
+                                Menu("管理收藏夹") {
+                                    ForEach(folders.filter { $0.id != "0" && !$0.id.hasPrefix("pending-") }) { f in
                                         Button(f.name) { onMoveToFolder(comic, f.id) }
                                     }
                                 }
@@ -776,13 +776,6 @@ struct SearchView: View {
                     Text("JM").tag("jm")
                     Text("紳士").tag("wnacg")
                 }.pickerStyle(.segmented).padding(.horizontal,CoverLayout.margin)
-                if source == "jm", let id = directID {
-                    Button("直接打开 JM\(id)") {
-                        history.add(query)
-                        focused = false
-                        path.append(id)
-                    }.buttonStyle(.bordered)
-                }
                 if source == "jm" {
                 VStack(spacing: CoverLayout.gutter) {
                     chipRow(label: "类型",
@@ -964,6 +957,21 @@ struct SearchView: View {
         searched = true
         submitted = q
         guard source == "jm" else { return }
+        if manual, searchMainTag <= 1, let id = directID {
+            let ticket = generation
+            loading = true
+            Task {
+                let result = try? await JMClient.shared.album(id:id)
+                guard ticket == generation else { return }
+                loading = false
+                if let result, result.id == id, !result.name.isEmpty {
+                    items = [Comic(id:id,name:result.name,author:result.authors.first ?? "")]
+                    total = 1; page = 1
+                    path.append(id)
+                } else { await loadMore() }
+            }
+            return
+        }
         Task { await loadMore() }
     }
 
@@ -1212,6 +1220,8 @@ struct FavoritesView: View {
     @State private var favQuery = ""
     @State private var showNewFolder = false
     @State private var newFolderName = ""
+    @State private var renaming:FavFolder?
+    @State private var editName = ""
     @State private var folderToDelete: FavFolder?
     // Render window for the cloud grid: the whole favorites list lives in
     // memory, but building all ~1000 cells the moment the profile page
@@ -1322,6 +1332,14 @@ struct FavoritesView: View {
                 Button("取消收藏",role:.destructive) { Task { await updateFavorites(nil) } }
             }
             .alert("批量操作",isPresented:Binding(get:{!batchNote.isEmpty},set:{ if !$0 { batchNote = "" } })) { Button("好") {} } message:{ Text(batchNote) }
+            .alert("重命名收藏夹",isPresented:Binding(get:{renaming != nil},set:{if !$0 { renaming = nil }}),presenting:renaming) { item in
+                TextField("收藏夹名称",text:$editName)
+                Button("保存") { Task { await account.rename(item.id,name:editName) } }
+                Button("取消",role:.cancel) {}
+            }
+            .alert("收藏夹",isPresented:Binding(get:{!account.folderNotice.isEmpty},set:{if !$0 { account.folderNotice = "" }})) {
+                Button("好") {}
+            } message:{ Text(account.folderNotice) }
             .onChange(of:account.cloudFolderId) { _ in selectedIds.removeAll() }
             .tabMinimizeOnScroll()
             .shelfTitle(profile ? "个人":"我的收藏")
@@ -1458,12 +1476,12 @@ struct FavoritesView: View {
         PickBar(ids:batchIds,selection:$selectedIds) {
             if account.isLoggedIn {
                 Menu {
-                    ForEach(account.displayFolders,id:\.id) { folder in
+                    ForEach(account.displayFolders.filter { $0.id != "0" },id:\.id) { folder in
                         Button(folder.name) { Task { await updateFavorites(folder.id) } }
                             .disabled(folder.id == account.cloudFolderId || folder.id.hasPrefix("pending-"))
                     }
                     Button("新建并移入") { newFolderName = ""; movingNew = true; showNewFolder = true }
-                } label:{ Label("移动到收藏夹",systemImage:"folder") }
+                } label:{ Label("管理收藏夹",systemImage:"folder") }
             }
             Button(action:downloadSelected) { Label("下载",systemImage:"arrow.down.circle") }
             Button(role:.destructive) { removeBatch = true } label:{ Label("取消收藏",systemImage:"star.slash") }
@@ -1480,11 +1498,10 @@ struct FavoritesView: View {
             do {
                 if cloud.contains(comic.id) {
                     if let folder {
-                        try await JMClient.shared.favoriteFolderMove(albumId:comic.id,folderId:folder)
-                        await account.applyFolderMove(aid:comic.id,toFolder:folder)
+                        try await account.assign(comic.id,to:folder)
                     } else {
-                        guard try await JMClient.shared.toggleFavorite(albumId:comic.id) == false else { continue }
-                        account.applyCloudRemoval(aid:comic.id)
+                        try await account.setFavorite(comic,false)
+
                     }
                 } else {
                     guard folder == nil, library.isFavorite(comic.id) else { continue }
@@ -1522,6 +1539,7 @@ struct FavoritesView: View {
                     .buttonStyle(.plain)
                     .contextMenu {
                         if folder.id != "0" {
+                            Button("重命名") { editName = folder.name; renaming = folder }
                             Button(role: .destructive) { folderToDelete = folder } label: {
                                 Label("删除收藏夹", systemImage: "trash")
                             }
@@ -1677,10 +1695,6 @@ struct DetailView: View {
             }.padding(.leading,16)
             if onRead == nil { readButton(d).padding(.bottom,6) }
             HStack {
-                Button { Task { await toggleFav() } } label: {
-                    Label(isFav ? "已收藏":"收藏",systemImage:isFav ? "star.fill":"star")
-                }.disabled(favBusy)
-                Spacer()
                 if account.isLoggedIn { TrackingButton(id:d.id) }
                 Spacer()
                 Button { downloadOptions = true } label: { Label("下载",systemImage:"arrow.down.circle") }
@@ -1767,19 +1781,12 @@ struct DetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if asComic != nil, account.isLoggedIn {
-                    Menu {
-                        ForEach(account.displayFolders) { f in
-                            Button {
-                                Task { await favToFolder(f.id) }
-                            } label: {
-                                Label("收藏到「\(f.name)」", systemImage: "folder")
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "folder")
-                    }
-                    .disabled(favBusy)
+                if asComic != nil {
+                    Button {
+                        if isFav && account.isLoggedIn { justAdded = false; manage = true }
+                        else { Task { await toggleFav() } }
+                    } label:{ Label(isFav ? "管理收藏":"收藏",systemImage:isFav ? "star.fill":"star") }
+                    .disabled(favBusy).popover(isPresented:$manage) { folderPanel }
                 }
             }
             ToolbarItem(placement:.topBarTrailing) {
@@ -1817,53 +1824,75 @@ struct DetailView: View {
         return "收藏失败，请重试"
     }
 
-    private func toggleFav() async {
-        guard let comic = asComic else { return }
-        if account.isLoggedIn {
-            favBusy = true
-            defer { favBusy = false }
-            do {
-                // Server-side toggle; trust its report over local state.
-                let nowFav = try await JMClient.shared.toggleFavorite(albumId: comic.id)
-                cloudFav = nowFav
-                if nowFav { account.applyCloudAddition(comic) }
-                else { account.applyCloudRemoval(aid: comic.id) }
-            } catch {
-                favAlert = favErrorMessage(error)
+    @State private var manage = false
+    @State private var justAdded = false
+    @State private var memberships = Set<String>()
+    @State private var checked = Set<String>()
+    @State private var newFolder = ""
+    @State private var creating = false
+    @State private var issue = ""
+    private var folderPanel:some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text(justAdded ? "已加入默认收藏":"管理收藏").font(.headline)
+            Divider()
+            ScrollView {
+                VStack(alignment:.leading) {
+                    ForEach(account.displayFolders.filter { $0.id != "0" && !$0.id.hasPrefix("pending-") }) { folder in
+                        Button { Task { await assign(folder.id) } } label:{
+                            HStack {
+                                Label(folder.name,systemImage:"folder"); Spacer()
+                                if memberships.contains(folder.id) { Image(systemName:"checkmark") }
+                                else if !checked.contains(folder.id) { ProgressView() }
+                            }.frame(minHeight:44)
+                        }.disabled(memberships.contains(folder.id))
+                    }
+                    Button { newFolder = ""; creating = true } label:{ Label("新建收藏夹",systemImage:"plus").frame(minHeight:44) }
+                }
+            }.frame(maxHeight:250)
+            if !issue.isEmpty { Text(issue).font(.caption) }
+            Divider()
+            Button(role:.destructive) { Task { await toggleFav() } } label:{ Label("取消收藏",systemImage:"star.slash").frame(minHeight:44) }
+        }.padding().frame(width:310).disabled(favBusy)
+        .alert("新建收藏夹",isPresented:$creating) {
+            TextField("名称",text:$newFolder)
+            Button("创建并归类") { Task {
+                let name = newFolder.trimmingCharacters(in:.whitespacesAndNewlines)
+                let prior = Set(account.displayFolders.map(\.id))
+                await account.createFolder(name:name)
+                if let f = account.displayFolders.first(where:{ $0.name == name && !prior.contains($0.id) && !$0.id.hasPrefix("pending-") }) { await assign(f.id) }
+                else { issue = "暂未确认新收藏夹" }
+            } }
+            Button("取消",role:.cancel) {}
+        }.task {
+            memberships = []; checked = []; issue = ""
+            await account.refreshFolderList()
+            for folder in account.displayFolders where folder.id != "0" && !folder.id.hasPrefix("pending-") {
+                guard !Task.isCancelled else { return }
+                do { if try await account.membership(albumId,in:folder.id) { memberships.insert(folder.id) } }
+                catch { issue = "部分归属暂未确认" }
+                checked.insert(folder.id)
             }
-        } else {
-            library.toggleFavorite(comic)
         }
     }
-
-    /// Favorite (or re-file) this album into a specific folder.
-    private func favToFolder(_ folderId: String) async {
-        guard let comic = asComic, account.isLoggedIn, !favBusy,
-              !folderId.hasPrefix("pending-") else { return }
-        favBusy = true
-        defer { favBusy = false }
+    private func assign(_ id:String) async {
+        guard !favBusy else { return }
+        favBusy = true; defer { favBusy = false }
+        do { try await account.assign(albumId,to:id); manage = false }
+        catch { issue = "暂未确认归类结果，请刷新" }
+    }
+    private func toggleFav() async {
+        guard let comic = asComic,!favBusy else { return }
+        guard account.isLoggedIn else { library.toggleFavorite(comic); return }
+        favBusy = true; defer { favBusy = false }
+        let desired = !cloudFav
         do {
-            if !cloudFav {
-                var nowFav = try await JMClient.shared.toggleFavorite(albumId: comic.id)
-                if !nowFav {
-                    // Local state was stale (server already had it): the
-                    // toggle removed it — toggle once more to re-add.
-                    nowFav = try await JMClient.shared.toggleFavorite(albumId: comic.id)
-                }
-                cloudFav = nowFav
-                if nowFav {
-                    if folderId == "0" { account.applyCloudAddition(comic) }
-                    else { account.clearRemovedFav(comic.id) }
-                }
-                if folderId != "0" {
-                    try await JMClient.shared.favoriteFolderMove(albumId: comic.id, folderId: folderId)
-                }
-            } else {
-                try await JMClient.shared.favoriteFolderMove(albumId: comic.id, folderId: folderId)
-            }
-            await account.applyFolderMove(aid: comic.id, toFolder: folderId)
+            try await account.setFavorite(comic,desired)
+            cloudFav = desired
+            justAdded = desired
+            manage = desired
         } catch {
-            favAlert = favErrorMessage(error)
+            if manage { issue = "暂未确认收藏状态" }
+            else { favAlert = favErrorMessage(error) }
         }
     }
 
@@ -2892,7 +2921,7 @@ struct HistoryView: View {
 
     var body: some View {
         Group {
-            List {
+            List(selection:selecting ? $selected:nil) {
             ForEach(entries) { item in
                 HStack {
                 Button {
@@ -2909,7 +2938,7 @@ struct HistoryView: View {
                     )
                 } label: {
                     HStack(spacing: 12) {
-                        if selecting { PickCircle(picked:selected.contains(item.id)).transition(.move(edge:.leading).combined(with:.opacity)) }
+
                         RemoteImage(path: ImagePipe.coverPath(albumId: item.albumId), targetWidth: 200)
                             .frame(width: 46, height: 61)
                             .clipped()
@@ -2925,12 +2954,12 @@ struct HistoryView: View {
                     }
                     .padding(.vertical, 2)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).allowsHitTesting(!selecting)
                 Spacer()
                 if !selecting { Button { detailRow = item } label: {
                     Image(systemName:"info.circle").frame(width:44,height:44)
                 }.buttonStyle(.borderless).accessibilityLabel("作品详情") }
-                }.sweepCell(item.id)
+                }.tag(item.id).accessibilityIdentifier("history-\(item.id)")
                 .swipeActions(edge: .trailing) {
                     Button(role: .destructive) {
                         if !selecting { library.removeHistory([item.id],erase:false) }
@@ -2940,12 +2969,12 @@ struct HistoryView: View {
                 }
             }
             DockListTail()
-        }
+        }.environment(\.editMode,.constant(selecting ? .active:.inactive))
         .navigationDestination(isPresented:Binding(get:{ detailRow != nil },set:{ if !$0 { detailRow = nil } })) {
             if let item = detailRow { DetailView(albumId:item.albumId) }
         }
         }
-        .sweep(selecting ? entries.map(\.id):[],$selected)
+
         .shelfTitle(shelfMode ? "最近阅读":"观看历史")
         .fullScreenCover(item: $readerRoute) { route in
             ReaderView(route: route)
@@ -3043,7 +3072,7 @@ struct ChapterDirectory:View {
             if opened.contains(start) || chapters.count <= 10 {
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:155))],alignment:.leading) {
                     ForEach(descending ? Array(indices.reversed()) : indices,id:\.self) { i in
-                        cell(chapters[i]).disabled(blocked.contains(chapters[i].id)).sweepCell(chapters[i].id)
+                        cell(chapters[i]).disabled(blocked.contains(chapters[i].id)).sweepCell(chapters[i].id).accessibilityIdentifier("chapter-\(i)")
                     }
                 }
             }

@@ -69,7 +69,7 @@ struct HistoryView: View {
 
     var body: some View {
         let records=entries
-        ReaderList(ids:records.map(\.id),picking:selecting,selection:$selected,remove:{ i in
+        ReaderList(ids:records.map(\.id),mode:$selecting,selection:$selected,remove:{ i in
             library.removeHistory([records[i].id],erase:false)
         }) { i in
                 let item=records[i]

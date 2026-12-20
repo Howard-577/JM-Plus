@@ -274,7 +274,7 @@ struct BookshelfView: View {
                 content
             }
             .shelfTitle(segment == 1 ? "离线漫画":"本地导入")
-            .sweep(selecting ? allItems.map(\.id):[],$selection)
+            .sweep(allItems.map(\.id),$selection,mode:$selecting)
             .onChange(of:allItems.map(\.id)) { selection.formIntersection($0) }
             .overlay(alignment:.top) {
                 if !toast.isEmpty { Text(toast).padding().glassSurface(Capsule()).task(id:toast) {
@@ -1086,7 +1086,7 @@ private struct BookmarkCenter:View {
                             }.navigationTitle(m.title).navigationBarTitleDisplayMode(.inline)
                     }
                 }
-            }.sweep(picking ? ids:[],$chosen).shelfTitle("我的书签")
+            }.sweep(ids,$chosen,mode:$picking).shelfTitle("我的书签")
             .toolbar { PickButton(active:$picking,selection:$chosen) }
             .safeAreaInset(edge:.bottom) {
                 if picking { PickBar(ids:ids,selection:$chosen) {
@@ -1120,7 +1120,7 @@ struct MarkList:View {
         VStack {
             if let create { Button(action:create) { Label("新建书签",systemImage:"plus") } }
             if marks.isEmpty { Text("本作暂无书签").foregroundStyle(.secondary) }
-            ReaderList(ids:marks.map { $0.id.uuidString },picking:picking,selection:$selected,remove:{ i in
+            ReaderList(ids:marks.map { $0.id.uuidString },mode:$picking,selection:$selected,remove:{ i in
                 library.updateJournal { j in j.marks.removeAll { $0.id == marks[i].id } }
             }) { i in
                 let mark=marks[i]

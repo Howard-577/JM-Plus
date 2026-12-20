@@ -358,9 +358,9 @@ struct DetailView: View {
     private func load() async {
         loadFailed = false
         #if DEBUG
-        if albumId=="90000" && ProcessInfo.processInfo.arguments.contains("--sweep-test") {
+        if albumId.hasPrefix("900") && ProcessInfo.processInfo.arguments.contains("--sweep-test") {
             let series=(1...24).map { ["id":String(91000+$0),"name":"Episode \($0)","sort":String($0)] }
-            detail=AlbumDetail(dict:["id":"90000","name":"Sample","series":series])
+            detail=AlbumDetail(dict:["id":albumId,"name":"Sample","series":series])
             return
         }
         #endif

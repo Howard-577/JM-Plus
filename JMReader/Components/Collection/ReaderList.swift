@@ -5,7 +5,8 @@ import UIKit
 // Navigation and sheet bindings remain on the containing page.
 struct ReaderList<Row:View>:UIViewRepresentable {
     let ids:[String]
-    var picking=false
+    var mode:Binding<Bool>?=nil
+    private var picking:Bool { mode?.wrappedValue == true }
     var selection:Binding<Set<String>>?=nil
     var excluded=Set<String>()
     var removeTitle="删除"
@@ -21,7 +22,7 @@ struct ReaderList<Row:View>:UIViewRepresentable {
     func updateUIView(_ view:NativeRows,context:Context) {
         view.contentInset.bottom=dock
         view.verticalScrollIndicatorInsets.bottom=dock
-        view.install(ids:ids,picking:picking,selection:selection,excluded:excluded,
+        view.install(ids:ids,mode:mode,selection:selection,excluded:excluded,
                      removeTitle:removeTitle,remove:remove,reload:reload) { i in
             let id=ids[i]
             let enabled=picking && !excluded.contains(id)
@@ -102,9 +103,10 @@ struct ReaderList<Row:View>:UIViewRepresentable {
         cell.backgroundConfiguration = .clear()
         cell.contentConfiguration=UIHostingConfiguration { body.id(key) }.margins(.all,0)
     }
-    func install(ids:[String],picking:Bool,selection:Binding<Set<String>>?,excluded:Set<String>,
+    func install(ids:[String],mode:Binding<Bool>?,selection:Binding<Set<String>>?,excluded:Set<String>,
                  removeTitle:String,remove:((Int)->Void)?,reload:(() async ->Void)?,
                  render:@escaping(Int)->AnyView) {
+        let picking=mode?.wrappedValue == true
         self.render=render
         deleteRow=remove; deleteTitle=removeTitle
         refreshAction=reload
@@ -129,7 +131,8 @@ struct ReaderList<Row:View>:UIViewRepresentable {
             snapshot.appendItems(ids.enumerated().compactMap { rows[$0.element]==$0.offset ? $0.element:nil })
             data.apply(snapshot,animatingDifferences:false)
         }
-        if picking,let selection {
+        if let mode,let selection {
+            sweep.mode=mode
             sweep.selection=selection
             sweep.ids=ids.filter { !excluded.contains($0) }
             sweep.installScroll(self)

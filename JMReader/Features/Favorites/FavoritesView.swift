@@ -26,6 +26,7 @@ struct FavoritesView: View {
     @State private var metadata=ComicMetadataService.Result()
     @State private var retry=0
     @State private var frozenCloud:[Comic]?
+    @State private var frozenIDs:[String]?
     @State private var frozenLocal:[Comic]?
     private var dates:[String:Double] { metadata.dates }
     @AppStorage("jm.favSortNewest") private var sortNewest = true
@@ -42,10 +43,11 @@ struct FavoritesView: View {
             .onChange(of:selecting) { active in
                 frozenCloud=active ? shownCloud:nil
                 frozenLocal=active ? shownLocal:nil
+                frozenIDs=active ? batchIds:nil
             }
             .onChange(of:account.username) { _ in
                 selecting=false; selectedIds.removeAll(); metadata = .init()
-                frozenCloud=nil; frozenLocal=nil
+                frozenCloud=nil; frozenLocal=nil; frozenIDs=nil
             }
             .onChange(of:favQuery) { _ in selectedIds.removeAll() }
             .onChange(of:sortUpdate) { active in if active { Task { await account.loadAllCloud() } } }
@@ -159,7 +161,7 @@ struct FavoritesView: View {
         .safeAreaInset(edge: .bottom) {
             if selecting { batchBar }
         }
-        .sweep(selecting && !processing ? batchIds:[],$selectedIds)
+        .sweep(profile || processing ? []:batchIds,$selectedIds,mode:$selecting)
         .refreshable { if !profile && account.isLoggedIn && !processing { await account.refreshCurrentFolder() } }
         .disabled(processing)
         .overlay { if processing { ProgressView().padding().glassSurface(Circle()) } }
@@ -294,7 +296,10 @@ struct FavoritesView: View {
     private var batchItems:[(String,Comic)] {
         (account.isLoggedIn ? shownCloud:[]).map { ("cloud/"+$0.id,$0) } + shownLocal.map { ("local/"+$0.id,$0) }
     }
-    private var batchIds:[String] { batchItems.map { $0.0 } }
+    private var batchIds:[String] {
+        if selecting,let frozenIDs { return frozenIDs }
+        return batchItems.map { $0.0 }
+    }
     private var batchBar:some View {
         PickBar(ids:batchIds,selection:$selectedIds) {
             if account.isLoggedIn {
@@ -332,7 +337,7 @@ struct FavoritesView: View {
                 selectedIds.remove(key)
             } catch { continue }
         }
-        frozenCloud=nil; frozenLocal=nil
+        frozenCloud=nil; frozenLocal=nil; frozenIDs=nil
         if selectedIds.isEmpty { selecting = false }
         else { batchNote = "未处理 \(selectedIds.count) 本，已保留选择。仅账号收藏可移动，请检查网络或收藏状态。" }
     }

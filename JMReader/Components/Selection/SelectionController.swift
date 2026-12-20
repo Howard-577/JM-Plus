@@ -25,6 +25,7 @@ extension EnvironmentValues {
     }
     private var positions=[String:Int]()
     private var onHandle=false
+    var mode:Binding<Bool>?
     var selection:Binding<Set<String>>?
     private var original = Set<String>()
     private var first = ""
@@ -80,6 +81,7 @@ extension EnvironmentValues {
     }
     func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer) -> Bool {
         guard let host = press.view, let selection else { return false }
+        if mode?.wrappedValue == false && press.numberOfTouches != 2 { return false }
         let delta = press.translation(in:host)
         let now = press.location(in:host)
         let origin = CGPoint(x:now.x-delta.x,y:now.y-delta.y)
@@ -88,12 +90,13 @@ extension EnvironmentValues {
             if !onHandle && (host is NativeRows || abs(delta.x) <= abs(delta.y)) { return false }
         }
         first = key; last = ""
-        original = selection.wrappedValue
+        original = mode?.wrappedValue == false ? []:selection.wrappedValue
         return true
     }
     @objc private func handle() {
         switch press.state {
         case .began:
+            if mode?.wrappedValue == false { mode?.wrappedValue=true }
             if let selection { var next=original; if !next.insert(first).inserted { next.remove(first) }; selection.wrappedValue=next; last=first }
             update(false)
         case .changed: update(false)
@@ -138,6 +141,7 @@ private struct SweepModifier:ViewModifier {
     @StateObject private var controller = SweepController()
     let ids:[String]
     let selection:Binding<Set<String>>
+    let mode:Binding<Bool>?
     func body(content:Content) -> some View {
         let _ = configure()
         return content.environment(\.sweep,ids.isEmpty ? nil:controller)
@@ -145,11 +149,11 @@ private struct SweepModifier:ViewModifier {
             .onDisappear { controller.stop() }
 
     }
-    private func configure() { controller.ids = ids; controller.selection = selection }
+    private func configure() { controller.ids = ids; controller.selection = selection; controller.mode=mode }
 }
 extension View {
-    func sweep(_ ids:[String],_ selection:Binding<Set<String>>) -> some View {
-        modifier(SweepModifier(ids:ids,selection:selection))
+    func sweep(_ ids:[String],_ selection:Binding<Set<String>>,mode:Binding<Bool>?=nil) -> some View {
+        modifier(SweepModifier(ids:ids,selection:selection,mode:mode))
     }
     func shelfTitle(_ title:String) -> some View {
         navigationTitle(title).navigationBarTitleDisplayMode(.large)

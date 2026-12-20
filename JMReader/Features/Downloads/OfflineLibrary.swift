@@ -375,7 +375,7 @@ struct OfflineShelf:View {
                 ReaderCollection(items:shown,key:{ $0.id },columns:autoGrid ? 0:appState.gridColumns,extra:96,picking:picking,selected:chosen) { book in
                     card(book)
                 }.padding(CoverLayout.margin)
-            }.sweep(picking ? ids:[],$chosen)
+            }.sweep(ids,$chosen,mode:$picking)
             .shelfTitle("离线漫画").searchable(text:$query,prompt:"书名或编号")
             .onChange(of:ids) { chosen.formIntersection($0) }
             .toolbar {
@@ -432,7 +432,7 @@ private struct OfflineFiles:View {
         let size = rows.reduce(chosen.contains("pdf") ? b.pdf?.bytes ?? 0:0){$0+$1.bytes}
         VStack {
             if !store.message.isEmpty { Text(store.message) }
-            ReaderList(ids:ids,picking:picking,selection:$chosen) { index in
+            ReaderList(ids:ids,mode:$picking,selection:$chosen) { index in
                 if index==0,let pdf=b.pdf {
                     Button { open(pdf) } label:{
                         Text("整本 PDF · "+diskLabel(pdf.bytes)).frame(maxWidth:.infinity,minHeight:44,alignment:.leading).contentShape(Rectangle())
@@ -557,7 +557,7 @@ struct DownloadsView:View {
             }.pickerStyle(.segmented)
             if groups.isEmpty { Text("当前没有任务").foregroundStyle(.secondary) }
             if !store.message.isEmpty { Text(store.message) }
-            ReaderList(ids:display.map { $0.0 },picking:picking,selection:$chosen,
+            ReaderList(ids:display.map { $0.0 },mode:$picking,selection:$chosen,
                        excluded:Set(albums.map { "header/"+$0 })) { i in
                 if let t=display[i].1 {
                     cell(t).accessibilityIdentifier("job-"+t.album)

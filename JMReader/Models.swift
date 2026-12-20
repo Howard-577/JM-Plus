@@ -35,9 +35,17 @@ struct Comic: Identifiable, Codable, Hashable {
         for key in ["update_date","updated_at","update_time","updateDate","last_update"] {
             let value = anyString(d[key])
             if value.isEmpty { continue }
-            if let n = Double(value), n > 0 { updateStamp = n > 1e12 ? n/1000:n; break }
+            if let n=Double(value),n.isFinite {
+                let seconds=n>=1e12 ? n/1000:n
+                guard seconds>=946684800,seconds<=Date().timeIntervalSince1970+86400 else { continue }
+                updateStamp=seconds; break
+            }
             if let date = ISO8601DateFormatter().date(from:value) { updateStamp = date.timeIntervalSince1970; break }
+            let iso=ISO8601DateFormatter()
+            iso.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
+            if let date=iso.date(from:value) { updateStamp=date.timeIntervalSince1970; break }
             let f = DateFormatter()
+            f.timeZone=TimeZone(secondsFromGMT:0)
             f.locale = Locale(identifier:"en_US_POSIX")
             f.dateFormat = value.count == 10 ? "yyyy-MM-dd":"yyyy-MM-dd HH:mm:ss"
             if let date = f.date(from:value) { updateStamp = date.timeIntervalSince1970; break }

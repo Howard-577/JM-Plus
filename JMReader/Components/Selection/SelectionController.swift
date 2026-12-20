@@ -24,7 +24,7 @@ extension EnvironmentValues {
         }
     }
     private var positions=[String:Int]()
-    private var handle=false
+    private var onHandle=false
     var selection:Binding<Set<String>>?
     let cells = NSMapTable<UIView,NSString>.weakToStrongObjects()
     private var original = Set<String>()
@@ -60,12 +60,12 @@ extension EnvironmentValues {
     }
     private func hit(_ point:CGPoint) -> String? {
         guard let host = press.view else { return nil }
-        handle=false
+        onHandle=false
         var node=host.hitTest(point,with:nil)
         while let current=node,current !== host {
             if let section=current as? CollectionSection,section.owner === self,
                let result=section.hit(point,from:host) {
-                handle=result.1
+                onHandle=result.1
                 return result.0
             }
             node=current.superview
@@ -89,7 +89,7 @@ extension EnvironmentValues {
             if list {
                 guard let marker = cells.keyEnumerator().allObjects.compactMap({ $0 as? UIView }).first(where:{ cells.object(forKey:$0) as String? == key }),
                       origin.x < marker.convert(marker.bounds,to:host).minX + 55 else { return false }
-            } else if !handle && abs(delta.x) <= abs(delta.y) { return false }
+            } else if !onHandle && abs(delta.x) <= abs(delta.y) { return false }
         }
         first = key; last = ""
         original = selection.wrappedValue

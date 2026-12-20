@@ -93,12 +93,15 @@ struct GridMetrics:Equatable {
     }
     override init(frame:CGRect) {
         super.init(frame:frame)
+        grid.isScrollEnabled=false
         grid.backgroundColor = .clear
         grid.contentInsetAdjustmentBehavior = .never
         grid.showsHorizontalScrollIndicator=false
         grid.delegate=self
         grid.prefetchDataSource=self
         grid.allowsSelection=false
+        _ = registration
+        _ = source
         addSubview(grid)
     }
     required init?(coder:NSCoder) { fatalError() }

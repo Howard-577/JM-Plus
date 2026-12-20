@@ -45,11 +45,13 @@ struct RankingView: View {
             } else {
                 let rows = rankedRows
                 DockScroll {
-                    LazyVStack(spacing: 0) {
-                        ForEach(rows) { entry in
+                    VStack(spacing:0) {
+                        ReaderCollection(items:rows,key:{ $0.id },columns:1,extra:104,ratio:0,tail:{ Task { await loadMore() } }) { entry in
+                            VStack(spacing:0) {
                             row(rank: entry.rank, comic: entry.comic)
                             if entry.comic.id != rows.last?.comic.id {
                                 Divider().padding(.leading, 58)
+                            }
                             }
                         }
                         if loading && !items.isEmpty { ProgressView().padding() }
@@ -62,6 +64,9 @@ struct RankingView: View {
                         }
                     }
                     .padding(.bottom, 12)
+                }
+                .navigationDestination(isPresented:Binding(get:{ target != nil },set:{ if !$0 { target=nil } })) {
+                    if let target { DetailView(albumId:target) }
                 }
                 .tabMinimizeOnScroll()
                 .refreshable { await reload() }
@@ -83,8 +88,9 @@ struct RankingView: View {
             .filter { !blockStore.isBlocked($0.comic) }
     }
 
+    @State private var target:String?
     private func row(rank: Int, comic: Comic) -> some View {
-        NavigationLink(value: comic.id) {
+        Button { target=comic.id } label:{
             HStack(spacing: 12) {
                 Text("\(rank)")
                     .font(.headline).monospacedDigit()
@@ -117,9 +123,6 @@ struct RankingView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onAppear {
-            if comic.id == items.last?.id { Task { await loadMore() } }
-        }
     }
 
     // MARK: - loading

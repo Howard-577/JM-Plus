@@ -566,12 +566,12 @@ struct WnacgFavouritesView: View {
 struct WnacgHistoryView: View {
     @State private var entries: [WnacgHistoryEntry] = []
     var body: some View {
-        DockScroll {
+        List {
             if entries.isEmpty {
                 Text("还没有观看记录").foregroundColor(.secondary)
                     .frame(maxWidth: .infinity).padding(.vertical, 60)
             } else {
-                LazyVStack(spacing: 0) {
+
                     ForEach(entries) { entry in
                         NavigationLink {
                             WnacgDetailView(comic: entry.comic)
@@ -587,16 +587,14 @@ struct WnacgHistoryView: View {
                                         .font(.caption).foregroundColor(.secondary)
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption).foregroundColor(.secondary)
+
                             }
-                            .padding(.horizontal, CoverLayout.margin).padding(.vertical, 8)
+                            .padding(.vertical, 8).contentShape(Rectangle())
                         }
-                        Divider().padding(.leading, 80)
                     }
-                }
             }
-        }
+            DockListTail()
+        }.listStyle(.plain)
         .navigationTitle("观看历史")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { entries = WnacgStore.history() }

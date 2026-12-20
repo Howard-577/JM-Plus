@@ -12,6 +12,25 @@ enum SmokeCheck {
         try? Data((prior + message + "\n").utf8).write(to:url)
     }
     @MainActor static func run() async {
+        let oldComic=try! JSONDecoder().decode(Comic.self,from:Data(#"{"id":"1","name":"old","author":"","categoryTitle":""}"#.utf8))
+        precondition(oldComic.updateStamp==nil)
+        let seconds=Comic(dict:["id":"2","updated_at":1700000000])
+        let millis=Comic(dict:["id":"3","update_date":"1700000000000"])
+        precondition(seconds.updateStamp==1700000000 && millis.updateStamp==seconds.updateStamp)
+        precondition(Comic(dict:["last_update":"2023-11-14T22:13:20.000Z"]).updateStamp==seconds.updateStamp)
+        precondition(Comic(dict:["update_time":"NaN"]).updateStamp==nil)
+        for n in [1000,3000] {
+            let data=(0..<n).map { Comic(id:String($0),name:"Sample",author:"") }
+            let dates=Dictionary(uniqueKeysWithValues:(1..<n).map { (String($0),Double($0)) })
+            let newest=Comic.byUpdate(data,dates:dates,descending:true)
+            let oldest=Comic.byUpdate(data,dates:dates,descending:false)
+            precondition(newest.first?.id==String(n-1) && oldest.first?.id=="1")
+            precondition(newest.last?.id=="0" && oldest.last?.id=="0")
+            let ids=data.map(\.id)
+            precondition(SweepSelection.range(ids,[],ids[0],ids[99]).count==100)
+        }
+        precondition(AdaptiveCover.pixels(300,2)>=800)
+        log("120 legacy Comic, ISO, epoch, sort 1000/3000, range 100 and cover scale OK")
         var writes = 0
         var state = false
         try! await FavoriteSync.set(true,read:{ state },toggle:{

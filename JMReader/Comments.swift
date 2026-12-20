@@ -294,8 +294,7 @@ struct CommentsView: View {
             Text(chapterLabel == nil ? "暂无评论":"本话暂无评论").foregroundColor(.secondary)
             Spacer()
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
+            List {
                     ForEach(visibleComments) { c in
                         commentRow(c)
                             .onAppear {
@@ -303,11 +302,10 @@ struct CommentsView: View {
                                     if hasMore && !moreFailed { next() }
                                 }
                             }
-                        Divider().padding(.leading, 64)
+                            .listRowInsets(EdgeInsets())
                     }
-                    footer
-                }
-            }
+                    footer.listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+            }.listStyle(.plain).scrollContentBackground(.hidden)
             .refreshable { if !loading { await loadFirst() } }
             .tabMinimizeOnScroll()
         }

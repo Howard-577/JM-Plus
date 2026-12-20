@@ -108,7 +108,7 @@ struct FavoritesView: View {
     @ViewBuilder private var cloudSection:some View {
         if account.isLoggedIn {
             folderChips.disabled(selecting)
-            sectionTitle("账号收藏")
+            if favQuery.isEmpty || !shownCloud.isEmpty { sectionTitle("账号收藏") }
             if account.cloudBulkLoading || account.cloudLoading {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -128,9 +128,10 @@ struct FavoritesView: View {
                 }
                 .padding(.horizontal, 16).padding(.bottom, 8)
             }
-            if shownCloud.isEmpty && !account.cloudLoading && !account.cloudBulkLoading {
-                Text(favQuery.isEmpty ? "这个收藏夹还没有收藏" : "没有匹配的收藏").foregroundColor(.secondary)
-                    .padding(.horizontal, 16)
+            if shownCloud.isEmpty {
+                if favQuery.isEmpty && !account.cloudLoading && !account.cloudBulkLoading {
+                    Text("这个收藏夹还没有收藏").foregroundColor(.secondary).padding(.horizontal,16)
+                }
             } else {
                 ComicGrid(items: shownCloud,
                           onLastAppear:{ if !selecting { Task { await account.loadCloudPage() } } },
@@ -150,10 +151,7 @@ struct FavoritesView: View {
             sectionTitle(account.isLoggedIn ? "本地收藏" : "收藏")
             ComicGrid(items: shownLocal,selecting:selecting,selectedIds:selectedIds,
                       onToggleSelect:{ toggle("local/"+$0.id) },namespace:"local/")
-        } else if !favQuery.isEmpty {
-            Text("没有匹配的收藏").foregroundColor(.secondary)
-                .padding(.horizontal, 16).padding(.top, 10)
-        } else if !account.isLoggedIn {
+        } else if !account.isLoggedIn && favQuery.isEmpty {
             VStack(spacing: 10) {
                 Image(systemName: "star").font(.largeTitle).foregroundColor(.secondary)
                 Text("还没有收藏").foregroundColor(.secondary)
@@ -165,7 +163,10 @@ struct FavoritesView: View {
     }
 
     @ViewBuilder private var pageScroll:some View {
-        ShelfPage(query:$favQuery,embeddedSearch:true) {
+        ShelfPage(query:$favQuery,embeddedSearch:true,
+                  noResults:!profile && !favQuery.isEmpty && ShelfEmptyState.noFavorites(
+                    local:!shownLocal.isEmpty,cloud:account.isLoggedIn && !shownCloud.isEmpty,
+                    loading:account.isLoggedIn && (account.cloudLoading || account.cloudBulkLoading))) {
             VStack(alignment: .leading, spacing: 0) {
                 if profile {
                 accountHeader

@@ -47,6 +47,13 @@ enum SmokeCheck {
         log("122 migration, search, cache and layout passed")
     }
     @MainActor static func run() async {
+        for local in [false,true] {
+            for cloud in [false,true] {
+                precondition(!ShelfEmptyState.noFavorites(local:local,cloud:cloud,loading:true))
+                precondition(ShelfEmptyState.noFavorites(local:local,cloud:cloud,loading:false) == !(cloud || local))
+            }
+        }
+        log("124 favorite results and loading cases passed")
         check122()
         precondition(FeedOrder.allCases.map { $0.rawValue } == ["new","tf","mv","mv_m"])
         precondition(ShelfMatch.matches("jm 512","作品","15123"))

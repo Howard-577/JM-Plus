@@ -45,7 +45,33 @@ struct HistoryProgress:View {
     }
 }
 
+private struct HistorySlide:GeometryEffect {
+    var x:CGFloat
+    var animatableData:CGFloat {
+        get { x }
+        set { x=newValue }
+    }
+    func effectValue(size:CGSize)->ProjectionTransform {
+        #if DEBUG
+        if abs(x)<21,ProcessInfo.processInfo.arguments.contains("--sweep-test") {
+            HistorySlideSample.record()
+        }
+        #endif
+        return ProjectionTransform(CGAffineTransform(translationX:x,y:0))
+    }
+}
+#if DEBUG
+private enum HistorySlideSample {
+    static let record:()->Void = {
+        let path=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("history-motion")
+        try? Data("intermediate frame".utf8).write(to:path)
+        return {}
+    }()
+}
+#endif
+
 struct HistoryView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dockSpace) private var reserve
     @ObservedObject private var authors=ShelfAuthors.shared
     var shelfMode = false
@@ -71,13 +97,16 @@ struct HistoryView: View {
 
     var body: some View {
         let records=entries
-        ShelfPage(query:$query) {
+        ShelfPage(query:$query,noResults:records.isEmpty,history:true) {
             ReaderCollection(items:records,key:{ $0.id },columns:1,extra:LayoutMetrics.comicRow,ratio:0,
                              picking:selecting,selected:selected,remove:{ id in
                 library.removeHistory([id],erase:false)
             }) { item in
-                HStack {
-                if selecting { PickCircle(picked:selected.contains(item.id)).frame(width:44) }
+                HStack(spacing:0) {
+                PickCircle(picked:selected.contains(item.id))
+                    .frame(width:LayoutMetrics.button)
+                    .opacity(selecting ? 1:0)
+                    .accessibilityHidden(true)
                 Button {
                     if selecting {
                         if !selected.insert(item.id).inserted { selected.remove(item.id) }
@@ -109,10 +138,16 @@ struct HistoryView: View {
                     .frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).allowsHitTesting(!selecting)
-                if !selecting { Button { detailRow = item } label: {
+                Button { detailRow = item } label: {
                     Image(systemName:"info.circle").frame(width:LayoutMetrics.button,height:LayoutMetrics.button)
-                }.buttonStyle(.borderless).accessibilityLabel("作品详情") }
+                }.buttonStyle(.borderless).accessibilityLabel("作品详情")
+                    .opacity(selecting ? 0:1).accessibilityHidden(selecting).allowsHitTesting(!selecting)
                 }
+                // Keep the same content width and identity through both transitions.
+                .padding(.horizontal,-LayoutMetrics.button/2)
+                .modifier(HistorySlide(x:selecting ? LayoutMetrics.button/2 : -LayoutMetrics.button/2))
+                .animation(reduceMotion ? nil:.easeInOut(duration:0.22),value:selecting)
+                .clipped()
                 .padding(.horizontal,LayoutMetrics.margin).frame(height:LayoutMetrics.comicRow)
                 .overlay {
                     if selecting {
@@ -150,12 +185,12 @@ struct HistoryView: View {
             Button("移除历史并清除进度",role:.destructive) { library.removeHistory(selected,erase:true); selected.removeAll() }
         }
         .overlay {
-            if records.isEmpty {
+            if records.isEmpty && query.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.largeTitle).foregroundColor(.secondary)
-                    Text(query.isEmpty ? "还没有观看记录":"未找到作品").foregroundColor(.secondary)
-                    Text(query.isEmpty ? "看过的漫画会自动出现在这里，点开接着看":"")
+                    Text("还没有观看记录").foregroundColor(.secondary)
+                    Text("看过的漫画会自动出现在这里，点开接着看")
                         .font(.caption).foregroundColor(.secondary)
                 }.allowsHitTesting(false)
             }

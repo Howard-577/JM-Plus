@@ -35,6 +35,8 @@ python3 Tests/rotation.py
 xcodebuild -project Rotation.xcodeproj -scheme JMReader -derivedDataPath "$tmp/rotation" -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test || { cat "$appdata/Documents/rotation" || true; exit 1; }
 appdata=$(xcrun simctl get_app_container "$udid" app.private.jmreaderplus data)
 cat "$appdata/Documents/rotation"
+grep -q 'intermediate frame' "$appdata/Documents/history-motion"
+echo "124 history animation intermediate frame OK"
 xcrun simctl shutdown "$udid"
 xcodebuild "${args[@]}" -sdk iphoneos -configuration Release -destination 'generic/platform=iOS' build
 mkdir -p Payload

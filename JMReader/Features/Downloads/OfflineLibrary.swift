@@ -363,14 +363,14 @@ struct OfflineShelf:View {
         let shown = ordered(books)
         let ids = shown.map(\.id)
         NavigationStack {
-            ShelfPage(query:$query) {
+            ShelfPage(query:$query,noResults:shown.isEmpty) {
                 if !store.message.isEmpty { Text(store.message).padding() }
-                if shown.isEmpty {
+                if shown.isEmpty && query.isEmpty {
                     VStack(spacing:16) {
                         Image(systemName:"books.vertical").font(.largeTitle)
                         Text(books.isEmpty ? "暂无离线漫画":"未找到作品")
                         NavigationLink("查看下载任务") { DownloadsView(embedded:true) }
-                    }.padding(.top,90)
+                    }.frame(maxWidth:.infinity).padding(.top,90)
                 }
                 ReaderCollection(items:shown,key:{ $0.id },columns:autoGrid ? 0:appState.gridColumns,extra:96,picking:picking,selected:chosen) { book in
                     card(book)

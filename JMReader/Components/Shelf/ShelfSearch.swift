@@ -19,9 +19,28 @@ struct ShelfSearch:View {
     }
 }
 
+struct ShelfEmptyState:View {
+    var history=false
+    static func noFavorites(local:Bool,cloud:Bool,loading:Bool)->Bool {
+        !local && !cloud && !loading
+    }
+    var body:some View {
+        VStack(spacing:LayoutMetrics.gap) {
+            Image(systemName:history ? "clock.arrow.circlepath":"books.vertical")
+                .font(.system(size:44)).frame(width:60,height:52).accessibilityHidden(true)
+            Text("未找到作品").font(.headline)
+        }
+        .foregroundStyle(.secondary)
+        .allowsHitTesting(false)
+    }
+}
+
 struct ShelfPage<Content:View>:View {
+    @Environment(\.dockSpace) private var dock
     @Binding var query:String
     var embeddedSearch=false
+    var noResults=false
+    var history=false
     @ViewBuilder let content:()->Content
     var body:some View {
         DockScroll {
@@ -31,6 +50,12 @@ struct ShelfPage<Content:View>:View {
                 }
                 content()
             }.frame(maxWidth:.infinity,alignment:.leading)
+        }
+        .overlay {
+            if noResults && !query.isEmpty {
+                ShelfEmptyState(history:history)
+                    .padding(.bottom,dock)
+            }
         }
     }
 }

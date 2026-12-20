@@ -1,5 +1,32 @@
 import XCTest
 final class RotationTests:XCTestCase {
+    @MainActor func testEmptySearchPlacement() {
+        var baseline:CGFloat?
+        for name in ["history","favorites","bookmark","offline","local"] {
+            let app=XCUIApplication()
+            app.launchArguments=["--sweep-test"]
+            app.launch()
+            app.buttons[name+"-test"].firstMatch.tap()
+            let field=app.textFields["shelf-search"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout:6))
+            field.tap()
+            field.typeText("999999999")
+            let empty=app.staticTexts.matching(NSPredicate(format:"label == %@", "未找到作品"))
+            XCTAssertTrue(empty.firstMatch.waitForExistence(timeout:5),name)
+            XCTAssertEqual(empty.count,1)
+            let box=empty.firstMatch.frame
+            XCTAssertEqual(box.midX,app.frame.midX,accuracy:2)
+            if let baseline { XCTAssertEqual(box.midY,baseline,accuracy:3,name) }
+            else { baseline=box.midY }
+            print("124 empty \(name) \(box.midX) \(box.midY)")
+            XCTAssertFalse(app.staticTexts["没有匹配的收藏"].exists)
+            XCTAssertFalse(app.buttons["查看下载任务"].exists)
+            app.buttons["清空搜索"].firstMatch.tap()
+            XCTAssertFalse(empty.firstMatch.exists)
+            app.terminate()
+        }
+    }
+
     @MainActor func testShelfSearchAndDelete() {
         let app=XCUIApplication()
         app.launchArguments=["--sweep-test"]
@@ -18,7 +45,7 @@ final class RotationTests:XCTestCase {
         XCTAssertTrue(app.staticTexts["未找到作品"].firstMatch.waitForExistence(timeout:5))
         app.buttons["清空搜索"].firstMatch.tap()
         XCTAssertTrue(app.cells.firstMatch.waitForExistence(timeout:4))
-        print("123 JM identifier, swipe delete and clear passed")
+        print("124 JM identifier, swipe delete and clear passed")
     }
     @MainActor func testSweep() {
         let app = XCUIApplication()
@@ -55,7 +82,7 @@ final class RotationTests:XCTestCase {
         node("pick-mode").tap()
         app.swipeDown()
         XCTAssertTrue(app.buttons["作品详情"].firstMatch.waitForExistence(timeout:4),app.debugDescription)
-        print("123 chapter drag 3, reverse 0, vertical 7, history 5 and scroll back OK")
+        print("124 chapter drag 3, reverse 0, vertical 7, history 5 and scroll back OK")
         app.terminate(); app.launch()
         app.buttons["tasks-test"].firstMatch.tap()
         node("pick-mode").tap()
@@ -78,14 +105,14 @@ final class RotationTests:XCTestCase {
         XCTAssertTrue(cover.waitForExistence(timeout:6))
         cover.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.3)).tap()
         XCTAssertTrue(node("detail-download").waitForExistence(timeout:6),app.debugDescription)
-        print("123 normal cover opens detail")
+        print("124 normal cover opens detail")
         app.terminate(); app.launch()
         app.buttons["marks-test"].firstMatch.tap()
         node("pick-mode").tap()
         sleep(1)
         drag(app.cells.element(boundBy:0),app.cells.element(boundBy:3),0.035)
         XCTAssertTrue(node("picked-4").waitForExistence(timeout:3),app.debugDescription)
-        print("123 tasks, favorites cover tap and 500 bookmark fixture checked")
+        print("124 tasks, favorites cover tap and 500 bookmark fixture checked")
     }
     @MainActor func testRotation() {
         let app = XCUIApplication()

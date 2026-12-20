@@ -285,7 +285,7 @@ private struct SettingsHub:View {
                             }
                         }
                         Toggle("自动签到",isOn:$checkIn)
-                        Text("JMReader Plus · 0.10.1 (123)").foregroundStyle(.secondary)
+                        Text("JMReader Plus · 0.10.2 (124)").foregroundStyle(.secondary)
                     }.modifier(DockListMargin()).frame(width:270)
                     Divider()
                     NavigationStack { panel.withDestinations() }.id(choice)
@@ -344,6 +344,9 @@ private struct TestShelf:View {
     @EnvironmentObject var downloads:DownloadManager
     var body:some View {
         List {
+            NavigationLink("offline-test") { OfflineShelf() }
+            NavigationLink("local-test") { BookshelfView(segment:2) }
+            NavigationLink("bookmark-test") { BookmarkCenter() }
             NavigationLink("history-test") { HistoryView(shelfMode:true) }
             NavigationLink("chapter-test") { DetailView(albumId:"90000") }
             NavigationLink("favorites-test") { FavoritesView() }

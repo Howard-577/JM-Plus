@@ -273,7 +273,7 @@ struct BookshelfView: View {
 
     var body: some View {
         NavigationStack {
-            ShelfPage(query:$query) {
+            ShelfPage(query:$query,noResults:!query.isEmpty && allItems.isEmpty) {
                 controls
                 content
             }
@@ -399,12 +399,12 @@ struct BookshelfView: View {
     private var content: some View {
         let items = allItems
         let reads = (segment == 0 && typeFilter == 0) ? recentReads : []
-        if items.isEmpty && reads.isEmpty {
+        if items.isEmpty && reads.isEmpty && query.isEmpty {
             VStack(spacing: 14) {
                 Image(systemName: "books.vertical")
                     .font(.system(size: 44)).foregroundColor(.secondary)
-                Text(query.isEmpty ? emptyTitle:"未找到作品").font(.headline)
-                Text(query.isEmpty ? emptyHint:"")
+                Text(emptyTitle).font(.headline)
+                Text(emptyHint)
                     .font(.subheadline).foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
             }
@@ -436,7 +436,7 @@ struct BookshelfView: View {
                         }
                         .padding(.bottom, 10)
                     }
-                    if items.isEmpty {
+                    if items.isEmpty && query.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "tray.and.arrow.down")
                                 .font(.system(size: 26)).foregroundColor(appAccent)
@@ -1053,7 +1053,7 @@ struct ShelfHub:View {
     }
 }
 
-private struct BookmarkCenter:View {
+struct BookmarkCenter:View {
     @State private var query=""
     @ObservedObject private var authors=ShelfAuthors.shared
     @State private var picking = false
@@ -1067,8 +1067,8 @@ private struct BookmarkCenter:View {
         let groups = Dictionary(grouping:marks,by:\.album)
         let ids = marks.filter { groups[$0.album]?.first?.id == $0.id }.map(\.album)
         NavigationStack {
-            ShelfPage(query:$query) {
-                if marks.isEmpty { Text(query.isEmpty ? "阅读时点顶部书签按钮即可添加":"未找到作品").padding().foregroundStyle(.secondary) }
+            ShelfPage(query:$query,noResults:marks.isEmpty) {
+                if marks.isEmpty && query.isEmpty { Text("阅读时点顶部书签按钮即可添加").padding().foregroundStyle(.secondary) }
                 ReaderCollection(items:marks.filter { groups[$0.album]?.first?.id == $0.id },key:{ $0.album },
                                  extra:80,picking:picking,selected:chosen) { m in
                     CardAction {

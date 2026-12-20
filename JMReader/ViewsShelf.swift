@@ -1063,8 +1063,7 @@ private struct BookmarkCenter:View {
                         else { targetAlbum=m.album }
                     } content:{
                             VStack(alignment:.leading) {
-                                if let comic = m.secondary { WnacgCover(url:comic.coverURL) }
-                                else {
+                                Group {
                                     Color.clear.aspectRatio(0.75,contentMode:.fit)
                                         .overlay(AdaptiveCover(id:m.album))
                                         .clipped().cornerRadius(10)
@@ -1082,7 +1081,7 @@ private struct BookmarkCenter:View {
                                 let refs = OfflineLibrary.shared.rows.filter { $0.album == mark.album && $0.state == "完成" }
                                     .sorted { $0.sort < $1.sort }.map { ChapterRef(id:$0.id,name:$0.name,sort:$0.sort) }
                                 route = ReaderRoute(albumId:mark.album,albumName:mark.title,chapters:local ? refs : [],
-                                    startChapterId:mark.point.chapter,startPage:mark.point.page,offline:local,mark:mark,secondary:mark.secondary)
+                                    startChapterId:mark.point.chapter,startPage:mark.point.page,offline:local,mark:mark)
                             }.navigationTitle(m.title).navigationBarTitleDisplayMode(.inline)
                     }
                 }
@@ -1173,9 +1172,6 @@ private struct MarkPreview:View {
         }.frame(width:88,height:66).clipped().cornerRadius(8)
         .task(id:mark.point) {
             let p = mark.point
-            if let comic = mark.secondary,SecondaryPages.links[p.chapter] == nil {
-                _ = try? await SecondaryPages.list(comic)
-            }
             let stem = (p.file as NSString).deletingPathExtension
             guard let image = await ReaderPageProvider.image(chapter:p.chapter,file:p.file,stem:stem,offline:mark.offline),
                   let cg = image.cgImage,!Task.isCancelled else { return }

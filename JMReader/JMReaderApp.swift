@@ -285,7 +285,7 @@ private struct SettingsHub:View {
                             }
                         }
                         Toggle("自动签到",isOn:$checkIn)
-                        Text("JMReader Plus · 0.9.1 (121)").foregroundStyle(.secondary)
+                        Text("JMReader Plus · 0.10.0 (122)").foregroundStyle(.secondary)
                     }.modifier(DockListMargin()).frame(width:270)
                     Divider()
                     NavigationStack { panel.withDestinations() }.id(choice)

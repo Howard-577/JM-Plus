@@ -32,14 +32,15 @@ extension View {
 // MARK: - home (channels)
 
 enum HomeChannel: Identifiable, Equatable {
-    case recommend, latest, ai, ranking
+    case recommend, latest, weekly, all, ai
     case category(JMCategory)
     var id: String {
         switch self {
         case .recommend: return "recommend"
         case .latest: return "latest"
         case .ai: return "ai"
-        case .ranking: return "ranking"
+        case .weekly: return "weekly"
+        case .all: return "all"
         case .category(let c): return "cat-\(c.slug)"
         }
     }
@@ -48,7 +49,8 @@ enum HomeChannel: Identifiable, Equatable {
         case .recommend: return "推荐"
         case .latest: return "最新"
         case .ai: return "AI生成"
-        case .ranking: return "排行榜"
+        case .weekly: return "每周必看"
+        case .all: return "全部"
         case .category(let c): return c.name
         }
     }
@@ -64,70 +66,107 @@ struct HomeView: View {
     @EnvironmentObject var account: AccountStore
     @State private var cats: [JMCategory] = []
     @State private var channel: HomeChannel = .recommend
-    /// Home content source: "jm" (default) or "wnacg" （紳士漫畫 second source).
-    /// Any non-JM value shows the wnacg source.
-    @AppStorage("home.source") private var homeSource = "jm"
+    @AppStorage("jm.recommendMode") private var mode="standard"
+    @StateObject private var cache=FeedCache()
+    @State private var orders=[String:FeedOrder]()
+    @State private var issues=[WeekIssue]()
+    @State private var chosen=""
+    @State private var kind="manga"
+    @State private var weekError=false
+    @State private var lastWeek=Date.distantPast
+    @Environment(\.scenePhase) private var phase
 
-    @AppStorage("jm.recommendMode") private var mode = "standard"
-    private var channels: [HomeChannel] {
-        [.recommend, .latest, .ai, .ranking] + cats.map { .category($0) }
+    private var channels:[HomeChannel] {
+        var result:[HomeChannel]=[.recommend,.latest,.weekly,.all]
+        let first=["doujin","hanman","single","short"]
+        for slug in first {
+            if let cat=cats.first(where:{ $0.slug==slug }) { result.append(.category(cat)) }
+        }
+        result.append(.ai)
+        for cat in cats where !first.contains(cat.slug) && !["禁漫書庫","禁漫书库"].contains(cat.name) {
+            result.append(.category(cat))
+        }
+        return result
     }
-
-    var body: some View {
+    private var current:FeedKey? {
+        let order=orders[channel.id] ?? .latest
+        switch channel {
+        case .recommend:return nil
+        case .latest:return .latest
+        case .weekly:return chosen.isEmpty ? nil:.issue(chosen,kind)
+        case .all:return .category("",order)
+        case .ai:return .ai(order)
+        case .category(let cat):return .category(cat.slug,order)
+        }
+    }
+    @ViewBuilder private var filters:some View {
+        switch channel {
+        case .recommend:
+            Picker("推荐模式",selection:$mode) {
+                Text("推荐").tag("standard")
+                Text("猜你喜欢").tag("foryou")
+            }
+        case .latest:EmptyView()
+        case .weekly:
+            if !issues.isEmpty {
+                Menu {
+                    Picker("期数",selection:$chosen) {
+                        ForEach(issues) { issue in Text(issue.label).tag(issue.id) }
+                    }.pickerStyle(.inline)
+                } label:{
+                    Label(issues.first(where:{$0.id==chosen})?.label ?? "期数",systemImage:"chevron.down")
+                        .font(.subheadline).frame(minHeight:LayoutMetrics.button)
+                }
+                Picker("分栏",selection:$kind) {
+                    Text("日漫").tag("manga")
+                    Text("其他").tag("another")
+                }
+            }
+        default:
+            Picker("排序",selection:Binding(get:{ orders[channel.id] ?? .latest },set:{ orders[channel.id]=$0 })) {
+                ForEach(FeedOrder.allCases,id:\.self) { order in Text(order.title).tag(order) }
+            }
+        }
+    }
+    private func weeks(force:Bool=false) async {
+        guard channel == .weekly,force || Date().timeIntervalSince(lastWeek)>900 else { return }
+        weekError=false
+        do {
+            let fresh=try await JMClient.shared.weekly()
+            guard !fresh.isEmpty else { weekError=true; return }
+            if chosen.isEmpty || chosen==issues.first?.id || !fresh.contains(where:{$0.id==chosen}) { chosen=fresh[0].id }
+            issues=fresh
+            lastWeek=Date()
+        } catch { weekError=true }
+    }
+    var body:some View {
         NavigationStack {
-            VStack(spacing: 0) {
+            VStack(spacing:0) {
                 header
                 HomeControls {
-                    sourcePicker
-                    if homeSource == "jm" {
-                        channelStrip
-                        if channel == .recommend {
-                            Picker("推荐模式", selection:$mode) {
-                                Text("推荐").tag("standard")
-                                Text("猜你喜欢").tag("foryou")
-                            }
-                            .pickerStyle(.segmented)
-                            .padding(.horizontal,CoverLayout.margin)
-                        }
-                    }
+                    channelStrip
+                    filters.pickerStyle(.segmented).padding(.horizontal,CoverLayout.margin)
                 }.padding(.bottom,CoverLayout.gutter)
-                if homeSource != "jm" {
-                    WnacgHomeView()
-                } else {
-                Group {
-                    switch channel {
-                    case .recommend:
-                        RecommendView()
-                    case .latest:
-                        FeedView(source: .latest)
-                    case .ai:
-                        FeedView(source: .tagSearch("AI生成"))
-                    case .ranking:
-                        RankingView()
-                    case .category(let cat):
-                        FeedView(source: .category(cat.slug))
+                ZStack {
+                    RecommendView().opacity(channel == .recommend ? 1:0)
+                        .allowsHitTesting(channel == .recommend).accessibilityHidden(channel != .recommend)
+                    if let current {
+                        FeedView(feed:cache.page(current)) { await weeks(force:true) }.id(current)
+                    } else if channel == .weekly {
+                        if weekError { Button("加载失败，重试") { Task { await weeks(force:true) } } }
+                        else { ProgressView() }
                     }
-                }
-                .id(channel.id)
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(.hidden,for:.navigationBar)
             .withDestinations()
         }
-        .task {
-            if cats.isEmpty {
-                if let list = try? await JMClient.shared.categories() { cats = list }
-            }
+        .task { if cats.isEmpty,let list=try? await JMClient.shared.categories() { cats=list } }
+        .task(id:channel.id) { await weeks() }
+        .onChange(of:phase) { if $0 == .active { Task { await weeks() } } }
+        .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            cache.trim(keeping:current)
         }
-    }
-
-    private var sourcePicker: some View {
-        Picker("来源", selection: $homeSource) {
-            Text("JM").tag("jm")
-            Text("紳士").tag("wnacg")
-        }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, CoverLayout.margin)
     }
 
     private var greeting: String {
@@ -193,84 +232,6 @@ struct HomeView: View {
     }
 }
 
-/// Paginated comic feed used by the Latest / Category / AI home channels.
-struct FeedView: View {
-    enum Source { case latest, category(String), tagSearch(String) }
-    let source: Source
-    @EnvironmentObject var blockStore: BlockTagStore
-    @State private var items: [Comic] = []
-    @State private var page = 0
-    @State private var total = Int.max
-    @State private var loading = false
-    @State private var reachedEnd = false
-
-    var body: some View {
-        Group {
-            if items.isEmpty && loading {
-                ProgressView("加载中…").frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                DockScroll {
-                    ComicGrid(items: items, applyBlockFilter: true) { Task { await loadMore() } }
-                        .padding(.top, 8)
-                    if loading { ProgressView().padding() }
-                    if !loading && items.isEmpty {
-                        Text("暂时没内容").foregroundColor(.secondary).padding(.top, 40)
-                    }
-                }
-                .tabMinimizeOnScroll()
-                .refreshable { page = 0; reachedEnd = false; total = Int.max; await loadMore(reset: true) }
-            }
-        }
-        .task { if items.isEmpty { await loadMore(reset: true) } }
-    }
-
-    private func loadMore(reset: Bool = false) async {
-        guard !loading, !reachedEnd else { return }
-        if !items.isEmpty && items.count >= total { reachedEnd = true; return }
-        loading = true
-        defer { loading = false }
-        // Every fetched page passes the block gate BEFORE it is
-        // published (see BlockTagStore.gatedVisible). A page the gate
-        // empties entirely must not dead-end the feed, so keep paging
-        // within this call — bounded, like AuthorWorksView's loop.
-        // A reset replaces the list only once a page actually lands,
-        // so a failed refresh keeps the old list (pre-gate behavior).
-        var hops = 0
-        var replaced: [Comic]? = nil
-        while hops < 10 && !reachedEnd {
-            hops += 1
-            do {
-                let res: (total: Int, items: [Comic], redirectAid: String?)
-                switch source {
-                case .latest:
-                    let list = try await JMClient.shared.latest(page: page + 1)
-                    res = (Int.max, list, nil)
-                case .category(let slug):
-                    let cf = try await JMClient.shared.categoryFilter(slug: slug, page: page + 1)
-                    res = (cf.total, cf.items, nil)
-                case .tagSearch(let q):
-                    res = try await JMClient.shared.search(query: q, page: page + 1)
-                }
-                total = res.total
-                if res.items.isEmpty { reachedEnd = true; return }
-                page += 1
-                let gated = await blockStore.gatedVisible(res.items)
-                if reset {
-                    replaced = (replaced ?? []) + gated
-                    items = replaced!
-                } else {
-                    items += gated
-                }
-                if !gated.isEmpty { return }
-                if !items.isEmpty && items.count >= total { reachedEnd = true; return }
-            } catch {
-                reachedEnd = true
-                return
-            }
-        }
-    }
-}
-
 /// Recommend channel: curated shelves from `promote` + a random-recommend grid.
 struct RecommendView: View {
     @State private var resume:ReaderRoute?
@@ -282,14 +243,15 @@ struct RecommendView: View {
     @State private var randoms: [Comic] = []
     @State private var loading = false
     @State private var rerolling = false
+    @State private var visitedForYou=false
     @AppStorage("jm.recommendMode") private var mode = "standard"
 
     var body: some View {
-        VStack(spacing: 0) {
-            if mode == "foryou" {
-                ForYouView()
-            } else {
-                standardBody
+        ZStack {
+            standardBody.opacity(mode=="foryou" ? 0:1).allowsHitTesting(mode != "foryou").accessibilityHidden(mode=="foryou")
+            if visitedForYou || mode=="foryou" {
+                ForYouView().opacity(mode=="foryou" ? 1:0).allowsHitTesting(mode=="foryou").accessibilityHidden(mode != "foryou")
+                    .onAppear { visitedForYou=true }
             }
         }
         .task { if sections.isEmpty { await load() } }
@@ -321,13 +283,6 @@ struct RecommendView: View {
                             }.padding(.horizontal)
                             .fullScreenCover(item:$resume) { ReaderView(route:$0) }
                         }
-                    ScrollView(.horizontal,showsIndicators:false) {
-                        HStack {
-                            ForEach(["冒险","奇幻","科幻","日常","悬疑","喜剧"],id:\.self) { tag in
-                                Button(tag) { app.requestSearch(tag) }.buttonStyle(.bordered)
-                            }
-                        }.padding(.horizontal)
-                    }
                     ForEach(sections) { sec in
                             ShelfRow(section: sec)
                         }
@@ -1169,8 +1124,7 @@ struct AuthorWorksView: View {
         DockScroll {
             if !items.isEmpty {
                 ComicGrid(items: items, applyBlockFilter: true,
-                          onLastAppear: { Task { await loadMore() } },
-                          directDetailLinks: true)
+                          onLastAppear: { Task { await loadMore() } })
                     .padding(.top, 6)
             }
             if loading {
@@ -1259,7 +1213,7 @@ private struct PromoGrid:View {
     @State private var failure = false
     var body:some View {
         DockScroll {
-            ComicGrid(items:items,applyBlockFilter:true,onLastAppear:{ Task { await next() } },directDetailLinks:true)
+            ComicGrid(items:items,applyBlockFilter:true,onLastAppear:{ Task { await next() } })
             if busy { ProgressView() }
             else if !ended { Button(failure ? "加载失败，重试":"加载更多") { Task { await next() } }.padding() }
         }.navigationTitle(title).toolbar { ColumnButton() }

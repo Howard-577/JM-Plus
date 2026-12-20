@@ -46,6 +46,7 @@ struct HistoryProgress:View {
 }
 
 struct HistoryView: View {
+    @Environment(\.dockSpace) private var reserve
     var shelfMode = false
     @State private var detailRow:Row?
     @EnvironmentObject var library: LibraryStore
@@ -71,7 +72,7 @@ struct HistoryView: View {
         let records=entries
         ReaderList(ids:records.map(\.id),mode:$selecting,selection:$selected,remove:{ i in
             library.removeHistory([records[i].id],erase:false)
-        }) { i in
+        },rowHeight:LayoutMetrics.comicRow) { i in
                 let item=records[i]
                 HStack {
                 Button {
@@ -87,12 +88,12 @@ struct HistoryView: View {
                         startPage: item.entry.page
                     )
                 } label: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: LayoutMetrics.gap) {
 
-                        RemoteImage(path: ImagePipe.coverPath(albumId: item.albumId), targetWidth: 200)
-                            .frame(width: 46, height: 61)
+                        RemoteImage(path: ImagePipe.coverPath(albumId: item.albumId), targetWidth: 288)
+                            .frame(width:LayoutMetrics.cover.width,height:LayoutMetrics.cover.height)
                             .clipped()
-                            .cornerRadius(6)
+                            .cornerRadius(LayoutMetrics.radius)
                         VStack(alignment: .leading, spacing: 3) {
                             Text((item.entry.albumName ?? "").isEmpty ? "未知标题" : item.entry.albumName!)
                                 .font(.subheadline).fontWeight(.semibold)
@@ -102,14 +103,15 @@ struct HistoryView: View {
                                 .font(.caption2).foregroundColor(.secondary)
                         }
                     }
-                    .padding(.vertical, 2).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                    .frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).allowsHitTesting(!selecting)
                 if !selecting { Button { detailRow = item } label: {
-                    Image(systemName:"info.circle").frame(width:44,height:44)
+                    Image(systemName:"info.circle").frame(width:LayoutMetrics.button,height:LayoutMetrics.button)
                 }.buttonStyle(.borderless).accessibilityLabel("作品详情") }
                 }.accessibilityIdentifier("history-\(item.id)")
         }
+        .environment(\.dockSpace,reserve+(selecting ? 68:0))
         .navigationDestination(isPresented:Binding(get:{ detailRow != nil },set:{ if !$0 { detailRow = nil } })) {
             if let item = detailRow { DetailView(albumId:item.albumId) }
         }
@@ -125,7 +127,8 @@ struct HistoryView: View {
                 PickButton(active:$selecting,selection:$selected)
             }
         }
-        .safeAreaInset(edge:.bottom) {
+        .toolbarBackground(.automatic,for:.navigationBar)
+        .overlay(alignment:.bottom) {
             if selecting {
                 PickBar(ids:records.map(\.id),selection:$selected) {
                     Button(role:.destructive) { showClearConfirm = true } label:{ Label("移除",systemImage:"trash") }

@@ -6,26 +6,28 @@ struct RemoteImage: View {
     var scrambleNum: Int = 0
     var targetWidth: CGFloat = 0
     @State private var image: UIImage?
+    @State private var loadedKey=""
+    private var key:String { "\(path)#\(scrambleNum)#\(targetWidth)" }
 
     var body: some View {
         ZStack {
-            if let image {
+            if let image=(loadedKey==key ? image:nil) ?? ImagePipe.shared.cachedCover(path,scrambleNum,targetWidth) {
                 Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
             } else {
                 Rectangle().fill(Color.white.opacity(0.07))
                     .overlay(ProgressView().tint(.gray))
             }
         }
-        .task(id: "\(path)#\(scrambleNum)#\(targetWidth)") {
+        .task(id:key) {
             let loaded = await ImagePipe.shared.load(path:path,scrambleNum:scrambleNum,targetWidth:targetWidth)
-            if !Task.isCancelled { image=loaded }
+            if !Task.isCancelled { loadedKey=key; image=loaded }
         }
     }
 }
 
 enum CoverLayout {
-    static let gutter:CGFloat = 12
-    static let margin:CGFloat = 16
+    static let gutter:CGFloat = LayoutMetrics.gap
+    static let margin:CGFloat = LayoutMetrics.margin
     static let row:CGFloat = 16
     static let radius:CGFloat = 10
     static func distinct(_ items:[Comic]) -> [Comic] {
@@ -110,11 +112,6 @@ struct ComicGrid: View {
     var selecting: Bool = false
     var selectedIds: Set<String> = []
     var onToggleSelect: ((Comic) -> Void)? = nil
-    /// Open details through direct-destination links instead of value
-    /// routing. Used by the author page, whose grid sits one level deeper
-    /// (inside a directly-pushed view carrying its own destination
-    /// registrations); value routing misbehaved there on device.
-    var directDetailLinks = false
     var exposed:((String)->Void)? = nil
     var reject:((Comic)->Void)? = nil
     @EnvironmentObject var appState: AppState

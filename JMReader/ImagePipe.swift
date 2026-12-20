@@ -34,8 +34,8 @@ final class ImagePipe {
         memCache.countLimit = 160
         let budget = Int(min(ProcessInfo.processInfo.physicalMemory / 12, 1024 * 1024 * 1024))
         memCache.totalCostLimit = budget*7/8
-        covers.totalCostLimit = budget/8
-        covers.countLimit=240
+        covers.totalCostLimit = Int(min(ProcessInfo.processInfo.physicalMemory/32,384*1024*1024))
+        covers.countLimit=768
         _ = NotificationCenter.default.addObserver(forName:UIApplication.didReceiveMemoryWarningNotification,object:nil,queue:nil) { [weak self] _ in self?.covers.removeAllObjects(); self?.memCache.removeAllObjects() }
     }
 
@@ -77,6 +77,10 @@ final class ImagePipe {
     /// `targetWidth` > 0 decodes a downsampled thumbnail (covers / small thumbs).
     static func decodeWidth(_ path:String,_ scramble:Int,_ requested:CGFloat)->CGFloat {
         scramble>0 || path.hasPrefix("/media/photos/") ? 0:requested
+    }
+    func cachedCover(_ path:String,_ scramble:Int,_ width:CGFloat)->UIImage? {
+        guard Self.decodeWidth(path,scramble,width)>0 else { return nil }
+        return covers.object(forKey:"\(path)#\(scramble)#\(Int(width))" as NSString)
     }
     func load(path:String,scrambleNum:Int = 0,targetWidth:CGFloat = 0,priority:Int = 0) async -> UIImage? {
         // All reader requests share the original pixel grid, including prefetch.

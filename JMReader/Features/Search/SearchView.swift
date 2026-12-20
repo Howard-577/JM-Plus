@@ -5,7 +5,7 @@ struct SearchView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var history: SearchHistory
     @EnvironmentObject var blockStore: BlockTagStore
-    @AppStorage("home.source") private var source = "jm"
+    @State private var tags=UserDefaults.standard.stringArray(forKey:"jm.hotTags") ?? []
     @State private var submitted = ""
     @State private var generation = 0
     @State private var path = NavigationPath()
@@ -21,7 +21,7 @@ struct SearchView: View {
     @State private var doujinLoading = false
     @State private var searchOrder = "mr"
     @State private var searchMainTag = 0
-    @FocusState private var focused: Bool
+    @State private var focused=false
 
     var body: some View {
         NavigationStack(path:$path) {
@@ -29,10 +29,8 @@ struct SearchView: View {
                 HStack(spacing: 8) {
                     HStack {
                         Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                        TextField("搜漫画名、作者、标签", text: $query)
-                            .focused($focused)
-                            .submitLabel(.search)
-                            .onSubmit { runSearch(query,manual:true) }
+                        QueryField(text:$query,focused:$focused) { runSearch($0,manual:true) }
+                            .frame(height:30)
                         if !query.isEmpty {
                             Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
                         }
@@ -43,11 +41,6 @@ struct SearchView: View {
                 }
                 .padding(.horizontal,CoverLayout.margin).padding(.vertical,CoverLayout.gutter)
 
-                Picker("搜索来源",selection:$source) {
-                    Text("JM").tag("jm")
-                    Text("紳士").tag("wnacg")
-                }.pickerStyle(.segmented).padding(.horizontal,CoverLayout.margin)
-                if source == "jm" {
                 VStack(spacing: CoverLayout.gutter) {
                     chipRow(label: "类型",
                             options: [(0, "全部"), (1, "作品"), (2, "作者"), (3, "标签"), (4, "人物")],
@@ -58,14 +51,12 @@ struct SearchView: View {
                 }
                 .padding(.horizontal,CoverLayout.margin).padding(.vertical,CoverLayout.gutter)
 
-                }
-                if source != "jm" && searched {
-                    WnacgSearchView(keyword:submitted).id(submitted)
-                } else if !searched && items.isEmpty {
+                if !searched && items.isEmpty {
                     DockScroll {
                         VStack(alignment: .leading, spacing: 0) {
+                            hotTopics
                             historyView
-                            if source == "jm" && !doujinItems.isEmpty {
+                            if !doujinItems.isEmpty {
                                 HStack {
                                     Text("同人推荐").font(.headline)
                                     Spacer()
@@ -111,8 +102,17 @@ struct SearchView: View {
                         .withDestinations()
         }
         .onChange(of: appState.searchFocusToken) { _ in activate() }
-        .onChange(of:source) { _ in
-            if searched { runSearch(query) }
+        .task {
+            let defaults=UserDefaults.standard
+            if tags.isEmpty || Date().timeIntervalSince1970-defaults.double(forKey:"jm.hotTime")>3600 {
+                if let fresh=try? await JMClient.shared.hotTags(),!fresh.isEmpty {
+                    tags=fresh
+                    if !PrivateMode.enabled {
+                        defaults.set(fresh,forKey:"jm.hotTags")
+                        defaults.set(Date().timeIntervalSince1970,forKey:"jm.hotTime")
+                    }
+                }
+            }
         }
         .onChange(of:query) { if $0.isEmpty { resetSearch() } }
         .confirmationDialog("清空搜索历史？",isPresented:$confirmClear) {
@@ -149,7 +149,6 @@ struct SearchView: View {
         path = NavigationPath()
         if let pending = appState.pendingSearch {
             appState.pendingSearch = nil
-            source = "jm"
             searchMainTag = appState.pendingScope
             runSearch(pending)
         } else {
@@ -168,7 +167,6 @@ struct SearchView: View {
         // doujin category (80 per page, thousands of pages), and the search
         // page's pull-to-refresh re-rolls it. A failed re-roll keeps the
         // previous list.
-        guard source == "jm" else { return }
         if doujinLoading { return }
         if !reroll && !doujinItems.isEmpty { return }
         doujinLoading = true
@@ -185,6 +183,32 @@ struct SearchView: View {
         }
     }
 
+    private var topics:[String] {
+        var seen=Set<String>()
+        return (tags+["冒险","奇幻","科幻","日常","悬疑","喜剧"]).map {
+            $0.trimmingCharacters(in:.whitespacesAndNewlines)
+        }.filter { word in
+            let key=word.applyingTransform(StringTransform(rawValue:"Traditional-Simplified"),reverse:false)?.lowercased() ?? word.lowercased()
+            return !word.isEmpty && seen.insert(key).inserted && !blockStore.blockedTags.contains(where:{ word.localizedCaseInsensitiveContains($0) || key.localizedCaseInsensitiveContains($0) })
+        }
+    }
+    @ViewBuilder private var hotTopics:some View {
+        if !topics.isEmpty {
+            VStack(alignment:.leading,spacing:8) {
+                Text("热门主题").font(.subheadline).foregroundStyle(.secondary)
+                TopicLayout {
+                    ForEach(topics,id:\.self) { tag in
+                        Button(tag) {
+                            if focused && (query.hasSuffix(" +") || query.hasSuffix(" -") || query.hasSuffix(" ")) {
+                                query+=tag
+                            } else { runSearch(tag,manual:true) }
+                        }.buttonStyle(.bordered).buttonBorderShape(.capsule).lineLimit(1).fixedSize()
+                    }
+                }
+            }.padding(LayoutMetrics.margin)
+        }
+    }
+
     private var historyView: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !history.items.isEmpty {
@@ -194,22 +218,21 @@ struct SearchView: View {
                     Button("清空") { confirmClear = true }.font(.caption)
                 }
                 .padding(.bottom,6)
-                ReaderCollection(items:history.items,key:{ $0 },columns:1,extra:56,ratio:0) { word in
+                ReaderCollection(items:history.items,key:{ $0 },columns:1,extra:LayoutMetrics.textRow,ratio:0) { word in
                     VStack(spacing:0) {
                     HStack {
                         Button { runSearch(word,manual:true) } label: {
                             HStack {
                                 Image(systemName:"clock").foregroundStyle(.secondary)
-                                Text(word).multilineTextAlignment(.leading).lineLimit(2)
+                                Text(word).lineLimit(1)
                                 Spacer()
-                            }.frame(minHeight:46).contentShape(Rectangle())
+                            }.frame(height:LayoutMetrics.textRow).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                         Button { history.remove(word) } label: {
                             Image(systemName:"xmark").foregroundStyle(.secondary).frame(width:44,height:44)
                         }.accessibilityLabel("删除 \(word)")
                     }
-                    Divider()
-                    }
+                    }.overlay(alignment:.bottom) { Divider() }
                 }
             } else {
                 Text("输入关键词开始搜索").foregroundColor(.secondary).padding(.top, 30)
@@ -223,13 +246,12 @@ struct SearchView: View {
         let q = q.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         focused = false
-        if manual && source == "jm" { history.learn(q) }
+        if manual { history.learn(q) }
         history.add(q)
         query = q
         resetSearch()
         searched = true
         submitted = q
-        guard source == "jm" else { return }
         if manual, searchMainTag <= 1, let id = directID {
             let ticket = generation
             loading = true

@@ -34,7 +34,7 @@ struct ReaderCollection<Item,Content:View>: UIViewRepresentable {
     func makeUIView(context:Context)->CollectionSection { CollectionSection() }
     func updateUIView(_ view:CollectionSection,context:Context) {
         view.owner = sweep
-        view.configure(metrics:GridMetrics(columns:columns,minimum:minimum,extra:extra*scale,ratio:ratio,rail:horizontal),
+        view.configure(metrics:GridMetrics(columns:columns,minimum:minimum,extra:columns==1 && ratio==0 ? extra:extra*scale,ratio:ratio,rail:horizontal),
                        keys:items.map(key),picking:picking,selected:selected,tail:tail,
                        expose:{ exposure?(items[$0]) },
                        warm:prefetch.map { action in { index,width in await action(items[index],width) } }) { i in
@@ -43,7 +43,7 @@ struct ReaderCollection<Item,Content:View>: UIViewRepresentable {
     }
     func sizeThatFits(_ proposal:ProposedViewSize,uiView:CollectionSection,context:Context)->CGSize? {
         guard let w=proposal.width,w.isFinite,w>0 else { return nil }
-        let metrics=GridMetrics(columns:columns,minimum:minimum,extra:extra*scale,ratio:ratio,rail:horizontal)
+        let metrics=GridMetrics(columns:columns,minimum:minimum,extra:columns==1 && ratio==0 ? extra:extra*scale,ratio:ratio,rail:horizontal)
         return CGSize(width:w,height:metrics.height(w,items.count))
     }
 }
@@ -53,7 +53,7 @@ struct GridMetrics:Equatable {
     var minimum,extra,ratio:CGFloat
     var rail:CGFloat?
     var gap:CGFloat { ratio == 0 ? 8:12 }
-    var spacing:CGFloat { ratio == 0 ? 8:16 }
+    var spacing:CGFloat { ratio == 0 ? (columns==1 ? 0:8):16 }
     func count(_ w:CGFloat)->Int { columns>0 ? columns:max(1,Int((w+gap)/(minimum+gap))) }
     func size(_ w:CGFloat)->CGSize {
         let n=CGFloat(count(w))

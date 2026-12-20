@@ -12,7 +12,8 @@ struct ReaderList<Row:View>:UIViewRepresentable {
     var removeTitle="删除"
     var remove:((Int)->Void)?=nil
     var reload:(() async->Void)?=nil
-    var padding:CGFloat=16
+    var padding:CGFloat=LayoutMetrics.margin
+    var rowHeight:CGFloat?=nil
     @ViewBuilder var row:(Int)->Row
     @Environment(\.dockSpace) var dock
     @Environment(\.colorScheme) var scheme
@@ -35,7 +36,8 @@ struct ReaderList<Row:View>:UIViewRepresentable {
                 row(i).frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
                     .allowsHitTesting(!enabled)
             }
-            .padding(.horizontal,padding).padding(.vertical,padding==0 ? 0:6)
+            .padding(.horizontal,padding).padding(.vertical,rowHeight != nil || padding==0 ? 0:6)
+            .frame(height:rowHeight)
             .contentShape(Rectangle())
             .overlay {
                 if enabled,let selection {

@@ -8,7 +8,6 @@ struct ReaderRoute: Hashable, Identifiable {
     var startPage: Int
     var offline = false
     var mark:PageMark? = nil
-    var secondary:WnacgComic? = nil
     var id: String { albumId + "|" + startChapterId + "|" + String(startPage) }
 }
 
@@ -366,8 +365,7 @@ struct ReaderView: View {
                 didInit = true
                 let saved = library.progressFor(albumId:route.albumId)
                 let resume = saved?.chapterId == route.startChapterId && saved?.page == route.startPage
-                let other = route.secondary.flatMap { comic in WnacgStore.history().first { $0.aid == comic.aid }?.point }
-                let p = route.mark?.point ?? other ?? (resume ? saved?.point : nil)
+                let p = route.mark?.point ?? (resume ? saved?.point : nil)
                 await navigate(p ?? ReadingPoint(chapter:route.startChapterId,page:route.startPage,file:"",fraction:0,viewport:0))
             }
             var ticks = 0
@@ -455,7 +453,7 @@ struct ReaderView: View {
         if save {
             guard var p = cursor.sample?(line),let ch = chapterCache[p.chapter] else { return }
             p.viewport = 0.25
-            var m = PageMark(album:route.albumId,title:route.albumName,chapterName:ch.name,order:chapters.firstIndex(where:{$0.id == p.chapter}) ?? 0,point:p,note:note,offline:route.offline,secondary:route.secondary)
+            var m = PageMark(album:route.albumId,title:route.albumName,chapterName:ch.name,order:chapters.firstIndex(where:{$0.id == p.chapter}) ?? 0,point:p,note:note,offline:route.offline)
             if let editing { m.id = editing.id; m.created = editing.created }
             library.updateJournal { j in j.marks.removeAll { $0.id == m.id }; j.marks.append(m) }
         }
@@ -514,7 +512,7 @@ struct ReaderView: View {
 
     private func toggleDetails() {
         saveProgress()
-        if route.secondary == nil { toggle(.info) }
+        toggle(.info)
     }
     private func tool(_ symbol:String,_ name:String,action:@escaping ()->Void) -> some View {
         Button(action:action) {
@@ -535,13 +533,13 @@ struct ReaderView: View {
                     .allowsHitTesting(false)
                 Spacer(minLength:0)
                 HStack(spacing:4) {
-                    if route.secondary == nil {
+                    Group {
                         tool("info.circle","作品详情") { toggleDetails() }
                         tool("list.bullet","目录") { toggle(.directory) }
                         if readingWidth >= 520 { tool("text.bubble","本话评论") { toggle(.comments) } }
                     }
                     tool("bookmark","书签") { toggle(.marks) }
-                    if readingWidth < 520 && route.secondary == nil {
+                    if readingWidth < 520 {
                         Menu {
                             Button("本话评论") { toggle(.comments) }
                             Button("阅读设置") { toggle(.settings) }
@@ -601,7 +599,7 @@ struct ReaderView: View {
         return cursor.loaded.contains(p.chapter+"/"+p.file)
     }
     private func record(_ seconds:Int) {
-        guard route.secondary == nil,active,let p = here else { return }
+        guard active,let p = here else { return }
         let key = chapterId+"/"+p.file
         if key == lastRead && seconds == 0 { return }
         if key != lastRead {
@@ -630,8 +628,7 @@ struct ReaderView: View {
     private func fetch(_ id:String) async throws -> ChapterData {
         if let ch = chapterCache[id] { return ch }
         var ch:ChapterData
-        if let other = route.secondary { ch = try await SecondaryPages.list(other) }
-        else if route.offline {
+        if route.offline {
             guard let saved = OfflineLibrary.shared.chapter(id) else { throw JMError.badResponse }
             ch = saved
         } else { ch = try await JMClient.shared.chapter(id:id) }
@@ -711,7 +708,6 @@ struct ReaderView: View {
     }
     private func saveProgress() {
         guard original == nil,!loading,!loadFailed,let point = here else { return }
-        if let comic = route.secondary { WnacgStore.record(comic:comic,page:currentPage+1,point:point); return }
         library.saveProgress(albumId:route.albumId,chapterId:chapterId,chapterName:chapterName,
             page:currentPage,albumName:route.albumName,point:point)
     }
@@ -727,7 +723,6 @@ struct ReaderView: View {
         let id = chapterId
         preloadTask?.cancel()
         preloadTask = Task {
-            let secondary=route.secondary != nil
             let parallel=LineManager.shared.wifi && !LineManager.shared.constrained && ProcessInfo.processInfo.physicalMemory>=8*1024*1024*1024 ? 2:1
             for start in stride(from:0,to:files.count,by:parallel) {
                 if Task.isCancelled { return }
@@ -735,7 +730,6 @@ struct ReaderView: View {
                     for file in files[start..<min(start+parallel,files.count)] {
                         group.addTask {
                             guard !Task.isCancelled else { return }
-                            if secondary { _ = await SecondaryPages.image(id,file); return }
                             _ = await ImagePipe.shared.load(path:ImagePipe.pagePath(chapterId:id,file:file),
                                 scrambleNum:ImagePipe.splitNum(chapterId:id,stem:(file as NSString).deletingPathExtension),priority:2)
                         }

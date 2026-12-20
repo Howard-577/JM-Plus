@@ -26,6 +26,17 @@ struct FavoritesView: View {
     @State private var metadata=ComicMetadataService.Result()
     @State private var retry=0
     @State private var serverOrder=FavoriteUpdateOrder()
+    private final class FolderCache {
+        var orders=[[String]:(Date,FavoriteUpdateOrder)]()
+        var offsets=[[String]:ScrollMemory]()
+        func position(_ scope:[String])->ScrollMemory {
+            if let position=offsets[scope] { return position }
+            let position=ScrollMemory()
+            offsets[scope]=position
+            return position
+        }
+    }
+    @State private var folders=FolderCache()
     @State private var refreshOrder=0
     private var scope:[String] { [account.username ?? "",account.cloudFolderId] }
     private var orderKey:[String] {
@@ -172,6 +183,9 @@ struct FavoritesView: View {
                 }
             }
             .padding(.bottom, 20)
+            .background {
+                if !profile { OffsetProbe(memory:folders.position(scope)).id(scope) }
+            }
         }
     }
 
@@ -213,13 +227,18 @@ struct FavoritesView: View {
         let key=orderKey
         let owner=scope
         let folder=account.cloudFolderId
+        if let (date,order)=folders.orders[key],Date().timeIntervalSince(date)<300 {
+            serverOrder=order
+            return
+        }
+        folders.orders=folders.orders.filter { Date().timeIntervalSince($0.value.0)<300 && $0.key.last==key.last }
         serverOrder=FavoriteUpdateOrder(scope:owner,loading:true)
         do {
             let order=try await FavoriteUpdateOrder.fetch(scope:owner) { page in
                 let result=try await JMClient.shared.favorites(page:page,folderId:folder,preferSingleHost:true,order:.updated)
                 return (result.total,result.items)
             }
-            if !Task.isCancelled && orderKey==key { serverOrder=order }
+            if !Task.isCancelled && orderKey==key { folders.orders[key]=(Date(),order); serverOrder=order }
         } catch {
             if !Task.isCancelled && orderKey==key { serverOrder=FavoriteUpdateOrder(scope:owner,failed:true) }
         }

@@ -11,7 +11,43 @@ enum SmokeCheck {
         let prior = (try? String(contentsOf:url,encoding:.utf8)) ?? ""
         try? Data((prior + message + "\n").utf8).write(to:url)
     }
+    @MainActor static func check122() {
+        let suite="test122."+UUID().uuidString
+        let db=UserDefaults(suiteName:suite)!
+        defer { db.removePersistentDomain(forName:suite) }
+        db.set("old",forKey:"wnacg.favorites")
+        db.set(true,forKey:"jm.keep")
+        db.set(Data(#"{"7":{"chapterId":"7"},"wn:7":{"chapterId":"wn:7"}}"#.utf8),forKey:"jm.progress.v1")
+        db.set(Data(#"{"marks":[{"album":"7"},{"album":"7","secondary":{}}],"read":["7","wn:7"],"future":1}"#.utf8),forKey:"jm.journal.test")
+        SourceMigration.run(db)
+        SourceMigration.run(db)
+        let journal=try! JSONSerialization.jsonObject(with:db.data(forKey:"jm.journal.test")!) as! [String:Any]
+        precondition((journal["marks"] as? [[String:String]]) == [["album":"7"]])
+        precondition(journal["future"] as? Int == 1 && journal["read"] as? [String] == ["7"])
+        let progress=try! JSONDecoder().decode([String:[String:String]].self,from:db.data(forKey:"jm.progress.v1")!)
+        precondition(progress==["7":["chapterId":"7"]] && db.bool(forKey:"jm.keep") && db.object(forKey:"wnacg.favorites")==nil)
+        let (q,pos)=SearchEdit.insert("+",into:"🌙和星海",selection:NSRange(location:4,length:0))
+        precondition(q=="🌙和星 +海" && pos==6)
+        precondition(SearchEdit.insert("-",into:q,selection:NSRange(location:pos,length:0)).0=="🌙和星 -海")
+        precondition(SearchEdit.insert("",into:"A +",selection:NSRange(location:3,length:0)).0=="A ")
+        var parts=URLComponents()
+        parts.queryItems=[URLQueryItem(name:"search_query",value:"A +B -C D")]
+        let encoded=JMClient.searchEncoding(parts.percentEncodedQuery!)
+        precondition(encoded=="search_query=A%20%2BB%20-C%20D")
+        let cache=FeedCache()
+        let page=cache.page(.category("doujin",.month))
+        page.position.offset=137
+        for _ in 0..<30 {
+            precondition(cache.page(.latest) !== page)
+            precondition(cache.page(.category("doujin",.month)).position.offset==137)
+        }
+        cache.trim(keeping:page.key)
+        precondition(cache.page(page.key) === page)
+        precondition(LayoutMetrics.comicRow==104 && LayoutMetrics.textRow==48 && LayoutMetrics.cover==CGSize(width:66,height:88))
+        log("122 migration, search, cache and layout passed")
+    }
     @MainActor static func run() async {
+        check122()
         let oldComic=try! JSONDecoder().decode(Comic.self,from:Data(#"{"id":"1","name":"old","author":"","categoryTitle":""}"#.utf8))
         precondition(oldComic.updateStamp==nil)
         let seconds=Comic(dict:["id":"2","updated_at":1700000000])

@@ -12,27 +12,6 @@ enum JMError: Error {
 ///  - when signed in: Authorization: Bearer <jwttoken>, Cookie: AVS=<member s>
 ///  - response envelope {code, data, errorMsg?}; `data` for content endpoints is a base64
 ///    AES-256-ECB ciphertext whose key is the token hex string itself.
-/// Ranking board periods. `orderParam` is the categories/filter `o`
-/// value the API uses for "most viewed within this time window".
-enum RankingPeriod: String, CaseIterable, Identifiable {
-    case day, week, month
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .day: return "日榜"
-        case .week: return "周榜"
-        case .month: return "月榜"
-        }
-    }
-    var orderParam: String {
-        switch self {
-        case .day: return "mv_t"
-        case .week: return "mv_w"
-        case .month: return "mv_m"
-        }
-    }
-}
-
 final class JMClient {
     static let shared = JMClient()
 
@@ -165,29 +144,28 @@ final class JMClient {
             .filter { !$0.slug.isEmpty }
     }
 
-    /// Category listing; `c` is the category slug (e.g. "doujin"), `o` the sort order ("new").
-    func categoryFilter(slug: String, page: Int) async throws -> (total: Int, items: [Comic]) {
-        let data = try await request("categories/filter",
-                                      params: ["c": slug, "o": "new", "page": "\(page)"])
-        guard let obj = data as? [String: Any] else { return (0, []) }
-        return (anyInt(obj["total"]), Self.comicList(obj))
+    func weekly() async throws -> [WeekIssue] {
+        let raw=try await request("week",params:[:])
+        guard let obj=raw as? [String:Any],let list=obj["categories"] as? [[String:Any]] else { throw JMError.badResponse }
+        let result=list.map { WeekIssue(id:anyString($0["id"]),label:anyString($0["time"])) }.filter { !$0.id.isEmpty && !$0.label.isEmpty }
+        guard !result.isEmpty else { throw JMError.badResponse }
+        return result
     }
-
-    /// Ranking board for one period. Verified live 2026-12-04: the time
-    /// window is encoded in the `o` parameter of categories/filter
-    /// (mv_t / mv_w / mv_m, most-viewed within the window) with an
-    /// all-category `c=""` — this is how the jmcomic ecosystem builds its
-    /// day/week/month rankings. The separate `t` parameter is ignored by
-    /// both search and categories/filter (identical result sets with and
-    /// without it). Totals at verification: day 45, week 720, month 672.
-    /// List items carry no view/like counts; the board fills those in
-    /// from album details.
-    func ranking(period: RankingPeriod, page: Int) async throws -> (total: Int, items: [Comic]) {
-        let params = ["c": "", "o": period.orderParam,
-                      "page": "\(page)", "order": ""]
-        let data = try await request("categories/filter", params: params)
+    func issue(_ id:String,kind:String,page:Int) async throws -> (total:Int,items:[Comic]) {
+        let raw=try await request("week/filter",params:["id":id,"type":kind,"page":String(page)])
+        guard let obj=raw as? [String:Any],obj["list"] != nil else { throw JMError.badResponse }
+        return (anyInt(obj["total"]),Self.comicList(obj))
+    }
+    func hotTags() async throws -> [String] {
+        let raw=try await request("hot_tags",params:[:])
+        guard let tags=raw as? [String] else { throw JMError.badResponse }
+        return tags
+    }
+    func categoryFilter(slug:String,page:Int,order:String="new") async throws -> (total:Int,items:[Comic]) {
+        let params=["c":slug,"o":order,"page":String(page)]
+        let data=try await request("categories/filter",params:params)
         let first = Self.rankingPage(data)
-        if !first.items.isEmpty { return first }
+        if !first.items.isEmpty || page>1 || !order.hasPrefix("mv") { return first }
         // Same edge behaviour as chapter: the winning line can answer
         // 200 with an empty content list, which the board would take
         // for a genuinely empty ranking (day board, first entry). Walk
@@ -428,6 +406,10 @@ final class JMClient {
         throw lastError
     }
 
+    static func searchEncoding(_ encoded:String)->String {
+        encoded.replacingOccurrences(of:"+",with:"%2B")
+    }
+
     private func signedRequest(host: String, path: String, params: [String: String]) -> (URLRequest, String) {
         let ts = "\(Int(Date().timeIntervalSince1970))"
         let token = JMCrypto.md5Hex(ts + seed)
@@ -435,6 +417,9 @@ final class JMClient {
         var items = params.map { URLQueryItem(name: $0.key, value: $0.value) }
         items.append(URLQueryItem(name: "lang", value: "TW"))
         comps.queryItems = items
+        if path=="search",let encoded=comps.percentEncodedQuery {
+            comps.percentEncodedQuery=Self.searchEncoding(encoded)
+        }
         var req = URLRequest(url: comps.url!)
         req.timeoutInterval = 12
         req.setValue(token, forHTTPHeaderField: "token")

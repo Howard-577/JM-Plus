@@ -696,9 +696,11 @@ final class AccountStore: ObservableObject {
         return (currentRecommendationCloud(result),!complete)
     }
 
+    private var lastCloudCheck=Date.distantPast
     func ensureCloudCache() async {
         guard isLoggedIn else { return }
         if cloudOwner != username {
+            lastCloudCheck = .distantPast
             cloudOwner = username
             cloudBulkTask?.cancel()
             cloudBulkTask = nil
@@ -711,7 +713,7 @@ final class AccountStore: ObservableObject {
 
         if cloudFavorites.isEmpty {
             await loadCloudPage()
-        } else {
+        } else if Date().timeIntervalSince(lastCloudCheck)>300 {
             await reconcileCloudCache()
         }
     }
@@ -725,7 +727,8 @@ final class AccountStore: ObservableObject {
     /// and a SHRINK must first be confirmed by a second read and is
     /// then repaired in place by id (see repairShrunkCloudCache).
     private func reconcileCloudCache() async {
-        guard let res = try? await JMClient.shared.favorites(page: 1) else { return }
+        guard let user=username,let res = try? await JMClient.shared.favorites(page: 1),user==username else { return }
+        lastCloudCheck=Date()
         noteFolders(res.folders)
         if res.total == cloudTotal && res.items.first?.id == cloudFavorites.first?.id {
             if cloudAllFetched || cloudFavorites.count + removedFavTombstones.count >= cloudTotal {
@@ -857,7 +860,10 @@ final class AccountStore: ObservableObject {
         cloudLoading = true
         defer { cloudLoading = false }
         do {
+            let user=username
             let res = try await JMClient.shared.favorites(page: cloudPage + 1)
+            guard user==username else { return }
+            if cloudPage==0 { lastCloudCheck=Date() }
             noteFolders(res.folders)
             cloudTotal = res.total
             syncFavoritesCount(res.total)
@@ -1136,7 +1142,7 @@ final class AccountStore: ObservableObject {
         Keychain.remove("username")
         username = nil
         stats = nil
-        cloudFavorites = []; cloudTotal = 0; cloudPage = 0; cloudPageSize = 0; cloudOwner = nil; cloudAllFetched = false; folderBulkDone = []
+        cloudFavorites = []; cloudTotal = 0; cloudPage = 0; cloudPageSize = 0; cloudOwner = nil; lastCloudCheck = .distantPast; cloudAllFetched = false; folderBulkDone = []
         cloudFolders = []; cloudFolderId = "0"
         folderItems = [:]; folderTotals = [:]; folderPages = [:]
 
@@ -1206,6 +1212,7 @@ final class LibraryStore: ObservableObject {
     private var favDatesKey = "jm.favdates.v1"
 
     init() {
+        SourceMigration.run()
         favURL = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Profiles")
         switchUser(Profile.current)
     }
@@ -1842,7 +1849,6 @@ struct PageMark:Identifiable,Codable,Hashable {
     var note = ""
     var created = Date()
     var offline = false
-    var secondary:WnacgComic? = nil
 }
 struct ReadingActivity:Codable {
     var seconds = 0

@@ -152,7 +152,7 @@ struct BookshelfView: View {
     @State private var selection: Set<String> = []
     @State private var showBatchConfirm = false
 
-    private let cols = Array(repeating: GridItem(.flexible(), spacing: CoverLayout.gutter), count: 3)
+    @State private var targetBook:ShelfItem?
 
     private var visibleLocals: [LocalBook] {
         shelf.books.filter { b in
@@ -445,49 +445,27 @@ struct BookshelfView: View {
                         .glassSurface(RoundedRectangle(cornerRadius: 16))
                         .padding(.horizontal, 16).padding(.top, 24)
                     }
-                    LazyVGrid(columns: cols, spacing: CoverLayout.row) {
-                        ForEach(items) { item in
-                            Group {
-                                if selecting {
-                                    Button { toggleSelection(item) } label: {
-                                        cell(item)
-                                    }
-                                    .buttonStyle(.plain)
-                                } else {
-                                    NavigationLink { destination(for: item) } label: {
-                                        cell(item)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .contextMenu {
-                                        switch item {
-                                        case .download(let r):
-                                            Button(role: .destructive) {
-                                                downloads.store.delete(r)
-                                            } label: { Label("删除下载", systemImage: "trash") }
-                                        case .local(let b):
-                                            Button(role: .destructive) {
-                                                pendingDelete = b
-                                            } label: { Label("删除文件", systemImage: "trash") }
-                                        }
-                                    }
+                    ReaderCollection(items:items,key:{ $0.id },columns:3,picking:selecting,selected:selection) { item in
+                        CardAction {
+                            if selecting { toggleSelection(item) } else { targetBook=item }
+                        } content:{
+                            cell(item).environmentObject(shelf)
+                                .overlay(alignment:.topTrailing) {
+                                    if selecting { PickCircle(picked:selection.contains(item.id)).padding(6) }
                                 }
-                            }
-                            .sweepCell(item.id)
-                            .overlay(alignment: .topTrailing) {
-                                if selecting {
-                                    ZStack {
-                                        Circle().fill(Color.white).frame(width: 22, height: 22)
-                                        Image(systemName: selection.contains(item.id)
-                                              ? "checkmark.circle.fill" : "circle")
-                                            .font(.system(size: 22))
-                                            .foregroundColor(selection.contains(item.id)
-                                                             ? accentPink : .gray)
-                                    }
-                                    .padding(6)
-                                    .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+                        }.contextMenu {
+                            if !selecting {
+                                switch item {
+                                case .download(let r):
+                                    Button("删除下载",role:.destructive) { downloads.store.delete(r) }
+                                case .local(let b):
+                                    Button("删除文件",role:.destructive) { pendingDelete=b }
                                 }
                             }
                         }
+                    }
+                    .navigationDestination(isPresented:Binding(get:{ targetBook != nil },set:{ if !$0 { targetBook=nil } })) {
+                        if let targetBook { destination(for:targetBook) }
                     }
                     .padding(.horizontal, CoverLayout.margin).padding(.top, 12).padding(.bottom, 16)
                 }
@@ -1069,6 +1047,7 @@ private struct BookmarkCenter:View {
     @State private var confirm = false
     @EnvironmentObject var library:LibraryStore
     @State private var route:ReaderRoute?
+    @State private var targetAlbum:String?
     var body:some View {
         let marks = library.journal.marks.sorted { $0.created > $1.created }
         let groups = Dictionary(grouping:marks,by:\.album)
@@ -1076,9 +1055,27 @@ private struct BookmarkCenter:View {
         NavigationStack {
             DockScroll {
                 if marks.isEmpty { Text("阅读时点顶部书签按钮即可添加").padding().foregroundStyle(.secondary) }
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:145),spacing:CoverLayout.gutter)],spacing:CoverLayout.row) {
-                    ForEach(marks.filter { groups[$0.album]?.first?.id == $0.id }) { m in
-                        NavigationLink {
+                ReaderCollection(items:marks.filter { groups[$0.album]?.first?.id == $0.id },key:{ $0.album },
+                                 extra:80,picking:picking,selected:chosen) { m in
+                    CardAction {
+                        if picking { if !chosen.insert(m.album).inserted { chosen.remove(m.album) } }
+                        else { targetAlbum=m.album }
+                    } content:{
+                            VStack(alignment:.leading) {
+                                if let comic = m.secondary { WnacgCover(url:comic.coverURL) }
+                                else {
+                                    Color.clear.aspectRatio(0.75,contentMode:.fit)
+                                        .overlay(AdaptiveCover(id:m.album))
+                                        .clipped().cornerRadius(10)
+                                }
+                                Text(m.title).font(.subheadline.weight(.semibold)).lineLimit(2,reservesSpace:true)
+                                Text("\(groups[m.album]?.count ?? 0) 个书签").font(.caption).foregroundStyle(.secondary)
+                            }
+                            .overlay(alignment:.topTrailing) { if picking { PickCircle(picked:chosen.contains(m.album)).padding(6) } }
+                    }
+                }.padding()
+                .navigationDestination(isPresented:Binding(get:{ targetAlbum != nil },set:{ if !$0 { targetAlbum=nil } })) {
+                    if let targetAlbum,let m=groups[targetAlbum]?.first {
                             MarkList(album:m.album) { mark in
                                 let local = OfflineLibrary.shared.chapter(mark.point.chapter) != nil && mark.offline
                                 let refs = OfflineLibrary.shared.rows.filter { $0.album == mark.album && $0.state == "完成" }
@@ -1086,25 +1083,8 @@ private struct BookmarkCenter:View {
                                 route = ReaderRoute(albumId:mark.album,albumName:mark.title,chapters:local ? refs : [],
                                     startChapterId:mark.point.chapter,startPage:mark.point.page,offline:local,mark:mark,secondary:mark.secondary)
                             }.navigationTitle(m.title).navigationBarTitleDisplayMode(.inline)
-                        } label: {
-                            VStack(alignment:.leading) {
-                                if let comic = m.secondary { WnacgCover(url:comic.coverURL) }
-                                else {
-                                    Color.clear.aspectRatio(0.75,contentMode:.fit)
-                                        .overlay(RemoteImage(path:ImagePipe.coverPath(albumId:m.album),targetWidth:400))
-                                        .clipped().cornerRadius(10)
-                                }
-                                Text(m.title).font(.subheadline.weight(.semibold)).lineLimit(2,reservesSpace:true)
-                                Text("\(groups[m.album]?.count ?? 0) 个书签").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }.buttonStyle(.plain).allowsHitTesting(!picking)
-                        .overlay {
-                            if picking { Button {
-                                if !chosen.insert(m.album).inserted { chosen.remove(m.album) }
-                            } label:{ Color.clear.contentShape(Rectangle()).overlay(alignment:.topTrailing) { PickCircle(picked:chosen.contains(m.album)).padding(6) } }.buttonStyle(.plain) }
-                        }.sweepCell(m.album)
                     }
-                }.padding()
+                }
             }.sweep(picking ? ids:[],$chosen).shelfTitle("我的书签")
             .toolbar { PickButton(active:$picking,selection:$chosen) }
             .safeAreaInset(edge:.bottom) {

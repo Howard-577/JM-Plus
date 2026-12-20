@@ -678,21 +678,13 @@ struct WnacgGrid: View {
     var onLastAppear: (() -> Void)? = nil
     @EnvironmentObject var appState: AppState
 
+    @State private var destination:WnacgComic?
+    @AppStorage("plus.autoGrid") private var auto=true
     var body: some View {
-        let cols = appState.gridColumns
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: CoverLayout.gutter),
-                                 count: cols),
-                  spacing: CoverLayout.row) {
-            ForEach(items) { comic in
-                NavigationLink {
-                    WnacgDetailView(comic: comic)
-                } label: {
-                    WnacgCell(comic: comic)
-                }
-                .onAppear {
-                    if comic.aid == items.last?.aid { onLastAppear?() }
-                }
-            }
+        ReaderCollection(items:items,key:{ $0.aid },columns:auto ? 0:appState.gridColumns,extra:78,tail:onLastAppear) { comic in
+            CardAction { destination=comic } content:{ WnacgCell(comic:comic) }
+        }.navigationDestination(isPresented:Binding(get:{ destination != nil },set:{ if !$0 { destination=nil } })) {
+            if let destination { WnacgDetailView(comic:destination) }
         }
         .padding(.horizontal, CoverLayout.margin).padding(.top, 6).padding(.bottom, 20)
     }

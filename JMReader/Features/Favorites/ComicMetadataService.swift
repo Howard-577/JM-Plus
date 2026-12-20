@@ -1,0 +1,67 @@
+import Foundation
+
+actor ComicMetadataService {
+    static let shared=ComicMetadataService()
+    struct Entry:Codable { let value:Double?; let checked:Date }
+    struct Result {
+        var dates=[String:Double]()
+        var done=0
+        var total=0
+        var failures=0
+    }
+    private var pending=[String:Task<Entry?,Never>]()
+    private func fetch(_ id:String,scope:String) async ->Entry? {
+        let key=scope+"/"+id
+        if let job=pending[key] { return await job.value }
+        let job=Task<Entry?,Never> {
+            do {
+                let detail=try await JMClient.shared.album(id:id)
+                guard detail.id==id else { return nil }
+                return Entry(value:detail.updateStamp,checked:Date())
+            } catch { return nil }
+        }
+        pending[key]=job
+        let entry=await job.value
+        pending[key]=nil
+        return entry
+    }
+    func resolve(_ ids:[String],scope:String,disk:Bool,progress:@MainActor (Result)->Void) async {
+        let url=FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0]
+            .appendingPathComponent("update-"+scope+".json")
+        var cache=[String:Entry]()
+        if disk,let data=try? Data(contentsOf:url),let saved=try? JSONDecoder().decode([String:Entry].self,from:data) { cache=saved }
+        var state=Result()
+        state.total=ids.count
+        var missing=[String]()
+        for id in ids {
+            if let entry=cache[id] {
+                state.dates[id]=entry.value
+                if Date().timeIntervalSince(entry.checked)<(entry.value==nil ? 21600:3600) {
+                    state.done+=1; continue
+                }
+            }
+            missing.append(id)
+        }
+        await progress(state)
+        for i in stride(from:0,to:missing.count,by:3) {
+            guard !Task.isCancelled else { return }
+            await withTaskGroup(of:(String,Entry?).self) { group in
+                for id in missing[i..<min(i+3,missing.count)] {
+                    group.addTask { (id,await self.fetch(id,scope:scope)) }
+                }
+                for await (id,entry) in group {
+                    if let entry {
+                        cache[id]=entry
+                        state.dates[id]=entry.value
+                    } else { state.failures+=1 }
+                    state.done+=1
+                }
+            }
+            guard !Task.isCancelled else { return }
+            if disk && !PrivateMode.enabled && (i%60==0 || state.done==state.total) {
+                try? JSONEncoder().encode(cache).write(to:url,options:.atomic)
+            }
+            if i%12==0 || state.done==state.total { await progress(state) }
+        }
+    }
+}

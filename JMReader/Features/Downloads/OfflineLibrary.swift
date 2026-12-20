@@ -346,7 +346,8 @@ struct OfflineShelf:View {
                 Text(b.summary+" · "+diskLabel(b.bytes)).font(.caption).foregroundStyle(.secondary)
                 if let p = library.progressFor(albumId:b.id) { Text("看到第 \(p.page+1) 页").font(.caption) }
             }
-        }.buttonStyle(.plain).sweepCell(b.id).contextMenu {
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).contentShape(Rectangle())
+        }.buttonStyle(.plain).contextMenu {
             if !picking {
                 Button("继续阅读") { read(b) }
                 Button("章节与文件") { directory = b }
@@ -375,8 +376,8 @@ struct OfflineShelf:View {
                         NavigationLink("查看下载任务") { DownloadsView(embedded:true) }
                     }.padding(.top,90)
                 }
-                LazyVGrid(columns:layout,alignment:.leading,spacing:CoverLayout.row) {
-                    ForEach(shown) { book in card(book) }
+                ReaderCollection(items:shown,key:{ $0.id },columns:autoGrid ? 0:appState.gridColumns,extra:96,picking:picking,selected:chosen) { book in
+                    card(book)
                 }.padding(CoverLayout.margin)
             }.sweep(picking ? ids:[],$chosen)
             .shelfTitle("离线漫画").searchable(text:$query,prompt:"书名或编号")

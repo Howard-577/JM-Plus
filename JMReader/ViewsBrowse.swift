@@ -6,157 +6,6 @@ let accentBlue = Color(red: 0.0, green: 0.569, blue: 1.0)
 
 // MARK: - shared bits
 
-struct RemoteImage: View {
-    let path: String
-    var scrambleNum: Int = 0
-    var targetWidth: CGFloat = 0
-    @State private var image: UIImage?
-
-    var body: some View {
-        ZStack {
-            if let image {
-                Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
-            } else {
-                Rectangle().fill(Color.white.opacity(0.07))
-                    .overlay(ProgressView().tint(.gray))
-            }
-        }
-        .task(id: path) {
-            image = await ImagePipe.shared.load(path: path, scrambleNum: scrambleNum, targetWidth: targetWidth)
-        }
-    }
-}
-
-enum CoverLayout {
-    static let gutter:CGFloat = 12
-    static let margin:CGFloat = 16
-    static let row:CGFloat = 16
-    static let radius:CGFloat = 10
-    static func distinct(_ items:[Comic]) -> [Comic] {
-        var seen = Set<String>()
-        return items.filter { seen.insert($0.id).inserted }
-    }
-}
-struct ComicCell: View {
-    let comic: Comic
-    var columns: Int = 2
-    /// Batch-select mode (favorites): shows a check badge on the cover.
-    var selecting: Bool = false
-    var selected: Bool = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Color.clear.aspectRatio(3 / 4, contentMode: .fit)
-                .overlay {
-                    RemoteImage(path: ImagePipe.coverPath(albumId: comic.id), targetWidth: 400)
-                        .allowsHitTesting(false)
-                }
-                .clipShape(RoundedRectangle(cornerRadius:CoverLayout.radius))
-                .overlay(alignment: .topLeading) {
-                    if columns <= 3 && !comic.categoryTitle.isEmpty {
-                        Text(comic.categoryTitle)
-                            .font(.caption2).padding(.horizontal, 6).padding(.vertical, 3)
-                            .background(Color.black.opacity(0.55)).foregroundColor(.white)
-                            .cornerRadius(5).padding(6)
-                    }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if selecting {
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .font(.title3)
-                            .foregroundColor(selected ? accentPink : .white)
-                            .shadow(color: .black.opacity(0.45), radius: 3)
-                            .padding(6)
-                    }
-                }
-            Text(comic.name)
-                .font(columns >= 4 ? .caption2 : (columns == 3 ? .caption : .subheadline))
-                .fontWeight(.semibold)
-                .lineLimit(2,reservesSpace:true).frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(.top, 6)
-            if columns <= 3 {
-                Text(comic.author)
-                    .font(.caption2).foregroundColor(.secondary)
-                    .lineLimit(1,reservesSpace:true).padding(.top, 3)
-            }
-        }
-    }
-}
-
-struct ComicGrid: View {
-    @AppStorage("plus.autoGrid") private var autoGrid = true
-    let items: [Comic]
-    var columnsOverride: Int? = nil
-    var applyBlockFilter = false
-    var onLastAppear: (() -> Void)? = nil
-    /// When set, cells get a "管理收藏夹" context menu (cloud favorites only).
-    var folders: [FavFolder] = []
-    var onMoveToFolder: ((Comic, String) -> Void)? = nil
-    /// Batch-select mode: cells toggle selection instead of navigating.
-    var selecting: Bool = false
-    var selectedIds: Set<String> = []
-    var onToggleSelect: ((Comic) -> Void)? = nil
-    /// Open details through direct-destination links instead of value
-    /// routing. Used by the author page, whose grid sits one level deeper
-    /// (inside a directly-pushed view carrying its own destination
-    /// registrations); value routing misbehaved there on device.
-    var directDetailLinks = false
-    var exposed:((String)->Void)? = nil
-    var reject:((Comic)->Void)? = nil
-    @EnvironmentObject var appState: AppState
-    @EnvironmentObject var blockStore: BlockTagStore
-
-    var body: some View {
-        let cols = columnsOverride ?? appState.gridColumns
-        let layout = columnsOverride == nil && autoGrid
-            ? [GridItem(.adaptive(minimum: 145), spacing: CoverLayout.gutter)]
-            : Array(repeating: GridItem(.flexible(), spacing: CoverLayout.gutter), count: max(1,cols))
-        let shown = applyBlockFilter ? blockStore.visible(items) : items
-        LazyVGrid(columns: layout, spacing: CoverLayout.row) {
-
-            ForEach(shown) { comic in
-                if selecting {
-                    Button { onToggleSelect?(comic) } label: {
-                        ComicCell(comic: comic, columns: cols,
-                                  selecting: true, selected: selectedIds.contains(comic.id))
-                    }
-                    .buttonStyle(.plain).sweepCell(comic.id).accessibilityIdentifier("fav-\(comic.id)")
-                    .onAppear { if comic.id == shown.last?.id { onLastAppear?() } }
-                } else if directDetailLinks {
-                    NavigationLink { DetailView(albumId: comic.id) } label: {
-                        ComicCell(comic: comic, columns: cols)
-                    }
-                    .buttonStyle(.plain)
-                    .onAppear { if comic.id == shown.last?.id { onLastAppear?() } }
-                } else {
-                    NavigationLink(value: comic.id) { ComicCell(comic: comic, columns: cols) }
-                        .buttonStyle(.plain)
-                        .onAppear { if comic.id == shown.last?.id { onLastAppear?() } }
-                        .modifier(Exposure(id:comic.id,show:exposed))
-                        .contextMenu {
-                            if let reject { Button("不感兴趣") { reject(comic) } }
-                            if let onMoveToFolder, !folders.isEmpty {
-                                Menu("管理收藏夹") {
-                                    ForEach(folders.filter { $0.id != "0" && !$0.id.hasPrefix("pending-") }) { f in
-                                        Button(f.name) { onMoveToFolder(comic, f.id) }
-                                    }
-                                }
-                            }
-                        }
-                }
-            }
-        }
-        .padding(.horizontal, CoverLayout.margin)
-        .task(id: applyBlockFilter ? items.map(\.id).joined(separator: ",") : "") {
-            if applyBlockFilter { blockStore.prefetch(items) }
-        }
-        .onAppear {
-            // A whole page filtered away: keep paging so the grid can fill.
-            if applyBlockFilter && shown.isEmpty && !items.isEmpty { onLastAppear?() }
-        }
-    }
-}
-
 struct ColumnButton: View {
     @AppStorage("plus.autoGrid") private var auto = true
     @EnvironmentObject var appState: AppState
@@ -601,18 +450,7 @@ struct ShelfRow: View {
                     HStack { Text(section.title).font(.headline); Spacer(); Text("查看更多").font(.subheadline); Image(systemName:"chevron.forward").font(.caption.weight(.semibold)) }
                 }
                     .padding(.horizontal, 16)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: CoverLayout.gutter) {
-                        ForEach(shown) { comic in
-                            NavigationLink(value: comic.id) {
-                                ComicCell(comic: comic, columns: 3)
-                                    .frame(width: 102)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
+                ComicGrid(items:shown,columnsOverride:3,rail:102)
             }
             .padding(.top, 20)
             .task(id: section.items.map(\.id).joined(separator: ",")) {
@@ -1223,16 +1061,13 @@ struct FavoritesView: View {
     @State private var renaming:FavFolder?
     @State private var editName = ""
     @State private var folderToDelete: FavFolder?
-    // Render window for the cloud grid: the whole favorites list lives in
-    // memory, but building all ~1000 cells the moment the profile page
-    // opens (nested grid inside a VStack scroll view can go eager, and a
-    // cold start is already busy with the home feed) froze the page on
-    // entry. Only the first window of cells is built; scrolling grows it.
-    @State private var cloudRenderLimit = 60
     @AppStorage("jm.favSortUpdate") private var sortUpdate = false
-    @State private var dates = [String:Double]()
-    @State private var attempted = Set<String>()
-    @State private var fetchingDates = false
+    @AppStorage("plus.private") private var noDisk=false
+    @State private var metadata=ComicMetadataService.Result()
+    @State private var retry=0
+    @State private var frozenCloud:[Comic]?
+    @State private var frozenLocal:[Comic]?
+    private var dates:[String:Double] { metadata.dates }
     @AppStorage("jm.favSortNewest") private var sortNewest = true
 
     var body: some View {
@@ -1249,11 +1084,20 @@ struct FavoritesView: View {
                     if account.isLoggedIn { ServiceTabs().id(Profile.current) }
                     } else {
                     if !account.isLoggedIn { accountHeader }
-                    favControls
-                    if sortUpdate && fetchingDates { ProgressView("正在补齐更新时间") }
-                    else if sortUpdate && missingDates { Text("未提供更新时间的作品排在末尾").font(.caption).foregroundStyle(.secondary) }
+                    favControls.disabled(selecting)
+                    if sortUpdate {
+                        HStack(spacing:8) {
+                            if metadata.done<metadata.total {
+                                ProgressView()
+                                Text("正在获取更新时间 \(metadata.done)/\(metadata.total)")
+                            } else if metadata.failures>0 {
+                                Text("\(metadata.failures) 部作品获取失败")
+                                Button("重新尝试") { retry+=1 }
+                            } else if missingDates { Text("未提供更新时间的作品排在末尾") }
+                        }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,16)
+                    }
                     if account.isLoggedIn {
-                        folderChips
+                        folderChips.disabled(selecting)
                         sectionTitle("账号收藏")
                         if account.cloudBulkLoading || account.cloudLoading {
                             HStack(spacing: 8) {
@@ -1278,34 +1122,21 @@ struct FavoritesView: View {
                             Text(favQuery.isEmpty ? "这个收藏夹还没有收藏" : "没有匹配的收藏").foregroundColor(.secondary)
                                 .padding(.horizontal, 16)
                         } else {
-                            ComicGrid(items: shownCloudWindow,
-                                      onLastAppear: {
-                                          if cloudRenderLimit < shownCloud.count {
-                                              cloudRenderLimit += 60
-                                          } else {
-                                              Task { await account.loadCloudPage() }
-                                          }
-                                      },
+                            ComicGrid(items: shownCloud,
+                                      onLastAppear:{ if !selecting { Task { await account.loadCloudPage() } } },
                                       folders: account.displayFolders,
                                       onMoveToFolder: { comic, fid in
                                           Task { await account.moveFavorite(aid: comic.id, toFolder: fid) }
                                       },
                                       selecting: selecting,
                                       selectedIds: selectedIds,
-                                      onToggleSelect: { comic in
-                                          if selectedIds.contains(comic.id) {
-                                              selectedIds.remove(comic.id)
-                                          } else {
-                                              selectedIds.insert(comic.id)
-                                          }
-                                      })
+                                      onToggleSelect:{ toggle("cloud/"+$0.id) },namespace:"cloud/")
                         }
                     }
                     if !shownLocal.isEmpty {
                         sectionTitle(account.isLoggedIn ? "本地收藏" : "收藏")
-                        ComicGrid(items: shownLocal,selecting:selecting,selectedIds:selectedIds,onToggleSelect:{ comic in
-                            if !selectedIds.insert(comic.id).inserted { selectedIds.remove(comic.id) }
-                        })
+                        ComicGrid(items: shownLocal,selecting:selecting,selectedIds:selectedIds,
+                                  onToggleSelect:{ toggle("local/"+$0.id) },namespace:"local/")
                     } else if !favQuery.isEmpty {
                         Text("没有匹配的收藏").foregroundColor(.secondary)
                             .padding(.horizontal, 16).padding(.top, 10)
@@ -1353,26 +1184,26 @@ struct FavoritesView: View {
                 if !sortNewest || sortUpdate { await account.loadAllCloud() }
             }
             .task(id:dateKey) {
-                guard !profile,sortUpdate else { return }
-                await account.loadAllCloud()
-                guard !Task.isCancelled else { return }
-                fetchingDates = true
-                defer { fetchingDates = false }
-                for c in account.displayedCloud + library.favorites where c.updateStamp == nil && !attempted.contains(c.id) {
-                    if Task.isCancelled { return }
-                    let date = try? await JMClient.shared.album(id:c.id).updateStamp
-                    if Task.isCancelled { return }
-                    dates[c.id] = date
-                    attempted.insert(c.id)
+                guard sortUpdate,!profile,!selecting else { return }
+                let scope=Profile.current
+                let ids=CoverLayout.distinct((account.displayedCloud + library.favorites).filter { $0.updateStamp==nil }).map(\.id)
+                await ComicMetadataService.shared.resolve(ids,scope:scope,disk:!noDisk) { result in
+                    if !Task.isCancelled && !selecting { metadata=result }
                 }
             }
-            .onChange(of: favQuery) { _ in cloudRenderLimit = 60; selectedIds.removeAll() }
+            .onChange(of:selecting) { active in
+                frozenCloud=active ? shownCloud:nil
+                frozenLocal=active ? shownLocal:nil
+            }
+            .onChange(of:account.username) { _ in
+                selecting=false; selectedIds.removeAll(); metadata = .init()
+                frozenCloud=nil; frozenLocal=nil
+            }
+            .onChange(of:favQuery) { _ in selectedIds.removeAll() }
             .onChange(of: sortNewest) { isNewest in
-                cloudRenderLimit = 60
                 if !isNewest { Task { await account.loadAllCloud() } }
             }
             .onChange(of: account.cloudFolderId) { _ in
-                cloudRenderLimit = 60
                 if !sortNewest || sortUpdate { Task { await account.loadAllCloud() } }
             }
         }
@@ -1407,13 +1238,16 @@ struct FavoritesView: View {
             || c.author.localizedCaseInsensitiveContains(favQuery)
     }
 
-    private var dateKey:String {
-        "\(sortUpdate)/\(account.cloudFolderId)/\(account.username ?? "")/\(account.displayedCloud.count)/\(library.favorites.count)"
+    private var dateKey:[String] {
+        guard sortUpdate,!profile,!selecting else { return [] }
+        return [account.cloudFolderId,account.username ?? "",String(retry),String(noDisk)] +
+            (account.displayedCloud + library.favorites).compactMap { $0.updateStamp==nil ? $0.id:nil }
     }
     private var missingDates:Bool {
         (account.displayedCloud + library.favorites).contains { $0.updateStamp == nil && dates[$0.id] == nil }
     }
     private var shownCloud: [Comic] {
+        if selecting,let frozenCloud { return frozenCloud }
         var r = account.displayedCloud.filter(matchesQuery)
         // Earliest-first always reverses what is loaded: the bulk
         // loader fetches tail-first and publishes per wave, so the
@@ -1426,11 +1260,8 @@ struct FavoritesView: View {
         return r
     }
 
-    private var shownCloudWindow: [Comic] {
-        Array(shownCloud.prefix(cloudRenderLimit))
-    }
-
     private var shownLocal: [Comic] {
+        if selecting,let frozenLocal { return frozenLocal }
         if sortUpdate { return Comic.byUpdate(library.favorites.filter(matchesQuery),dates:dates,descending:sortNewest) }
         return library.favorites.filter(matchesQuery).sorted {
             sortNewest ? library.favDate(for: $0) > library.favDate(for: $1)
@@ -1454,7 +1285,7 @@ struct FavoritesView: View {
             ForEach([false,true],id:\.self) { update in
                 Button {
                     if sortUpdate == update { sortNewest.toggle() }
-                    else { sortNewest = true; sortUpdate = update; cloudRenderLimit = 60 }
+                    else { sortNewest = true; sortUpdate = update }
                 } label: {
                     HStack(spacing:2) {
                         Text(update ? "更新时间":"收藏时间")
@@ -1469,10 +1300,13 @@ struct FavoritesView: View {
         .padding(.horizontal, 16).padding(.top, 14)
     }
 
-    private var batchItems:[Comic] {
-        CoverLayout.distinct((account.isLoggedIn ? shownCloud:[]) + shownLocal)
+    private func toggle(_ id:String) {
+        if !selectedIds.insert(id).inserted { selectedIds.remove(id) }
     }
-    private var batchIds:[String] { batchItems.map(\.id) }
+    private var batchItems:[(String,Comic)] {
+        (account.isLoggedIn ? shownCloud:[]).map { ("cloud/"+$0.id,$0) } + shownLocal.map { ("local/"+$0.id,$0) }
+    }
+    private var batchIds:[String] { batchItems.map { $0.0 } }
     private var batchBar:some View {
         PickBar(ids:batchIds,selection:$selectedIds) {
             if account.isLoggedIn {
@@ -1492,12 +1326,11 @@ struct FavoritesView: View {
         guard !processing else { return }
         processing = true
         defer { processing = false }
-        let cloud = Set(account.isLoggedIn ? shownCloud.map(\.id):[])
         let user = account.username
-        for comic in batchItems where selectedIds.contains(comic.id) {
+        for (key,comic) in batchItems where selectedIds.contains(key) {
             guard user == account.username else { break }
             do {
-                if cloud.contains(comic.id) {
+                if key.hasPrefix("cloud/") {
                     if let folder {
                         try await account.assign(comic.id,to:folder)
                     } else {
@@ -1508,15 +1341,17 @@ struct FavoritesView: View {
                     guard folder == nil, library.isFavorite(comic.id) else { continue }
                     library.toggleFavorite(comic)
                 }
-                selectedIds.remove(comic.id)
+                selectedIds.remove(key)
             } catch { continue }
         }
+        frozenCloud=nil; frozenLocal=nil
         if selectedIds.isEmpty { selecting = false }
         else { batchNote = "未处理 \(selectedIds.count) 本，已保留选择。仅账号收藏可移动，请检查网络或收藏状态。" }
     }
 
     private func downloadSelected() {
-        for comic in batchItems where selectedIds.contains(comic.id) {
+        var seen=Set<String>()
+        for (key,comic) in batchItems where selectedIds.contains(key) && seen.insert(comic.id).inserted {
             downloads.enqueue(albumId: comic.id, title: comic.name, category: comic.categoryTitle)
         }
         selecting = false
@@ -1698,7 +1533,7 @@ struct DetailView: View {
             HStack {
                 if account.isLoggedIn { TrackingButton(id:d.id) }
                 Spacer()
-                Button { downloadOptions = true } label: { Label("下载",systemImage:"arrow.down.circle") }
+                Button { downloadOptions = true } label: { Label("下载",systemImage:"arrow.down.circle") }.accessibilityIdentifier("detail-download")
             }.font(.subheadline.weight(.medium)).padding(14)
             .glassSurface(Capsule()).padding(.horizontal)
         }.padding(.vertical,12)
@@ -1707,6 +1542,7 @@ struct DetailView: View {
                 VStack {
                     downloadButton(d)
                     OfflinePicker(album:d)
+                        .interactiveDismissDisabled(true)
                 }
             }
         }
@@ -1980,6 +1816,13 @@ struct DetailView: View {
 
     private func load() async {
         loadFailed = false
+        #if DEBUG
+        if albumId=="90000" && ProcessInfo.processInfo.arguments.contains("--sweep-test") {
+            let series=(1...24).map { ["id":String(91000+$0),"name":"Episode \($0)","sort":String($0)] }
+            detail=AlbumDetail(dict:["id":"90000","name":"Sample","series":series])
+            return
+        }
+        #endif
         do {
             // Overall cap: if the album call has not answered in 20 s (a dead
             // or stalled line can otherwise spin on the loading view for
@@ -2953,10 +2796,9 @@ struct HistoryView: View {
                                 .font(.caption2).foregroundColor(.secondary)
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 2).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).allowsHitTesting(!selecting)
-                Spacer()
                 if !selecting { Button { detailRow = item } label: {
                     Image(systemName:"info.circle").frame(width:44,height:44)
                 }.buttonStyle(.borderless).accessibilityLabel("作品详情") }
@@ -3030,7 +2872,7 @@ struct ChapterDirectory:View {
     private var dragIDs:[String] {
         guard picks != nil else { return [] }
         let visible = chapters.indices.filter { chapters.count <= 10 || opened.contains($0/10*10) }.map { chapters[$0].id }
-        return descending ? Array(visible.reversed()):visible
+        return (descending ? Array(visible.reversed()):visible).filter { !blocked.contains($0) }
     }
     let choose:(ChapterRef)->Void
     @ObservedObject private var library = OfflineLibrary.shared
@@ -3071,10 +2913,9 @@ struct ChapterDirectory:View {
                 }.disabled(keys.isEmpty)
             }
             if opened.contains(start) || chapters.count <= 10 {
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:155))],alignment:.leading) {
-                    ForEach(descending ? Array(indices.reversed()) : indices,id:\.self) { i in
-                        cell(chapters[i]).disabled(blocked.contains(chapters[i].id)).sweepCell(chapters[i].id).accessibilityIdentifier("chapter-\(i)")
-                    }
+                ReaderCollection(items:descending ? Array(indices.reversed()):indices,key:{ chapters[$0].id },
+                                 minimum:155,extra:52,ratio:0,picking:picks != nil,selected:selected ?? []) { i in
+                    cell(chapters[i]).disabled(blocked.contains(chapters[i].id)).accessibilityIdentifier("chapter-\(i)")
                 }
             }
         }
@@ -3091,7 +2932,7 @@ struct ChapterDirectory:View {
                 if library.rows.contains(where:{$0.id == ch.id && $0.state == "完成"}) {
                     Image(systemName:"arrow.down.circle.fill").foregroundStyle(.green)
                 }
-            }.padding(.horizontal,10).frame(minHeight:46)
+            }.padding(.horizontal,10).frame(maxWidth:.infinity,minHeight:46,maxHeight:.infinity).contentShape(Rectangle())
             .foregroundStyle((selected == nil ? seen : marked) ? accentPink : Color.primary)
             .background(marked ? accentPink.opacity(0.15) : Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
         }.buttonStyle(.plain)
@@ -3192,7 +3033,7 @@ private struct PromoGrid:View {
     }
 }
 
-private struct Exposure:ViewModifier {
+struct Exposure:ViewModifier {
     let id:String
     let show:((String)->Void)?
     @ViewBuilder func body(content:Content)->some View {

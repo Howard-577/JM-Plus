@@ -40,14 +40,17 @@ extension EnvironmentValues {
         var view = cell.superview
         while let v = view {
             if let scroll = v as? UIScrollView {
-                if press.view !== scroll {
-                    stop()
-                    scroll.addGestureRecognizer(press)
-                    scroll.panGestureRecognizer.require(toFail:press)
-                }
+                installScroll(scroll)
                 return
             }
             view = v.superview
+        }
+    }
+    func installScroll(_ scroll:UIScrollView) {
+        if press.view !== scroll {
+            stop()
+            scroll.addGestureRecognizer(press)
+            scroll.panGestureRecognizer.require(toFail:press)
         }
     }
     func stop() {
@@ -57,6 +60,10 @@ extension EnvironmentValues {
     private func hit(_ point:CGPoint) -> String? {
         guard let host = press.view else { return nil }
         onHandle=false
+        if let list=host as? NativeRows {
+            onHandle=point.x-list.bounds.minX<66
+            return list.key(at:point)
+        }
         var node=host.hitTest(point,with:nil)
         while let current=node,current !== host {
             if let section=current as? CollectionSection,section.owner === self,
@@ -78,7 +85,7 @@ extension EnvironmentValues {
         let origin = CGPoint(x:now.x-delta.x,y:now.y-delta.y)
         guard let key = hit(origin), positions[key] != nil else { return false }
         if press.numberOfTouches == 1 {
-            if !onHandle && abs(delta.x) <= abs(delta.y) { return false }
+            if !onHandle && (host is NativeRows || abs(delta.x) <= abs(delta.y)) { return false }
         }
         first = key; last = ""
         original = selection.wrappedValue
@@ -179,20 +186,5 @@ struct PickBar<Actions:View>:View {
             Spacer()
             Group { actions() }.disabled(selection.isEmpty).labelStyle(.iconOnly)
         }.padding(.horizontal,20).frame(minHeight:52).glassSurface(Capsule()).padding(8).modifier(DockActions())
-    }
-}
-
-
-// Keep native List swipe actions, variable-height rows, keyboard navigation
-// and edit controls. SmokeCheck verifies UICollectionView backing on iPad.
-struct SelectionList<Rows:View>:View {
-    var active:Bool
-    @Binding var selection:Set<String>
-    @ViewBuilder var rows:()->Rows
-    @Environment(\.accessibilityReduceMotion) var reduceMotion
-    var body:some View {
-        List(selection:active ? $selection:nil) { rows() }
-            .environment(\.editMode,.constant(active ? .active:.inactive))
-            .animation(reduceMotion ? nil:.easeInOut(duration:0.22),value:active)
     }
 }

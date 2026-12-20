@@ -572,18 +572,12 @@ struct WnacgFavouritesView: View {
 }
 
 struct WnacgHistoryView: View {
+    @State private var destination:WnacgComic?
     @State private var entries: [WnacgHistoryEntry] = []
     var body: some View {
-        List {
-            if entries.isEmpty {
-                Text("还没有观看记录").foregroundColor(.secondary)
-                    .frame(maxWidth: .infinity).padding(.vertical, 60)
-            } else {
-
-                    ForEach(entries) { entry in
-                        NavigationLink {
-                            WnacgDetailView(comic: entry.comic)
-                        } label: {
+        ReaderList(ids:entries.map { String(describing:$0.id) }) { index in
+            let entry=entries[index]
+            Button { destination=entry.comic } label:{
                             HStack(spacing: 12) {
                                 WnacgCover(url: URL(string: entry.cover), cornerRadius: 6)
                                     .frame(width: 54)
@@ -598,11 +592,11 @@ struct WnacgHistoryView: View {
 
                             }
                             .padding(.vertical, 8).contentShape(Rectangle())
-                        }
-                    }
-            }
-            DockListTail()
-        }.listStyle(.plain)
+            }.buttonStyle(.plain)
+        }.overlay { if entries.isEmpty { Text("还没有观看记录").foregroundColor(.secondary) } }
+        .navigationDestination(isPresented:Binding(get:{destination != nil},set:{ if !$0 { destination=nil } })) {
+            if let destination { WnacgDetailView(comic:destination) }
+        }
         .navigationTitle("观看历史")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { entries = WnacgStore.history() }

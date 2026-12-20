@@ -463,6 +463,7 @@ struct ShelfRow: View {
 // MARK: - categories
 
 struct CategoriesView: View {
+    @State private var destination:JMCategory?
     @EnvironmentObject var appState: AppState
     @State private var cats: [JMCategory] = []
     @State private var loading = false
@@ -479,19 +480,19 @@ struct CategoriesView: View {
                         Button("重试") { Task { await load() } }
                     }
                 } else {
-                    List(cats) { cat in
-                        NavigationLink(value: cat) {
+                    ReaderList(ids:cats.map(\.id),reload:{ await load() }) { i in
+                        let cat=cats[i]
+                        Button { destination=cat } label:{
                             HStack {
                                 Text(cat.name).font(.headline)
                                 Spacer()
                                 Text("\(cat.totalAlbums) 本").font(.caption).foregroundColor(.secondary)
                             }
-                            .padding(.vertical, 4)
-                        }
-                    }.modifier(DockListMargin())
-                    .listStyle(.plain)
-                    .tabMinimizeOnScroll()
-                    .refreshable { await load() }
+                            .frame(minHeight:44).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }.navigationDestination(isPresented:Binding(get:{ destination != nil },set:{ if !$0 { destination=nil } })) {
+                        if let destination { CategoryListView(category:destination) }
+                    }.tabMinimizeOnScroll()
                 }
             }
             .navigationTitle("分类")

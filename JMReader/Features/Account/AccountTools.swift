@@ -60,7 +60,7 @@ struct CloudRow:Identifiable {
 
 private struct MailContent:View {
     let row:CloudRow
-    @State private var album:String?
+    @Binding var album:String?
     private var message:AttributedString {
         var result = AttributedString()
         var tail = row.body[...]
@@ -86,15 +86,11 @@ private struct MailContent:View {
                     return .handled
                 })
         }.frame(maxWidth:.infinity,alignment:.leading)
-        .background {
-            NavigationLink(isActive:Binding(get:{ album != nil },set:{ if !$0 { album = nil } })) {
-                if let album { DetailView(albumId:album) }
-            } label: { EmptyView() }.hidden()
-        }
     }
 }
 
 struct CloudList:View {
+    @State private var album:String?
     let kind:String
     let title:String
     var section:String = ""
@@ -106,12 +102,15 @@ struct CloudList:View {
     @State var errorText = ""
     @EnvironmentObject var block:BlockTagStore
     var body:some View {
-        List {
-            ForEach(items) { row in
+        ReaderList(ids:items.map(\.id)+["footer/"],excluded:["footer/"],removeTitle:"取消追踪",
+                   remove:kind=="album_tracking" ? untrack:nil) { i in
+            if i==items.count { footer }
+            else {
+                let row=items[i]
                 if kind == "notifications" {
-                    MailContent(row:row)
+                    MailContent(row:row,album:$album)
                 } else {
-                    NavigationLink { DetailView(albumId:row.id) } label: {
+                    Button { album=row.id } label: {
                         HStack(spacing:12) {
                             if kind == "album_tracking" {
                                 RemoteImage(path:ImagePipe.coverPath(albumId:row.id),targetWidth:240)
@@ -124,9 +123,29 @@ struct CloudList:View {
                                 }
                             }
                         }
-                    }.swipeActions(allowsFullSwipe:false) {
-                        if kind == "album_tracking" {
-                            Button("取消追踪",role:.destructive) {
+                        .frame(maxWidth:.infinity,minHeight:44,alignment:.leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+        }.navigationDestination(isPresented:Binding(get:{album != nil},set:{ if !$0 { album=nil } })) {
+            if let album { DetailView(albumId:album) }
+        }.navigationTitle(title).task {
+            if items.isEmpty {
+                items = initial.map { CloudRow(id:$0.id,title:$0.name,body:"",read:false) }
+                await load()
+            }
+        }
+    }
+    @ViewBuilder private var footer:some View {
+            if busy { ProgressView() }
+            if !errorText.isEmpty { Text(errorText) }
+            if !done && !busy {
+                Button("加载更多") { Task { await load() } }
+                    .onAppear { if errorText.isEmpty { Task { await load() } } }
+            } else if done && items.isEmpty { Text("暂无记录") }
+    }
+    private func untrack(_ index:Int) {
+        let row=items[index]
                                 Task {
                                     do {
                                         if try await JMClient.shared.trackingStatus(row.id) {
@@ -135,23 +154,6 @@ struct CloudList:View {
                                         if try await JMClient.shared.trackingStatus(row.id) == false { items.removeAll { $0.id == row.id } }
                                     } catch { errorText = "无法确认追踪状态" }
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-            if busy { ProgressView() }
-            if !errorText.isEmpty { Text(errorText) }
-            if !done && !busy {
-                Button("加载更多") { Task { await load() } }
-                    .onAppear { if errorText.isEmpty { Task { await load() } } }
-            } else if done && items.isEmpty { Text("暂无记录") }
-        }.modifier(DockListMargin()).navigationTitle(title).task {
-            if items.isEmpty {
-                items = initial.map { CloudRow(id:$0.id,title:$0.name,body:"",read:false) }
-                await load()
-            }
-        }
     }
     func load() async {
         guard !busy && !done else { return }
@@ -200,6 +202,7 @@ struct TrackingButton:View {
 }
 
 struct ServiceTabs:View {
+    @State private var album:String?
     @State private var active = ""
     @State private var lists:[String:[CloudRow]] = [:]
     @State private var dots = Set<String>()
@@ -285,9 +288,9 @@ struct ServiceTabs:View {
                     if rows.isEmpty { Text("暂无记录").foregroundStyle(.secondary) }
                     ForEach(rows.prefix(5)) { row in
                         if active == mail {
-                            MailContent(row:row)
+                            MailContent(row:row,album:$album)
                         } else {
-                            NavigationLink { DetailView(albumId:row.id) } label: {
+                            Button { album=row.id } label: {
                                 HStack {
                                     RemoteImage(path:ImagePipe.coverPath(albumId:row.id),targetWidth:160)
                                         .frame(width:48,height:64).clipped().cornerRadius(6)
@@ -304,7 +307,10 @@ struct ServiceTabs:View {
                     }
                 } else { ProgressView() }
             }
-        }.padding(.horizontal,16).task {
+        }.padding(.horizontal,16)
+        .navigationDestination(isPresented:Binding(get:{album != nil},set:{ if !$0 { album=nil } })) {
+            if let album { DetailView(albumId:album) }
+        }.task {
             await refresh(track)
             if !marking { await refresh(mail) }
         }

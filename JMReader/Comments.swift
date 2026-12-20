@@ -294,19 +294,16 @@ struct CommentsView: View {
             Text(chapterLabel == nil ? "暂无评论":"本话暂无评论").foregroundColor(.secondary)
             Spacer()
         } else {
-            List {
-                    ForEach(visibleComments) { c in
-                        commentRow(c)
-                            .onAppear {
-                                if c.stableKey == comments.last?.stableKey {
-                                    if hasMore && !moreFailed { next() }
-                                }
-                            }
-                            .listRowInsets(EdgeInsets())
+            let rows=visibleComments
+            ReaderList(ids:rows.map(\.stableKey)+["footer/"],reload:{ if !loading { await loadFirst() } },padding:0) { i in
+                if i==rows.count { footer }
+                else {
+                    let c=rows[i]
+                    commentRow(c).onAppear {
+                        if c.stableKey==comments.last?.stableKey && hasMore && !moreFailed { next() }
                     }
-                    footer.listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
-            }.listStyle(.plain).scrollContentBackground(.hidden)
-            .refreshable { if !loading { await loadFirst() } }
+                }
+            }
             .tabMinimizeOnScroll()
         }
     }

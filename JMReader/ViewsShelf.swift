@@ -882,7 +882,8 @@ struct NovelReaderView: View {
 
     private var tocSheet: some View {
         NavigationStack {
-            List(Array(chapters.enumerated()), id: \.offset) { i, ch in
+            ReaderList(ids:chapters.indices.map { String($0) }) { i in
+                let ch=chapters[i]
                 Button {
                     goChapter(i)
                     showToc = false
@@ -891,7 +892,7 @@ struct NovelReaderView: View {
                         Text(ch.title).lineLimit(1)
                         Spacer()
                         if i == curChapter { Image(systemName: "checkmark").foregroundColor(accentPink) }
-                    }
+                    }.frame(minHeight:44).contentShape(Rectangle())
                 }
                 .foregroundColor(.primary)
             }
@@ -1116,10 +1117,13 @@ struct MarkList:View {
         let marks = library.journal.marks.filter { $0.album == album }.sorted {
             ($0.order,$0.point.page,$0.point.fraction) < ($1.order,$1.point.page,$1.point.fraction)
         }
-        SelectionList(active:picking,selection:$selected) {
+        VStack {
             if let create { Button(action:create) { Label("新建书签",systemImage:"plus") } }
             if marks.isEmpty { Text("本作暂无书签").foregroundStyle(.secondary) }
-            ForEach(marks) { mark in
+            ReaderList(ids:marks.map { $0.id.uuidString },picking:picking,selection:$selected,remove:{ i in
+                library.updateJournal { j in j.marks.removeAll { $0.id == marks[i].id } }
+            }) { i in
+                let mark=marks[i]
                 Button { jump(mark) } label: {
                     HStack {
                         MarkPreview(mark:mark)
@@ -1134,12 +1138,8 @@ struct MarkList:View {
                     Button("编辑备注") { editing = mark.id; note = mark.note }
                     if let adjust { Button("调整位置") { adjust(mark) } }
                 }
-                .swipeActions {
-                    Button("删除",role:.destructive) { library.updateJournal { j in j.marks.removeAll { $0.id == mark.id } } }
-                }
             }
-        }
-        .modifier(DockListMargin()).navigationTitle("书签")
+        }.navigationTitle("书签")
         .toolbar { PickButton(active:$picking,selection:$selected) }
         .safeAreaInset(edge:.bottom) {
             if picking { PickBar(ids:marks.map { $0.id.uuidString },selection:$selected) {

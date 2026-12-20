@@ -68,9 +68,11 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        Group {
-            SelectionList(active:selecting,selection:$selected) {
-            ForEach(entries) { item in
+        let records=entries
+        ReaderList(ids:records.map(\.id),picking:selecting,selection:$selected,remove:{ i in
+            library.removeHistory([records[i].id],erase:false)
+        }) { i in
+                let item=records[i]
                 HStack {
                 Button {
                     if selecting {
@@ -106,20 +108,10 @@ struct HistoryView: View {
                 if !selecting { Button { detailRow = item } label: {
                     Image(systemName:"info.circle").frame(width:44,height:44)
                 }.buttonStyle(.borderless).accessibilityLabel("作品详情") }
-                }.tag(item.id).accessibilityIdentifier("history-\(item.id)")
-                .swipeActions(edge: .trailing) {
-                    Button(role: .destructive) {
-                        if !selecting { library.removeHistory([item.id],erase:false) }
-                    } label: {
-                        Label("删除", systemImage: "trash")
-                    }
-                }
-            }
-            DockListTail()
+                }.accessibilityIdentifier("history-\(item.id)")
         }
         .navigationDestination(isPresented:Binding(get:{ detailRow != nil },set:{ if !$0 { detailRow = nil } })) {
             if let item = detailRow { DetailView(albumId:item.albumId) }
-        }
         }
 
         .shelfTitle(shelfMode ? "最近阅读":"观看历史")
@@ -135,7 +127,7 @@ struct HistoryView: View {
         }
         .safeAreaInset(edge:.bottom) {
             if selecting {
-                PickBar(ids:entries.map(\.id),selection:$selected) {
+                PickBar(ids:records.map(\.id),selection:$selected) {
                     Button(role:.destructive) { showClearConfirm = true } label:{ Label("移除",systemImage:"trash") }
                 }
             }
@@ -145,7 +137,7 @@ struct HistoryView: View {
             Button("移除历史并清除进度",role:.destructive) { library.removeHistory(selected,erase:true); selected.removeAll() }
         }
         .overlay {
-            if entries.isEmpty {
+            if records.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.largeTitle).foregroundColor(.secondary)

@@ -430,20 +430,21 @@ private struct OfflineFiles:View {
         let ids = (b.pdf == nil ? []:["pdf"]) + b.rows.map(\.key)
         let rows = b.rows.filter { chosen.contains($0.key) }
         let size = rows.reduce(chosen.contains("pdf") ? b.pdf?.bytes ?? 0:0){$0+$1.bytes}
-        SelectionList(active:picking,selection:$chosen) {
-            if let pdf=b.pdf {
-                Button { open(pdf) } label:{
-                    Text("整本 PDF · "+diskLabel(pdf.bytes)).frame(maxWidth:.infinity,minHeight:44,alignment:.leading).contentShape(Rectangle())
-                }.buttonStyle(.plain).allowsHitTesting(!picking).tag("pdf")
-            }
-            ForEach(b.rows) { row in
-                Button { read(b,row) } label:{
-                    HStack { Text(row.name); Spacer(); Text(diskLabel(row.bytes)).font(.caption) }
-                        .frame(minHeight:44).contentShape(Rectangle())
-                }.buttonStyle(.plain).allowsHitTesting(!picking).tag(row.key)
-            }
+        VStack {
             if !store.message.isEmpty { Text(store.message) }
-            DockListTail()
+            ReaderList(ids:ids,picking:picking,selection:$chosen) { index in
+                if index==0,let pdf=b.pdf {
+                    Button { open(pdf) } label:{
+                        Text("整本 PDF · "+diskLabel(pdf.bytes)).frame(maxWidth:.infinity,minHeight:44,alignment:.leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                } else {
+                    let row=b.rows[index-(b.pdf==nil ? 0:1)]
+                    Button { read(b,row) } label:{
+                        HStack { Text(row.name); Spacer(); Text(diskLabel(row.bytes)).font(.caption) }
+                            .frame(minHeight:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
         }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         .toolbar { PickButton(active:$picking,selection:$chosen) }
         .safeAreaInset(edge:.bottom) {
@@ -545,26 +546,32 @@ struct DownloadsView:View {
         let visible = albums.filter { !collapsed.contains($0) }.flatMap { groups[$0] ?? [] }
         let ids = visible.map(\.id)
         let picks = visible.filter { chosen.contains($0.id) }
-        SelectionList(active:picking,selection:$chosen) {
+        let display:[(String,Transfer?)]=albums.flatMap { album -> [(String,Transfer?)] in
+            let header: [(String,Transfer?)]=[("header/"+album,nil)]
+            if collapsed.contains(album) { return header }
+            return header + (groups[album] ?? []).map { ($0.id,Optional($0)) }
+        }
+        VStack {
             Picker("筛选",selection:$filter) {
                 ForEach(["全部","进行中","等待","异常","完成"],id:\.self) { Text($0) }
             }.pickerStyle(.segmented)
             if groups.isEmpty { Text("当前没有任务").foregroundStyle(.secondary) }
             if !store.message.isEmpty { Text(store.message) }
-            ForEach(albums,id:\.self) { album in
-                let list = groups[album] ?? []
-                Section {
-                    if !collapsed.contains(album) { ForEach(list) { t in cell(t).tag(t.id).accessibilityIdentifier("job-"+t.album) } }
-                } header:{
+            ReaderList(ids:display.map { $0.0 },picking:picking,selection:$chosen,
+                       excluded:Set(albums.map { "header/"+$0 })) { i in
+                if let t=display[i].1 {
+                    cell(t).accessibilityIdentifier("job-"+t.album)
+                } else {
+                    let album=String(display[i].0.dropFirst(7))
+                    let list=groups[album] ?? []
                     Button { if !collapsed.insert(album).inserted { collapsed.remove(album) } } label:{
                         HStack {
                             Text(list.first?.title ?? album); Spacer(); Text("\(list.count)")
                             Image(systemName:collapsed.contains(album) ? "chevron.right":"chevron.down")
-                        }
+                        }.frame(minHeight:44).contentShape(Rectangle())
                     }
                 }
             }
-            DockListTail()
         }.navigationTitle("下载任务").navigationBarTitleDisplayMode(.inline)
         .onChange(of:ids) { chosen.formIntersection($0) }
         .toolbar {

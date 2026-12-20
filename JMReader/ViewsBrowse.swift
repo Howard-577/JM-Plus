@@ -61,7 +61,6 @@ struct HomeControls<Content:View>:View {
 
 struct HomeView: View {
     @EnvironmentObject var appState: AppState
-    @EnvironmentObject var downloads: DownloadManager
     @EnvironmentObject var account: AccountStore
     @State private var cats: [JMCategory] = []
     @State private var channel: HomeChannel = .recommend
@@ -160,20 +159,6 @@ struct HomeView: View {
                     .font(.caption).foregroundColor(.secondary)
             }
             Spacer()
-            NavigationLink {
-                DownloadsView(embedded: true)
-            } label: {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: "arrow.down.circle")
-                        .font(.title3)
-                        .frame(width:44,height:44).contentShape(Circle())
-                        .glassSurface(Circle(), interactive: true)
-                    if downloads.jobs.contains(where: { $0.state == .working || $0.state == .queued }) {
-                        Circle().fill(accentPink).frame(width: 9, height: 9).offset(x: 1, y: -1)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, CoverLayout.margin).padding(.top, 8).padding(.bottom, 12)
     }

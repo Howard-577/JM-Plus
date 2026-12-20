@@ -65,3 +65,35 @@ actor ComicMetadataService {
         }
     }
 }
+
+// Retain only ordering information. AccountStore remains the sole owner of
+// folder membership and its normal pagination / on-disk snapshot.
+struct FavoriteUpdateOrder {
+    var scope=[String]()
+    var ranks=[String:Int]()
+    var failed=false
+    var loading=false
+    static func fetch(scope:[String],page:(Int) async throws -> (Int,[Comic])) async throws -> Self {
+        var result=Self(scope:scope)
+        var number=1
+        while true {
+            try Task.checkCancellation()
+            let (total,items)=try await page(number)
+            let before=result.ranks.count
+            for item in items where result.ranks[item.id]==nil {
+                result.ranks[item.id]=result.ranks.count
+            }
+            if total>0 && result.ranks.count>=total { return result }
+            if items.isEmpty && total==0 { return result }
+            guard result.ranks.count>before,number<1000 else { throw JMError.badResponse }
+            number+=1
+        }
+    }
+    func ordered(_ items:[Comic],newest:Bool)->[Comic] {
+        items.sorted {
+            guard let a=ranks[$0.id] else { return false }
+            guard let b=ranks[$1.id] else { return true }
+            return newest ? a<b:a>b
+        }
+    }
+}

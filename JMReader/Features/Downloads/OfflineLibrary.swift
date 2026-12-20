@@ -337,7 +337,7 @@ struct OfflineShelf:View {
             else { read(b) }
         } label:{
             VStack(alignment:.leading,spacing:5) {
-                OfflineCover(book:b).overlay(alignment:.topTrailing) { if picking { PickCircle(picked:chosen.contains(b.id)).padding(6) } }
+                OfflineCover(book:b).overlay(alignment:.topTrailing) { if picking { CoverSelection(picked:chosen.contains(b.id)) } }
                 Text(b.title).font(.subheadline.bold()).lineLimit(2,reservesSpace:true)
                 Text(b.summary+" · "+diskLabel(b.bytes)).font(.caption).foregroundStyle(.secondary)
                 if let p = library.progressFor(albumId:b.id) { Text("看到第 \(p.page+1) 页").font(.caption) }

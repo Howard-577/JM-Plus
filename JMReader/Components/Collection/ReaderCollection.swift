@@ -202,6 +202,9 @@ struct GridMetrics:Equatable {
     }
     func collectionView(_ collectionView:UICollectionView,willDisplay cell:UICollectionViewCell,forItemAt path:IndexPath) {
         guard ids.indices.contains(path.item) else { return }
+        if let key=source.itemIdentifier(for:path) {
+            UIView.performWithoutAnimation { bind(cell,key) }
+        }
         let i=path.item,id=ids[i]
         DispatchQueue.main.async { [weak self] in
             guard let self,self.ids.indices.contains(i),self.ids[i]==id else { return }

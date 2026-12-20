@@ -78,7 +78,7 @@ struct DetailView: View {
             }.font(.subheadline.weight(.medium)).padding(14)
             .glassSurface(Capsule()).padding(.horizontal)
         }.padding(.vertical,12)
-        .sheet(isPresented:$downloadOptions) {
+        .fullScreenCover(isPresented:$downloadOptions) {
             NavigationStack {
                 VStack {
                     downloadButton(d)

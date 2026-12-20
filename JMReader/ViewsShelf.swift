@@ -451,7 +451,7 @@ struct BookshelfView: View {
                         } content:{
                             cell(item).environmentObject(shelf)
                                 .overlay(alignment:.topTrailing) {
-                                    if selecting { PickCircle(picked:selection.contains(item.id)).padding(6) }
+                                    if selecting { CoverSelection(picked:selection.contains(item.id)) }
                                 }
                         }.contextMenu {
                             if !selecting {
@@ -1072,7 +1072,7 @@ private struct BookmarkCenter:View {
                                 Text(m.title).font(.subheadline.weight(.semibold)).lineLimit(2,reservesSpace:true)
                                 Text("\(groups[m.album]?.count ?? 0) 个书签").font(.caption).foregroundStyle(.secondary)
                             }
-                            .overlay(alignment:.topTrailing) { if picking { PickCircle(picked:chosen.contains(m.album)).padding(6) } }
+                            .overlay(alignment:.topTrailing) { if picking { CoverSelection(picked:chosen.contains(m.album)) } }
                     }
                 }.padding()
                 .navigationDestination(isPresented:Binding(get:{ targetAlbum != nil },set:{ if !$0 { targetAlbum=nil } })) {

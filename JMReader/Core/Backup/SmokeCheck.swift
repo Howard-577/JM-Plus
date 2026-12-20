@@ -33,6 +33,16 @@ enum SmokeCheck {
         precondition(ImagePipe.decodeWidth("page",4,320)==0)
         precondition(AdaptiveCover.pixels(300,2)>=800)
         log("120 legacy Comic, ISO, epoch, sort 1000/3000, range 100 and cover scale OK")
+        precondition(JMClient.favoriteParams(2,"27",.updated)==["page":"2","folder_id":"27","o":"mp"])
+        precondition(JMClient.favoriteParams(1,"0",.added)["o"]=="mr")
+        let result121=try! await FavoriteUpdateOrder.fetch(scope:["user","27"]) { page in
+            page==1 ? (3,[millis,oldComic]):(3,[oldComic,seconds])
+        }
+        let unknown=Comic(id:"4",name:"new",author:"")
+        let samples=[unknown,oldComic,seconds,millis]
+        precondition(result121.ordered(samples,newest:true).map(\.id)==["3","1","2","4"])
+        precondition(result121.ordered(samples,newest:false).map(\.id)==["2","1","3","4"])
+        log("121 mp/mr, folder, duplicate page, missing ranks and reverse order OK")
         var writes = 0
         var state = false
         try! await FavoriteSync.set(true,read:{ state },toggle:{

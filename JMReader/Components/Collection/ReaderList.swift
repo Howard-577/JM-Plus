@@ -143,6 +143,11 @@ struct ReaderList<Row:View>:UIViewRepresentable {
             bind(cell,id)
         }
     }
+    // Prefetched cells can remain configured across a mode change.
+    func collectionView(_ collectionView:UICollectionView,willDisplay cell:UICollectionViewCell,forItemAt path:IndexPath) {
+        guard let id=data.itemIdentifier(for:path),let row=cell as? UICollectionViewListCell else { return }
+        UIView.performWithoutAnimation { bind(row,id) }
+    }
     func key(at point:CGPoint)->String? {
         guard let path=indexPathForItem(at:point) else { return nil }
         return data.itemIdentifier(for:path)

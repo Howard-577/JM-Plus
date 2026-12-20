@@ -243,10 +243,14 @@ final class JMClient {
     /// Set `preferSingleHost: true` during bulk paging so every page in a pass
     /// hits the same host snapshot (avoiding cross-host pagination drift and
     /// N-way socket storms), falling back to racing the rest only on failure.
-    func favorites(page: Int, folderId: String = "0", preferSingleHost: Bool = false)
+    enum FavoriteOrder:String { case added="mr", updated="mp" }
+    static func favoriteParams(_ page:Int,_ folder:String,_ order:FavoriteOrder)->[String:String] {
+        ["page":String(page),"folder_id":folder,"o":order.rawValue]
+    }
+    func favorites(page: Int, folderId: String = "0", preferSingleHost: Bool = false, order:FavoriteOrder = .added)
         async throws -> (total: Int, items: [Comic], folders: [FavFolder]) {
         let data = try await request("favorite",
-                                     params: ["page": "\(page)", "folder_id": folderId],
+                                     params: Self.favoriteParams(page,folderId,order),
                                      preferSingleHost: preferSingleHost)
         if let obj = data as? [String: Any] {
             var folders: [FavFolder] = []

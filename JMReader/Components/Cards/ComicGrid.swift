@@ -80,11 +80,7 @@ struct ComicCell: View {
                 }
                 .overlay(alignment: .topTrailing) {
                     if selecting {
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .font(.title3)
-                            .foregroundColor(selected ? accentPink : .white)
-                            .shadow(color: .black.opacity(0.45), radius: 3)
-                            .padding(6)
+                        CoverSelection(picked:selected)
                     }
                 }
             Text(comic.name)

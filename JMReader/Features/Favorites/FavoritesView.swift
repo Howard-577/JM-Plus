@@ -25,6 +25,13 @@ struct FavoritesView: View {
     @AppStorage("plus.private") private var noDisk=false
     @State private var metadata=ComicMetadataService.Result()
     @State private var retry=0
+    @State private var serverOrder=FavoriteUpdateOrder()
+    @State private var refreshOrder=0
+    private var scope:[String] { [account.username ?? "",account.cloudFolderId] }
+    private var orderKey:[String] {
+        guard !profile,sortUpdate,account.isLoggedIn else { return [] }
+        return scope+[String(refreshOrder)]
+    }
     @State private var frozenCloud:[Comic]?
     @State private var frozenIDs:[String]?
     @State private var frozenLocal:[Comic]?
@@ -39,6 +46,7 @@ struct FavoritesView: View {
                 await account.ensureCloudCache()
                 if !sortNewest || sortUpdate { await account.loadAllCloud() }
             }
+            .task(id:orderKey) { await loadOrder() }
             .task(id:dateKey) { await loadDates() }
             .onChange(of:selecting) { active in
                 frozenCloud=active ? shownCloud:nil
@@ -62,14 +70,25 @@ struct FavoritesView: View {
 
     @ViewBuilder private var dateProgress:some View {
         if sortUpdate {
+            if account.isLoggedIn {
+                HStack(spacing:8) {
+                    if serverOrder.scope != scope || serverOrder.loading {
+                        ProgressView()
+                        Text("正在获取账号收藏更新顺序")
+                    } else if serverOrder.failed || account.displayedCloud.contains(where:{ serverOrder.ranks[$0.id]==nil }) {
+                        Text("账号更新顺序未取全")
+                        Button("重试") { refreshOrder+=1 }
+                    }
+                }.font(.caption).padding(.horizontal,16)
+            }
             HStack(spacing:8) {
                 if metadata.done<metadata.total {
                     ProgressView()
-                    Text("正在获取更新时间 \(metadata.done)/\(metadata.total)")
+                    Text("正在获取本地收藏更新时间 \(metadata.done)/\(metadata.total)")
                 } else if metadata.failures>0 {
                     Text("\(metadata.failures) 部作品获取失败")
                     Button("重新尝试") { retry+=1 }
-                } else if missingDates { Text("未提供更新时间的作品排在末尾") }
+                } else if missingDates { Text("未提供更新时间的本地收藏排在末尾") }
             }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,16)
         }
     }
@@ -162,7 +181,7 @@ struct FavoritesView: View {
             if selecting { batchBar }
         }
         .sweep(profile || processing ? []:batchIds,$selectedIds,mode:$selecting)
-        .refreshable { if !profile && account.isLoggedIn && !processing { await account.refreshCurrentFolder() } }
+        .refreshable { if !profile && account.isLoggedIn && !processing { await account.refreshCurrentFolder(); refreshOrder+=1 } }
         .disabled(processing)
         .overlay { if processing { ProgressView().padding().glassSurface(Circle()) } }
     }
@@ -189,10 +208,27 @@ struct FavoritesView: View {
         .sheet(isPresented: $showLogin) { LoginView() }
     }
 
+    @MainActor private func loadOrder() async {
+        guard !orderKey.isEmpty else { serverOrder = .init(); return }
+        let key=orderKey
+        let owner=scope
+        let folder=account.cloudFolderId
+        serverOrder=FavoriteUpdateOrder(scope:owner,loading:true)
+        do {
+            let order=try await FavoriteUpdateOrder.fetch(scope:owner) { page in
+                let result=try await JMClient.shared.favorites(page:page,folderId:folder,preferSingleHost:true,order:.updated)
+                return (result.total,result.items)
+            }
+            if !Task.isCancelled && orderKey==key { serverOrder=order }
+        } catch {
+            if !Task.isCancelled && orderKey==key { serverOrder=FavoriteUpdateOrder(scope:owner,failed:true) }
+        }
+    }
+
     @MainActor private func loadDates() async {
         guard sortUpdate,!profile,!selecting else { return }
         let scope=Profile.current
-        let items=account.displayedCloud + library.favorites
+        let items=library.favorites
         let ids=CoverLayout.distinct(items.filter { $0.updateStamp==nil }).map(\.id)
         await ComicMetadataService.shared.resolve(ids,scope:scope,disk:!noDisk) { result in
             if !Task.isCancelled && !selecting { metadata=result }
@@ -231,10 +267,10 @@ struct FavoritesView: View {
     private var dateKey:[String] {
         guard sortUpdate,!profile,!selecting else { return [] }
         return [account.cloudFolderId,account.username ?? "",String(retry),String(noDisk)] +
-            (account.displayedCloud + library.favorites).compactMap { $0.updateStamp==nil ? $0.id:nil }
+            library.favorites.compactMap { $0.updateStamp==nil ? $0.id:nil }
     }
     private var missingDates:Bool {
-        (account.displayedCloud + library.favorites).contains { $0.updateStamp == nil && dates[$0.id] == nil }
+        library.favorites.contains { $0.updateStamp == nil && dates[$0.id] == nil }
     }
     private var shownCloud: [Comic] {
         if selecting,let frozenCloud { return frozenCloud }
@@ -245,7 +281,12 @@ struct FavoritesView: View {
         // favorites. Waiting for full load before reversing showed
         // newest-first under the earliest label and read as scrambled
         // (2026-12-15 report); the progress banner covers the rest.
-        if sortUpdate { return Comic.byUpdate(r,dates:dates,descending:sortNewest) }
+        if sortUpdate {
+            if serverOrder.scope==scope && !serverOrder.ranks.isEmpty {
+                return serverOrder.ordered(r,newest:sortNewest)
+            }
+            return Comic.byUpdate(r,dates:[:],descending:sortNewest)
+        }
         if !sortNewest { r.reverse() }
         return r
     }

@@ -236,6 +236,7 @@ struct LocalBook: Identifiable, Codable, Hashable {
     var kind: LocalBookKind
     var dirName: String
     var sourceName: String = ""          // pdf: the file inside dir; others: original import name
+    var searchMetadata:String? = nil
     var coverRel: String? = nil          // path relative to the book dir
     var pageFiles: [String] = []         // comic: file names under pages/
     var pageCount: Int = 0               // pdf
@@ -507,8 +508,13 @@ final class LocalBookStore: ObservableObject {
         }
         var size = 0
         for n in names { size += (try? Data(contentsOf: pagesDir.appendingPathComponent(n)).count) ?? 0 }
+        var metadata:String?
+        if let entry=zip.entries.first(where:{ ($0.name as NSString).lastPathComponent.lowercased()=="comicinfo.xml" }),
+           entry.uncompressedSize<=512*1024,let raw=try? zip.data(for:entry),let xml=String(data:raw,encoding:.utf8) {
+            metadata=["Writer","Penciller","Title","Series","Web"].compactMap { xmlElementText(xml,tag:$0) }.joined(separator:" ")
+        }
         return LocalBook(id: id, title: title, kind: .comic, dirName: id,
-                         sourceName: src.lastPathComponent,
+                         sourceName: src.lastPathComponent, searchMetadata:metadata,
                          coverRel: names.first.map { "pages/\($0)" },
                          pageFiles: names, addedAt: Date().timeIntervalSince1970,
                          sizeBytes: size)
@@ -787,7 +793,9 @@ final class LocalBookStore: ObservableObject {
             coverRel = name
         }
         return LocalBook(id: id, title: title, kind: .novel, dirName: id,
-                         sourceName: src.lastPathComponent, coverRel: coverRel,
+                         sourceName: src.lastPathComponent,
+                         searchMetadata:["dc:creator","dc:identifier"].compactMap { xmlElementText(opf,tag:$0) }.joined(separator:" "),
+                         coverRel: coverRel,
                          chapterTitles: chapters.map(\.title),
                          addedAt: Date().timeIntervalSince1970, sizeBytes: data.count)
     }

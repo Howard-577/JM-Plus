@@ -1,5 +1,4 @@
 import SwiftUI
-import PDFKit
 
 struct ShelfSearch:View {
     @Binding var query:String
@@ -50,14 +49,17 @@ struct ShelfTools<Leading:View>:ToolbarContent {
 }
 
 enum ShelfMatch {
-    private static let cache=NSCache<NSString,NSString>()
+    private static let cache:NSCache<NSString,NSString> = {
+        let value=NSCache<NSString,NSString>()
+        value.countLimit=18000
+        return value
+    }()
     static func fold(_ raw:String)->String {
         if raw.isEmpty { return "" }
         if let hit=cache.object(forKey:raw as NSString) { return hit as String }
         let lower=raw.lowercased()
         let result=lower.utf8.allSatisfy { $0<128 } ? lower :
             (lower.applyingTransform(StringTransform(rawValue:"Traditional-Simplified"),reverse:false) ?? lower)
-        cache.countLimit=18000
         cache.setObject(result as NSString,forKey:raw as NSString)
         return result
     }

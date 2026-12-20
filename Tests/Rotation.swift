@@ -1,5 +1,25 @@
 import XCTest
 final class RotationTests:XCTestCase {
+    @MainActor func testShelfSearchAndDelete() {
+        let app=XCUIApplication()
+        app.launchArguments=["--sweep-test"]
+        app.launch()
+        app.buttons["history-test"].firstMatch.tap()
+        let field=app.textFields["shelf-search"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout:5))
+        field.tap()
+        field.typeText("JM90011")
+        let row=app.cells.firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout:5))
+        XCTAssertEqual(app.cells.count,1)
+        row.swipeLeft()
+        let remove=app.buttons["删除"].firstMatch
+        if remove.waitForExistence(timeout:2) { remove.tap() }
+        XCTAssertTrue(app.staticTexts["未找到作品"].firstMatch.waitForExistence(timeout:5))
+        app.buttons["清空搜索"].firstMatch.tap()
+        XCTAssertTrue(app.cells.firstMatch.waitForExistence(timeout:4))
+        print("123 JM identifier, swipe delete and clear passed")
+    }
     @MainActor func testSweep() {
         let app = XCUIApplication()
         app.launchArguments = ["--sweep-test"]

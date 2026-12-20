@@ -320,8 +320,9 @@ struct FavoritesView: View {
     }
 
     private var favControls: some View {
-        HStack(spacing: 8) {
+        VStack(spacing:8) {
             ShelfSearch(query:$favQuery)
+            HStack(spacing:8) {
             ForEach([false,true],id:\.self) { update in
                 Button {
                     if sortUpdate == update { sortNewest.toggle() }
@@ -335,7 +336,9 @@ struct FavoritesView: View {
                         .padding(.horizontal,8).frame(minHeight:44).glassSurface(Capsule(),interactive:true)
                 }
             }
+            Spacer(minLength:0)
             ColumnButton()
+            }
         }
         .padding(.horizontal, 16).padding(.top, 14)
     }

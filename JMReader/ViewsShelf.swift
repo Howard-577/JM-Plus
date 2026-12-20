@@ -159,7 +159,7 @@ struct BookshelfView: View {
 
     private var visibleLocals: [LocalBook] {
         shelf.books.filter { b in
-            guard ShelfMatch.matches(query,b.title,"",b.sourceName+" "+(pdfInfo[b.id] ?? "")) else { return false }
+            guard ShelfMatch.matches(query,b.title,"",[b.sourceName,b.searchMetadata ?? "",pdfInfo[b.id] ?? ""].joined(separator:" ")) else { return false }
             switch typeFilter {
             case 1: return b.kind != .novel
             case 2: return b.kind == .novel
@@ -278,6 +278,7 @@ struct BookshelfView: View {
                 content
             }
             .task(id:shelf.books.map { $0.id }) {
+                var found=[String:String]()
                 for book in shelf.books where book.kind == .pdf && pdfInfo[book.id]==nil {
                     guard !Task.isCancelled else { return }
                     let url=shelf.fileURL(book,book.sourceName)
@@ -285,8 +286,9 @@ struct BookshelfView: View {
                         let attrs=PDFDocument(url:url)?.documentAttributes
                         return [PDFDocumentAttribute.titleAttribute, .authorAttribute, .subjectAttribute].compactMap { attrs?[$0] as? String }.joined(separator:" ")
                     }.value
-                    pdfInfo[book.id]=value
+                    found[book.id]=value
                 }
+                if !found.isEmpty { pdfInfo.merge(found) { _,new in new } }
             }
             .shelfTitle(segment == 1 ? "离线漫画":"本地导入")
             .sweep(allItems.map(\.id),$selection,mode:$selecting)

@@ -150,12 +150,12 @@ struct HistoryView: View {
             Button("移除历史并清除进度",role:.destructive) { library.removeHistory(selected,erase:true); selected.removeAll() }
         }
         .overlay {
-            if records.isEmpty && query.isEmpty {
+            if records.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.largeTitle).foregroundColor(.secondary)
-                    Text("还没有观看记录").foregroundColor(.secondary)
-                    Text("看过的漫画会自动出现在这里，点开接着看")
+                    Text(query.isEmpty ? "还没有观看记录":"未找到作品").foregroundColor(.secondary)
+                    Text(query.isEmpty ? "看过的漫画会自动出现在这里，点开接着看":"")
                         .font(.caption).foregroundColor(.secondary)
                 }.allowsHitTesting(false)
             }

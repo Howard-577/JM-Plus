@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct FavoritesView: View {
+    @ObservedObject private var authors=ShelfAuthors.shared
     var profile = false
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var library: LibraryStore
@@ -123,7 +124,7 @@ struct FavoritesView: View {
                         Task { await account.loadAllCloud() }
                     }
                     .font(.caption.weight(.semibold))
-                    .foregroundColor(accentPink)
+                    .foregroundColor(appAccent)
                 }
                 .padding(.horizontal, 16).padding(.bottom, 8)
             }
@@ -164,7 +165,7 @@ struct FavoritesView: View {
     }
 
     @ViewBuilder private var pageScroll:some View {
-        DockScroll {
+        ShelfPage(query:$favQuery,embeddedSearch:true) {
             VStack(alignment: .leading, spacing: 0) {
                 if profile {
                 accountHeader
@@ -217,7 +218,8 @@ struct FavoritesView: View {
         .onChange(of:account.cloudFolderId) { _ in selectedIds.removeAll() }
         .tabMinimizeOnScroll()
         .shelfTitle(profile ? "个人":"我的收藏")
-        .toolbar { ToolbarItem(placement:.topBarTrailing) { if !profile { PickButton(active:$selecting,selection:$selectedIds) } } }
+        .toolbar { if !profile { ShelfTools(picking:$selecting,selection:$selectedIds) { EmptyView() } } }
+        .shelfAuthors(profile ? []:(account.displayedCloud+library.favorites).filter { $0.author.isEmpty }.map { $0.id },favQuery)
         .withDestinations()
         .sheet(isPresented: $showLogin) { LoginView() }
     }
@@ -260,7 +262,7 @@ struct FavoritesView: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "clock.arrow.circlepath")
-                    .foregroundColor(accentPink)
+                    .foregroundColor(appAccent)
                 Text("观看历史").foregroundColor(.primary)
                 Spacer()
                 if !library.visibleHistory.isEmpty {
@@ -278,9 +280,7 @@ struct FavoritesView: View {
     }
 
     private func matchesQuery(_ c: Comic) -> Bool {
-        favQuery.isEmpty
-            || c.name.localizedCaseInsensitiveContains(favQuery)
-            || c.author.localizedCaseInsensitiveContains(favQuery)
+        ShelfMatch.matches(favQuery,c.name,c.id,c.author.isEmpty ? (authors.names[c.id] ?? ""):c.author)
     }
 
     private var dateKey:[String] {
@@ -321,17 +321,7 @@ struct FavoritesView: View {
 
     private var favControls: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.caption).foregroundColor(.secondary)
-                TextField("搜收藏（标题/作者）", text: $favQuery).font(.subheadline)
-                if !favQuery.isEmpty {
-                    Button { favQuery = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
-                    }
-                }
-            }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .glassSurface(Capsule(), interactive: true)
+            ShelfSearch(query:$favQuery)
             ForEach([false,true],id:\.self) { update in
                 Button {
                     if sortUpdate == update { sortNewest.toggle() }
@@ -341,7 +331,7 @@ struct FavoritesView: View {
                         Text(update ? "更新时间":"收藏时间")
                         if update == sortUpdate { Image(systemName:sortNewest ? "arrow.down":"arrow.up") }
                     }.font(.caption.weight(.semibold)).fixedSize()
-                        .foregroundStyle(update == sortUpdate ? accentPink : Color.secondary)
+                        .foregroundStyle(update == sortUpdate ? appAccent : Color.secondary)
                         .padding(.horizontal,8).frame(minHeight:44).glassSurface(Capsule(),interactive:true)
                 }
             }
@@ -421,7 +411,7 @@ struct FavoritesView: View {
                         Text(folder.name)
                             .font(.subheadline.weight(account.cloudFolderId == folder.id ? .bold : .regular))
                             .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(account.cloudFolderId == folder.id ? accentPink : Color.white.opacity(0.08))
+                            .background(account.cloudFolderId == folder.id ? appAccent : Color.white.opacity(0.08))
                             .foregroundColor(account.cloudFolderId == folder.id ? .white : .primary)
                             .cornerRadius(16)
                     }
@@ -446,7 +436,7 @@ struct FavoritesView: View {
                     }
                     .padding(.horizontal, 12).padding(.vertical, 7)
                     .background(Color.white.opacity(0.08))
-                    .foregroundColor(accentPink)
+                    .foregroundColor(appAccent)
                     .cornerRadius(16)
                 }
                 .buttonStyle(.plain)
@@ -484,7 +474,7 @@ struct FavoritesView: View {
         HStack(spacing: 10) {
             NavigationLink { AccountTools() } label: {
             Image(systemName: account.isLoggedIn ? "person.circle.fill" : "person.circle")
-                .font(.title2).foregroundColor(account.isLoggedIn ? accentPink : .secondary)
+                .font(.title2).foregroundColor(account.isLoggedIn ? appAccent : .secondary)
             }.accessibilityLabel("账号信息")
             if account.isLoggedIn {
                 Text(account.username ?? "").font(.headline)
@@ -495,7 +485,7 @@ struct FavoritesView: View {
                 Spacer()
                 Button("登录同步收藏") { showLogin = true }
                     .font(.subheadline).fontWeight(.semibold)
-                    .foregroundColor(accentPink)
+                    .foregroundColor(appAccent)
             }
         }
         .padding(14)

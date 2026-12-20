@@ -14,7 +14,7 @@ struct SettingsView: View {
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {
                         Image(systemName: "calendar.badge.checkmark")
-                            .foregroundColor(accentPink)
+                            .foregroundColor(appAccent)
                             .frame(width: 24)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("自动签到").foregroundColor(.primary)
@@ -24,7 +24,7 @@ struct SettingsView: View {
                         Spacer()
                         Toggle("", isOn: $autoCheckIn)
                             .labelsHidden()
-                            .tint(accentPink)
+                            .tint(appAccent)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -89,7 +89,7 @@ struct SettingsView: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: icon)
-                    .foregroundColor(accentPink)
+                    .foregroundColor(appAccent)
                     .frame(width: 24)
                 Text(title).foregroundColor(.primary)
                 Spacer()
@@ -183,7 +183,7 @@ struct LineSettingsView: View {
                         Spacer()
                     }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundColor(accentPink)
+                    .foregroundColor(appAccent)
                 }
                 .disabled(testing)
                 .padding(.vertical, 13)
@@ -200,7 +200,7 @@ struct LineSettingsView: View {
                         else { Text("刷新线路名单").font(.caption.weight(.semibold)) }
                     }
                     .disabled(refreshing)
-                    .tint(accentPink)
+                    .tint(appAccent)
                 }
                 .padding(.horizontal, 4)
 
@@ -238,7 +238,7 @@ struct LineSettingsView: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: "bolt.fill")
-                    .foregroundColor(accentPink)
+                    .foregroundColor(appAccent)
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("自动").foregroundColor(.primary)
@@ -247,7 +247,7 @@ struct LineSettingsView: View {
                 }
                 Spacer()
                 if isManual {
-                    Image(systemName: "checkmark.circle.fill").foregroundColor(accentPink)
+                    Image(systemName: "checkmark.circle.fill").foregroundColor(appAccent)
                 }
             }
             .padding(.horizontal, 16)
@@ -279,14 +279,14 @@ struct LineSettingsView: View {
                 } else if let ms {
                     Text("\(ms) ms")
                         .font(.subheadline.weight(fastest ? .bold : .regular))
-                        .foregroundColor(fastest ? accentPink : .secondary)
+                        .foregroundColor(fastest ? appAccent : .secondary)
                 } else if failed {
                     Text("超时").font(.subheadline).foregroundColor(.red)
                 } else {
                     Text("未测").font(.subheadline).foregroundColor(.secondary)
                 }
                 if selected {
-                    Image(systemName: "checkmark.circle.fill").foregroundColor(accentPink)
+                    Image(systemName: "checkmark.circle.fill").foregroundColor(appAccent)
                 }
             }
             .padding(.horizontal, 16)

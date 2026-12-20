@@ -62,7 +62,7 @@ struct DetailView: View {
                                         .font(.system(size: 9))
                                     if idCopied { Text("已复制") }
                                 }
-                                .font(.caption).foregroundColor(accentPink)
+                                .font(.caption).foregroundColor(appAccent)
                             }
                             .buttonStyle(.plain)
                             Text("· \(metaLine(d))").font(.caption).foregroundColor(.secondary)
@@ -109,7 +109,7 @@ struct DetailView: View {
                                 if d.tags.count > 8 {
                                     Button { withAnimation { tagsExpanded.toggle() } } label: {
                                         Text(tagsExpanded ? "收起标签" : "展开全部 \(d.tags.count) 个标签")
-                                            .font(.caption.weight(.semibold)).foregroundColor(accentPink)
+                                            .font(.caption.weight(.semibold)).foregroundColor(appAccent)
                                     }
                                 }
                             }
@@ -290,9 +290,9 @@ struct DetailView: View {
                         } label: {
                             Text(a)
                                 .font(.caption.weight(.semibold))
-                                .foregroundColor(accentPink)
+                                .foregroundColor(appAccent)
                                 .padding(.horizontal, 9).padding(.vertical, 4)
-                                .background(accentPink.opacity(0.12))
+                                .background(appAccent.opacity(0.12))
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -327,7 +327,7 @@ struct DetailView: View {
             Text(prog == nil ? "开始阅读" : "继续阅读 · \(prog!.chapterName) 第\(prog!.page + 1)页")
                 .font(.headline).foregroundColor(.white)
                 .frame(maxWidth: .infinity).padding(.vertical, 13)
-                .background(accentPink).cornerRadius(12)
+                .background(appAccent).cornerRadius(12)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16).padding(.top, 16)
@@ -347,7 +347,7 @@ struct DetailView: View {
                 downloads.enqueue(albumId: d.id, title: d.name, category: d.categoryTitle)
             } label: {
                 Label("下载整本 PDF", systemImage: "arrow.down.circle")
-                    .font(.headline).foregroundColor(accentPink)
+                    .font(.headline).foregroundColor(appAccent)
                     .frame(maxWidth: .infinity).padding(.vertical, 12)
                     .background(Color.white.opacity(0.08)).cornerRadius(12)
             }

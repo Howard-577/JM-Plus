@@ -13,6 +13,7 @@ struct ReaderCollection<Item,Content:View>: UIViewRepresentable {
     var horizontal:CGFloat? = nil
     var picking = false
     var selected = Set<String>()
+    var remove:((String)->Void)?
     var tail:(()->Void)? = nil
     var exposure:((Item)->Void)? = nil
     var prefetch:((Item,CGFloat) async -> Void)? = nil
@@ -23,17 +24,18 @@ struct ReaderCollection<Item,Content:View>: UIViewRepresentable {
 
     init(items:[Item],key:@escaping(Item)->String,columns:Int = 0,minimum:CGFloat = 145,
          extra:CGFloat = 67,ratio:CGFloat = 4/3,horizontal:CGFloat? = nil,
-         picking:Bool = false,selected:Set<String> = [],tail:(()->Void)? = nil,
+         picking:Bool = false,selected:Set<String> = [],remove:((String)->Void)? = nil,tail:(()->Void)? = nil,
          exposure:((Item)->Void)? = nil,prefetch:((Item,CGFloat) async -> Void)? = nil,
          @ViewBuilder content:@escaping(Item)->Content) {
         self.items=items; self.key=key; self.columns=columns; self.minimum=minimum
         self.extra=extra; self.ratio=ratio; self.horizontal=horizontal
-        self.picking=picking; self.selected=selected; self.tail=tail
+        self.picking=picking; self.selected=selected; self.tail=tail; self.remove=remove
         self.exposure=exposure; self.prefetch=prefetch; self.content=content
     }
     func makeUIView(context:Context)->CollectionSection { CollectionSection() }
     func updateUIView(_ view:CollectionSection,context:Context) {
         view.owner = sweep
+        view.remove=remove
         view.configure(metrics:GridMetrics(columns:columns,minimum:minimum,extra:columns==1 && ratio==0 ? extra:extra*scale,ratio:ratio,rail:horizontal),
                        keys:items.map(key),picking:picking,selected:selected,tail:tail,
                        expose:{ exposure?(items[$0]) },
@@ -70,6 +72,11 @@ struct GridMetrics:Equatable {
 @MainActor final class CollectionSection:UIView,UICollectionViewDelegate,UICollectionViewDataSourcePrefetching {
     struct Key:Hashable { let id:String; let occurrence:Int }
     weak var owner:SweepController? { didSet { attach() } }
+    var remove:((String)->Void)?
+    private lazy var listCell=UICollectionView.CellRegistration<UICollectionViewListCell,Key> { [weak self] cell,_,key in
+        cell.backgroundConfiguration = .clear()
+        self?.bind(cell,key)
+    }
     private weak var outer:UIScrollView?
     private var watch:NSKeyValueObservation?
     private let grid=UICollectionView(frame:.zero,collectionViewLayout:UICollectionViewFlowLayout())
@@ -89,6 +96,7 @@ struct GridMetrics:Equatable {
     }
     private lazy var source=UICollectionViewDiffableDataSource<Int,Key>(collectionView:grid) { [weak self] view,path,key in
         guard let self else { return nil }
+        if self.remove != nil { return view.dequeueConfiguredReusableCell(using:self.listCell,for:path,item:key) }
         return view.dequeueConfiguredReusableCell(using:self.registration,for:path,item:key)
     }
     override init(frame:CGRect) {
@@ -100,6 +108,7 @@ struct GridMetrics:Equatable {
         grid.delegate=self
         grid.prefetchDataSource=self
         grid.allowsSelection=false
+        _ = listCell
         _ = registration
         _ = source
         addSubview(grid)
@@ -178,7 +187,22 @@ struct GridMetrics:Equatable {
             config.scrollDirection=rail ? .horizontal:.vertical
             config.contentInsetsReference = .none
             grid.isScrollEnabled=rail
-            grid.setCollectionViewLayout(UICollectionViewCompositionalLayout(section:section,configuration:config),animated:false)
+            if remove != nil {
+                var list=UICollectionLayoutListConfiguration(appearance:.plain)
+                list.backgroundColor = .clear
+                list.trailingSwipeActionsConfigurationProvider={ [weak self] path in
+                    guard let self,!self.picking,let key=self.source.itemIdentifier(for:path) else { return nil }
+                    let action=UIContextualAction(style:.destructive,title:"删除") { [weak self] _,_,done in
+                        guard let self,!self.picking,self.positions[key] != nil else { done(false); return }
+                        self.remove?(key.id)
+                        done(true)
+                    }
+                    return UISwipeActionsConfiguration(actions:[action])
+                }
+                grid.setCollectionViewLayout(UICollectionViewCompositionalLayout.list(using:list),animated:false)
+            } else {
+                grid.setCollectionViewLayout(UICollectionViewCompositionalLayout(section:section,configuration:config),animated:false)
+            }
         }
         sync()
     }
@@ -197,7 +221,7 @@ struct GridMetrics:Equatable {
         let point=grid.convert(p,from:host)
         guard let path=grid.indexPathForItem(at:point),ids.indices.contains(path.item),
               let frame=grid.layoutAttributesForItem(at:path)?.frame else { return nil }
-        let handle=metrics.ratio == 0 ? point.x-frame.minX<50 : frame.maxX-point.x<50 && point.y-frame.minY<50
+        let handle=metrics.ratio == 0 ? point.x-frame.minX<66 : frame.maxX-point.x<50 && point.y-frame.minY<50
         return (ids[path.item],handle)
     }
     func collectionView(_ collectionView:UICollectionView,willDisplay cell:UICollectionViewCell,forItemAt path:IndexPath) {

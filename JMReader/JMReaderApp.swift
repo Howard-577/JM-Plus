@@ -29,7 +29,7 @@ struct JMReaderApp: App {
     }
 
     @AppStorage("plus.appearance") private var appearance = -1
-    private var tint:Color { .blue }
+    private var tint:Color { appAccent }
     private var mainTabs: some View {
         ReaderTabs(tint:tint)
         .tint(tint)
@@ -281,11 +281,11 @@ private struct SettingsHub:View {
                             ForEach(names.indices,id:\.self) { i in
                                 Button { choice = i } label: {
                                     HStack { Text(names[i]); Spacer(); if choice == i { Image(systemName:"checkmark") } }
-                                }.foregroundStyle(choice == i ? accentPink : Color.primary)
+                                }.foregroundStyle(choice == i ? appAccent : Color.primary)
                             }
                         }
                         Toggle("自动签到",isOn:$checkIn)
-                        Text("JMReader Plus · 0.10.0 (122)").foregroundStyle(.secondary)
+                        Text("JMReader Plus · 0.10.1 (123)").foregroundStyle(.secondary)
                     }.modifier(DockListMargin()).frame(width:270)
                     Divider()
                     NavigationStack { panel.withDestinations() }.id(choice)

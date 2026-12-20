@@ -314,7 +314,7 @@ struct CommentsView: View {
             HStack { Spacer(); ProgressView().padding(14); Spacer() }
         } else if moreFailed {
             Button("加载失败，点此重试") { next() }
-                .font(.subheadline).foregroundColor(accentPink)
+                .font(.subheadline).foregroundColor(appAccent)
                 .frame(maxWidth: .infinity).padding(14)
         } else if remaining {
             Button(hasMore ? "加载更多评论" : "加载其他章节评论") { next() }
@@ -364,7 +364,7 @@ struct CommentsView: View {
                     else { Text("发送").fontWeight(.semibold) }
                 }
                 .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .foregroundColor(accentPink)
+                .foregroundColor(appAccent)
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
         } else {

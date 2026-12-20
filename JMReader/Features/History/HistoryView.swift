@@ -47,6 +47,7 @@ struct HistoryProgress:View {
 
 struct HistoryView: View {
     @Environment(\.dockSpace) private var reserve
+    @ObservedObject private var authors=ShelfAuthors.shared
     var shelfMode = false
     @State private var detailRow:Row?
     @EnvironmentObject var library: LibraryStore
@@ -63,18 +64,20 @@ struct HistoryView: View {
     }
 
     private var entries: [Row] {
-        library.visibleHistory.filter { query.isEmpty || ($0.value.albumName ?? "").localizedCaseInsensitiveContains(query) || $0.key.contains(query) }
+        library.visibleHistory.filter { ShelfMatch.matches(query,$0.value.albumName ?? "",$0.key,authors.names[$0.key] ?? "") }
             .map { Row(albumId: $0.key, entry: $0.value) }
             .sorted { $0.entry.updatedAt > $1.entry.updatedAt }
     }
 
     var body: some View {
         let records=entries
-        ReaderList(ids:records.map(\.id),mode:$selecting,selection:$selected,remove:{ i in
-            library.removeHistory([records[i].id],erase:false)
-        },rowHeight:LayoutMetrics.comicRow) { i in
-                let item=records[i]
+        ShelfPage(query:$query) {
+            ReaderCollection(items:records,key:{ $0.id },columns:1,extra:LayoutMetrics.comicRow,ratio:0,
+                             picking:selecting,selected:selected,remove:{ id in
+                library.removeHistory([id],erase:false)
+            }) { item in
                 HStack {
+                if selecting { PickCircle(picked:selected.contains(item.id)).frame(width:44) }
                 Button {
                     if selecting {
                         if !selected.insert(item.id).inserted { selected.remove(item.id) }
@@ -109,8 +112,21 @@ struct HistoryView: View {
                 if !selecting { Button { detailRow = item } label: {
                     Image(systemName:"info.circle").frame(width:LayoutMetrics.button,height:LayoutMetrics.button)
                 }.buttonStyle(.borderless).accessibilityLabel("作品详情") }
-                }.accessibilityIdentifier("history-\(item.id)")
+                }
+                .padding(.horizontal,LayoutMetrics.margin).frame(height:LayoutMetrics.comicRow)
+                .overlay {
+                    if selecting {
+                        Button {
+                            if !selected.insert(item.id).inserted { selected.remove(item.id) }
+                        } label:{ Color.clear.contentShape(Rectangle()) }
+                        .buttonStyle(.plain).accessibilityLabel(selected.contains(item.id) ? "取消选择":"选择")
+                    }
+                }
+                .accessibilityIdentifier("history-\(item.id)")
+            }
         }
+        .sweep(records.map(\.id),$selected,mode:$selecting)
+        .shelfAuthors(Array(library.visibleHistory.keys).sorted(),query)
         .environment(\.dockSpace,reserve+(selecting ? 68:0))
         .navigationDestination(isPresented:Binding(get:{ detailRow != nil },set:{ if !$0 { detailRow = nil } })) {
             if let item = detailRow { DetailView(albumId:item.albumId) }
@@ -120,14 +136,8 @@ struct HistoryView: View {
         .fullScreenCover(item: $readerRoute) { route in
             ReaderView(route: route)
         }
-        .searchable(text:$query,prompt:"搜索作品名称或编号")
         .onChange(of:query) { _ in selected.removeAll() }
-        .toolbar {
-            ToolbarItem(placement:.topBarTrailing) {
-                PickButton(active:$selecting,selection:$selected)
-            }
-        }
-        .toolbarBackground(.automatic,for:.navigationBar)
+        .toolbar { ShelfTools(picking:$selecting,selection:$selected) { EmptyView() } }
         .overlay(alignment:.bottom) {
             if selecting {
                 PickBar(ids:records.map(\.id),selection:$selected) {
@@ -140,14 +150,14 @@ struct HistoryView: View {
             Button("移除历史并清除进度",role:.destructive) { library.removeHistory(selected,erase:true); selected.removeAll() }
         }
         .overlay {
-            if records.isEmpty {
+            if records.isEmpty && query.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.largeTitle).foregroundColor(.secondary)
                     Text("还没有观看记录").foregroundColor(.secondary)
                     Text("看过的漫画会自动出现在这里，点开接着看")
                         .font(.caption).foregroundColor(.secondary)
-                }
+                }.allowsHitTesting(false)
             }
         }
         .task {

@@ -5,14 +5,13 @@ struct WeekIssue:Identifiable,Hashable {
     let label:String
 }
 enum FeedOrder:String,CaseIterable {
-    case latest="new",liked="tf",all="mv",month="mv_m",week="mv_w"
+    case latest="new",liked="tf",all="mv",month="mv_m"
     var title:String {
         switch self {
         case .latest:return "最新"
         case .liked:return "最多爱心"
         case .all:return "总排名"
         case .month:return "月排名"
-        case .week:return "周排名"
         }
     }
 }

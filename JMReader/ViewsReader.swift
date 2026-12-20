@@ -429,8 +429,8 @@ struct ReaderView: View {
                 }.padding().background(.regularMaterial,in:RoundedRectangle(cornerRadius:18))
                 Spacer()
             }.padding(8)
-            Rectangle().fill(accentPink).frame(height:3)
-                .overlay(alignment:.trailing) { Image(systemName:"arrow.up.and.down").padding(10).foregroundColor(.white).background(accentPink,in:Circle()) }
+            Rectangle().fill(appAccent).frame(height:3)
+                .overlay(alignment:.trailing) { Image(systemName:"arrow.up.and.down").padding(10).foregroundColor(.white).background(appAccent,in:Circle()) }
                 .frame(height:44).contentShape(Rectangle())
                 .position(x:geo.size.width/2,y:geo.size.height * line)
                 .gesture(DragGesture(coordinateSpace:.named("marker")).onChanged { value in
@@ -569,7 +569,7 @@ struct ReaderView: View {
                             jumpTarget = currentPage
                         }
                     }
-                    .tint(accentPink)
+                    .tint(appAccent)
                 }
                 Button("下一话") { stepChapter(1) }
                     .disabled(chapterIndex == nil || chapterIndex == chapters.count - 1)

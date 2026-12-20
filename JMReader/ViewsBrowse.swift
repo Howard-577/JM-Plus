@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-var accentPink:Color { .blue }
+var appAccent:Color { .blue }
 let accentBlue = Color(red: 0.0, green: 0.569, blue: 1.0)
 
 // MARK: - shared bits
@@ -217,7 +217,7 @@ struct HomeView: View {
                                 .padding(.horizontal, 13).frame(minHeight:44)
                                 .background {
                                     if channel == ch {
-                                        Capsule().fill(accentPink)
+                                        Capsule().fill(appAccent)
                                     }
                                 }
                                 .glassSurface(Capsule(), interactive: true)
@@ -279,7 +279,7 @@ struct RecommendView: View {
                                     }
                                     Spacer()
                                     Image(systemName:"play.fill")
-                                }.padding(12).background(accentPink.opacity(0.09),in:RoundedRectangle(cornerRadius:18))
+                                }.padding(12).background(appAccent.opacity(0.09),in:RoundedRectangle(cornerRadius:18))
                             }.padding(.horizontal)
                             .fullScreenCover(item:$resume) { ReaderView(route:$0) }
                         }
@@ -296,7 +296,7 @@ struct RecommendView: View {
                                     if rerolling {
                                         ProgressView()
                                     } else {
-                                        Text("换一批").font(.subheadline).foregroundColor(accentPink)
+                                        Text("换一批").font(.subheadline).foregroundColor(appAccent)
                                     }
                                 }
                                 .disabled(rerolling)
@@ -682,7 +682,7 @@ struct DownloadProgressStrip: View {
                 Spacer()
                 Text("\(job.donePages)/\(job.totalPages) 页").font(.caption).foregroundColor(.secondary)
             }
-            ProgressView(value: job.fraction).tint(accentPink)
+            ProgressView(value: job.fraction).tint(appAccent)
         }
     }
 }
@@ -709,7 +709,7 @@ struct StorageView: View {
                     Text("总占用").font(.caption).foregroundColor(.secondary)
                     Text(fmt(imgBytes + dlBytes))
                         .font(.system(.largeTitle, design: .rounded).weight(.bold))
-                        .foregroundColor(accentPink)
+                        .foregroundColor(appAccent)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 18)
@@ -738,7 +738,7 @@ struct StorageView: View {
                         Spacer()
                     }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundColor(justCleared ? .secondary : accentPink)
+                    .foregroundColor(justCleared ? .secondary : appAccent)
                 }
                 .disabled(imgBytes == 0 || justCleared)
                 .padding(.vertical, 13)
@@ -765,7 +765,7 @@ struct StorageView: View {
     private func row(icon: String, title: String, sub: String, value: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .foregroundColor(accentPink)
+                .foregroundColor(appAccent)
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline)
@@ -837,7 +837,7 @@ struct ReadingStatsCard: View {
             Text(label).font(.caption).foregroundColor(.secondary)
             Text(value)
                 .font(.system(.subheadline, design: .rounded).weight(.bold))
-                .foregroundColor(accentPink)
+                .foregroundColor(appAccent)
                 .lineLimit(1).minimumScaleFactor(0.65)
         }
         .frame(maxWidth: .infinity)
@@ -875,7 +875,7 @@ struct ProfileStatsCard: View {
             Spacer()
             Button("重新登录") { showLogin = true }
                 .font(.subheadline.weight(.semibold))
-                .foregroundColor(accentPink)
+                .foregroundColor(appAccent)
         }
         .padding(.vertical, 13).padding(.horizontal, CoverLayout.margin)
         .glassSurface(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -888,9 +888,9 @@ struct ProfileStatsCard: View {
             HStack(spacing: 10) {
                 Text("LV \(s.level)")
                     .font(.system(.subheadline, design: .rounded).weight(.bold))
-                    .foregroundColor(accentPink)
+                    .foregroundColor(appAccent)
                 ProgressView(value: Double(s.exp), total: Double(max(s.nextLevelExp, 1)))
-                    .tint(accentPink)
+                    .tint(appAccent)
                 Text("\(s.exp)/\(s.nextLevelExp)")
                     .font(.caption).foregroundColor(.secondary)
                     .lineLimit(1)
@@ -912,7 +912,7 @@ struct ProfileStatsCard: View {
             Text(label).font(.caption).foregroundColor(.secondary)
             Text(value)
                 .font(.system(.subheadline, design: .rounded).weight(.bold))
-                .foregroundColor(accentPink)
+                .foregroundColor(appAccent)
                 .lineLimit(1).minimumScaleFactor(0.65)
         }
         .frame(maxWidth: .infinity)
@@ -975,7 +975,7 @@ struct CheckinCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "calendar.badge.checkmark")
-                    .foregroundColor(accentPink)
+                    .foregroundColor(appAccent)
                 Text("每日签到").font(.headline)
                 Spacer()
                 if let info {
@@ -1012,12 +1012,12 @@ struct CheckinCard: View {
                             else { Text("立即签到").font(.subheadline.weight(.bold)) }
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(accentPink)
+                        .tint(appAccent)
                         .disabled(checking)
                     }
                 }
                 if let notice {
-                    Text(notice).font(.caption).foregroundColor(accentPink)
+                    Text(notice).font(.caption).foregroundColor(appAccent)
                 } else if info.todaySigned, let auto = AutoCheckIn.todayNotice {
                     Text(auto).font(.caption).foregroundColor(.secondary)
                 }
@@ -1061,9 +1061,9 @@ struct CheckinCard: View {
         ZStack(alignment: .topTrailing) {
             ZStack {
                 Circle()
-                    .fill(day.signed == true ? accentPink : (today ? accentPink.opacity(0.15) : Color.secondary.opacity(0.10)))
+                    .fill(day.signed == true ? appAccent : (today ? appAccent.opacity(0.15) : Color.secondary.opacity(0.10)))
                 if today && day.signed != true {
-                    Circle().strokeBorder(accentPink, lineWidth: 1.5)
+                    Circle().strokeBorder(appAccent, lineWidth: 1.5)
                 }
                 if day.signed == true {
                     Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundColor(.white)

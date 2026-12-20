@@ -34,9 +34,12 @@ struct QueryField:UIViewRepresentable {
         field.delegate=handler
         field.addTarget(handler,action:#selector(Handler.changed),for:.editingChanged)
         let bar=UIToolbar(frame:CGRect(x:0,y:0,width:320,height:LayoutMetrics.button))
+        bar.tintColor = .systemBlue
+        field.tintColor = .systemBlue
         var buttons=[UIBarButtonItem.flexibleSpace()]
         for (symbol,token,name) in [("plus","+","同时包含"),("minus","-","排除"),("divide","","或者")] {
             let button=UIButton(type:.system)
+            button.tintColor = .systemBlue
             button.frame=CGRect(x:0,y:0,width:60,height:LayoutMetrics.button)
             if token.isEmpty {
                 button.setTitle("/",for:.normal)

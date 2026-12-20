@@ -58,9 +58,12 @@ final class JMClient {
     }
 
     func album(id: String) async throws -> AlbumDetail {
+        let profile=Profile.current
         let data = try await request("album", params: ["id": id])
         guard let obj = data as? [String: Any] else { throw JMError.badResponse }
-        return AlbumDetail(dict: obj)
+        let detail=AlbumDetail(dict:obj)
+        await ShelfAuthors.shared.remember(id,detail.authors.joined(separator:" "),profile:profile)
+        return detail
     }
 
     func chapter(id: String) async throws -> ChapterData {

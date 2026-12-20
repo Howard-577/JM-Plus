@@ -1,3 +1,4 @@
+import PDFKit
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -137,6 +138,8 @@ private struct DocumentPickerView: UIViewControllerRepresentable {
 }
 
 struct BookshelfView: View {
+    @State private var query=""
+    @State private var pdfInfo=[String:String]()
     @EnvironmentObject var shelf: LocalBookStore
     @EnvironmentObject var downloads: DownloadManager
     @EnvironmentObject var library: LibraryStore
@@ -156,6 +159,7 @@ struct BookshelfView: View {
 
     private var visibleLocals: [LocalBook] {
         shelf.books.filter { b in
+            guard ShelfMatch.matches(query,b.title,"",b.sourceName+" "+(pdfInfo[b.id] ?? "")) else { return false }
             switch typeFilter {
             case 1: return b.kind != .novel
             case 2: return b.kind == .novel
@@ -269,9 +273,20 @@ struct BookshelfView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
+            ShelfPage(query:$query) {
                 controls
                 content
+            }
+            .task(id:shelf.books.map { $0.id }) {
+                for book in shelf.books where book.kind == .pdf && pdfInfo[book.id]==nil {
+                    guard !Task.isCancelled else { return }
+                    let url=shelf.fileURL(book,book.sourceName)
+                    let value=await Task.detached(priority:.utility) {
+                        let attrs=PDFDocument(url:url)?.documentAttributes
+                        return [PDFDocumentAttribute.titleAttribute, .authorAttribute, .subjectAttribute].compactMap { attrs?[$0] as? String }.joined(separator:" ")
+                    }.value
+                    pdfInfo[book.id]=value
+                }
             }
             .shelfTitle(segment == 1 ? "离线漫画":"本地导入")
             .sweep(allItems.map(\.id),$selection,mode:$selecting)
@@ -285,11 +300,8 @@ struct BookshelfView: View {
                 ReaderView(route: route)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack {
-                        PickButton(active:$selecting,selection:$selection).disabled(allItems.isEmpty && !selecting)
-                        if segment == 2 && !selecting { Button { showImporter = true } label: { Label("导入", systemImage: "plus") } }
-                    }
+                ShelfTools(picking:$selecting,selection:$selection,enabled:!allItems.isEmpty) {
+                    if segment == 2 && !selecting { Button { showImporter = true } label: { Label("导入", systemImage: "plus") } }
                 }
             }
             .overlay {
@@ -352,7 +364,7 @@ struct BookshelfView: View {
                 .fontWeight(selected ? .bold : .regular)
                 .foregroundColor(selected ? .white : .primary)
                 .padding(.horizontal, 13).padding(.vertical, 6)
-                .background { if selected { Capsule().fill(accentPink) } }
+                .background { if selected { Capsule().fill(appAccent) } }
                 .glassSurface(Capsule(), interactive: true)
         }
         .buttonStyle(.plain)
@@ -389,15 +401,14 @@ struct BookshelfView: View {
             VStack(spacing: 14) {
                 Image(systemName: "books.vertical")
                     .font(.system(size: 44)).foregroundColor(.secondary)
-                Text(emptyTitle).font(.headline)
-                Text(emptyHint)
+                Text(query.isEmpty ? emptyTitle:"未找到作品").font(.headline)
+                Text(query.isEmpty ? emptyHint:"")
                     .font(.subheadline).foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            DockScroll {
-                VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                     if !reads.isEmpty {
                         Text("最近阅读").font(.headline)
                             .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
@@ -426,7 +437,7 @@ struct BookshelfView: View {
                     if items.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "tray.and.arrow.down")
-                                .font(.system(size: 26)).foregroundColor(accentPink)
+                                .font(.system(size: 26)).foregroundColor(appAccent)
                             Text("书架上还没有本地的书").font(.subheadline).fontWeight(.semibold)
                             Text("下载的漫画会出现在这里\n也可以导入自己的漫画和小说文件")
                                 .font(.caption).foregroundColor(.secondary)
@@ -436,7 +447,7 @@ struct BookshelfView: View {
                                     .font(.subheadline).fontWeight(.semibold)
                                     .foregroundColor(.white)
                                     .padding(.horizontal, 18).padding(.vertical, 8)
-                                    .background(Capsule().fill(accentPink))
+                                    .background(Capsule().fill(appAccent))
                             }
                             .buttonStyle(.plain)
                         }
@@ -468,9 +479,7 @@ struct BookshelfView: View {
                         if let targetBook { destination(for:targetBook) }
                     }
                     .padding(.horizontal, CoverLayout.margin).padding(.top, 12).padding(.bottom, 16)
-                }
             }
-            .tabMinimizeOnScroll()
         }
     }
 
@@ -536,7 +545,7 @@ struct BookshelfView: View {
                 LocalThumbView(url: shelf.fileURL(b, rel))
             } else {
                 ZStack {
-                    Rectangle().fill(LinearGradient(colors: [accentPink.opacity(0.75), accentBlue.opacity(0.75)],
+                    Rectangle().fill(LinearGradient(colors: [appAccent.opacity(0.75), accentBlue.opacity(0.75)],
                                                     startPoint: .topLeading, endPoint: .bottomTrailing))
                     Image(systemName: b.kind == .novel ? "text.book.closed" : "photo")
                         .foregroundColor(.white)
@@ -571,7 +580,7 @@ private struct LocalBookCell: View {
                     LocalThumbView(url: shelf.fileURL(book, rel))
                 } else {
                     ZStack {
-                        Rectangle().fill(LinearGradient(colors: [accentPink.opacity(0.75), accentBlue.opacity(0.75)],
+                        Rectangle().fill(LinearGradient(colors: [appAccent.opacity(0.75), accentBlue.opacity(0.75)],
                                                         startPoint: .topLeading, endPoint: .bottomTrailing))
                         VStack(spacing: 6) {
                             Image(systemName: book.kind == .novel ? "text.book.closed" : "photo")
@@ -891,7 +900,7 @@ struct NovelReaderView: View {
                     HStack {
                         Text(ch.title).lineLimit(1)
                         Spacer()
-                        if i == curChapter { Image(systemName: "checkmark").foregroundColor(accentPink) }
+                        if i == curChapter { Image(systemName: "checkmark").foregroundColor(appAccent) }
                     }.frame(minHeight:44).contentShape(Rectangle())
                 }
                 .foregroundColor(.primary)
@@ -1000,8 +1009,8 @@ struct ShelfHub:View {
                     if wide { Spacer() }
                     if i == 3 && count > 0 { Text("\(count)").font(.caption.bold()) }
                 }.padding(.horizontal,12).frame(minHeight:44)
-                .background(selection == i ? accentPink.opacity(0.15) : Color.clear,in:RoundedRectangle(cornerRadius:14))
-                .foregroundStyle(selection == i ? accentPink : Color.primary)
+                .background(selection == i ? appAccent.opacity(0.15) : Color.clear,in:RoundedRectangle(cornerRadius:14))
+                .foregroundStyle(selection == i ? appAccent : Color.primary)
             }.buttonStyle(.plain)
         }
     }
@@ -1043,6 +1052,8 @@ struct ShelfHub:View {
 }
 
 private struct BookmarkCenter:View {
+    @State private var query=""
+    @ObservedObject private var authors=ShelfAuthors.shared
     @State private var picking = false
     @State private var chosen = Set<String>()
     @State private var confirm = false
@@ -1050,12 +1061,12 @@ private struct BookmarkCenter:View {
     @State private var route:ReaderRoute?
     @State private var targetAlbum:String?
     var body:some View {
-        let marks = library.journal.marks.sorted { $0.created > $1.created }
+        let marks = library.journal.marks.filter { ShelfMatch.matches(query,$0.title,$0.album,authors.names[$0.album] ?? "") }.sorted { $0.created > $1.created }
         let groups = Dictionary(grouping:marks,by:\.album)
         let ids = marks.filter { groups[$0.album]?.first?.id == $0.id }.map(\.album)
         NavigationStack {
-            DockScroll {
-                if marks.isEmpty { Text("阅读时点顶部书签按钮即可添加").padding().foregroundStyle(.secondary) }
+            ShelfPage(query:$query) {
+                if marks.isEmpty { Text(query.isEmpty ? "阅读时点顶部书签按钮即可添加":"未找到作品").padding().foregroundStyle(.secondary) }
                 ReaderCollection(items:marks.filter { groups[$0.album]?.first?.id == $0.id },key:{ $0.album },
                                  extra:80,picking:picking,selected:chosen) { m in
                     CardAction {
@@ -1086,7 +1097,9 @@ private struct BookmarkCenter:View {
                     }
                 }
             }.sweep(ids,$chosen,mode:$picking).shelfTitle("我的书签")
-            .toolbar { PickButton(active:$picking,selection:$chosen) }
+            .shelfAuthors(library.journal.marks.map(\.album),query)
+            .onChange(of:ids) { chosen.formIntersection($0) }
+            .toolbar { ShelfTools(picking:$picking,selection:$chosen) { EmptyView() } }
             .safeAreaInset(edge:.bottom) {
                 if picking { PickBar(ids:ids,selection:$chosen) {
                     Button(role:.destructive) { confirm = true } label:{ Label("删除书签",systemImage:"trash") }

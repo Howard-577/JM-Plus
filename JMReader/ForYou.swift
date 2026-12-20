@@ -198,7 +198,7 @@ private struct ForYouContent:View {
                         if loading {
                             ProgressView()
                         } else {
-                            Text("换一批").font(.subheadline).foregroundColor(accentPink)
+                            Text("换一批").font(.subheadline).foregroundColor(appAccent)
                         }
                     }
                     .disabled(loading)

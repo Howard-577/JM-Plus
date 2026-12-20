@@ -292,6 +292,7 @@ private struct OfflineCover:View {
 }
 
 struct OfflineShelf:View {
+    @ObservedObject private var authors=ShelfAuthors.shared
     @AppStorage("plus.autoGrid") private var autoGrid = true
     @EnvironmentObject private var appState:AppState
     @ObservedObject private var store = OfflineLibrary.shared
@@ -321,7 +322,7 @@ struct OfflineShelf:View {
             startChapterId:start.id,startPage:pos?.chapterId == start.id ? pos?.page ?? 0 : 0,offline:true)
     }
     private func ordered(_ books:[OfflineBook])->[OfflineBook] {
-        books.filter { (category.isEmpty || group($0) == category) && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.id.contains(query)) }.sorted { a,b in
+        books.filter { (category.isEmpty || group($0) == category) && ShelfMatch.matches(query,$0.title,$0.id,authors.names[$0.id] ?? "") }.sorted { a,b in
             switch order {
             case "书名": return a.title.localizedStandardCompare(b.title) == .orderedAscending
             case "占用空间": return a.bytes > b.bytes
@@ -362,7 +363,7 @@ struct OfflineShelf:View {
         let shown = ordered(books)
         let ids = shown.map(\.id)
         NavigationStack {
-            DockScroll {
+            ShelfPage(query:$query) {
                 if !store.message.isEmpty { Text(store.message).padding() }
                 if shown.isEmpty {
                     VStack(spacing:16) {
@@ -375,10 +376,10 @@ struct OfflineShelf:View {
                     card(book)
                 }.padding(CoverLayout.margin)
             }.sweep(ids,$chosen,mode:$picking)
-            .shelfTitle("离线漫画").searchable(text:$query,prompt:"书名或编号")
+            .shelfTitle("离线漫画").shelfAuthors(books.map(\.id),query)
             .onChange(of:ids) { chosen.formIntersection($0) }
             .toolbar {
-                ToolbarItemGroup(placement:.topBarTrailing) {
+                ShelfTools(picking:$picking,selection:$chosen) {
                     Menu {
                         Picker("排序",selection:$order) { ForEach(["下载时间","最近阅读","书名","占用空间"],id:\.self) { Text($0) } }
                         Picker("分类",selection:$category) {
@@ -387,7 +388,6 @@ struct OfflineShelf:View {
                         }
                     } label:{ Label("排序和分类",systemImage:"line.3.horizontal.decrease.circle") }
                     NavigationLink { DownloadsView(embedded:true) } label:{ Label("下载任务",systemImage:"arrow.down.circle") }
-                    PickButton(active:$picking,selection:$chosen)
                 }
             }
             .safeAreaInset(edge:.bottom) {
@@ -531,7 +531,7 @@ struct DownloadsView:View {
                 Button { change(t,t.active) } label:{
                     ZStack {
                         Circle().stroke(Color.secondary.opacity(0.25),lineWidth:3)
-                        Circle().trim(from:0,to:CGFloat(min(1,t.progress))).stroke(accentPink,lineWidth:3).rotationEffect(.degrees(-90))
+                        Circle().trim(from:0,to:CGFloat(min(1,t.progress))).stroke(appAccent,lineWidth:3).rotationEffect(.degrees(-90))
                         Image(systemName:t.active ? "pause.fill":t.filter == "异常" ? "arrow.clockwise":"play.fill")
                     }.frame(width:34,height:34).frame(width:44,height:44)
                 }.buttonStyle(.borderless).accessibilityLabel(t.active ? "暂停":"继续或重试")

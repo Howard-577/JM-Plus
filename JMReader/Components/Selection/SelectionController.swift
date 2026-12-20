@@ -172,7 +172,7 @@ struct CoverSelection:View {
     let picked:Bool
     var body:some View {
         Image(systemName:picked ? "checkmark.circle.fill":"circle")
-            .font(.title3).foregroundColor(picked ? accentPink:.white)
+            .font(.title3).foregroundColor(picked ? appAccent:.white)
             .shadow(color:.black.opacity(0.45),radius:3)
             .padding(6).allowsHitTesting(false).accessibilityHidden(true)
     }
@@ -182,7 +182,7 @@ struct PickCircle:View {
     let picked:Bool
     var body:some View {
         Image(systemName:picked ? "checkmark.circle.fill":"circle").font(.title2)
-            .foregroundStyle(picked ? accentPink:Color.secondary).background(.background,in:Circle()).allowsHitTesting(false)
+            .foregroundStyle(picked ? appAccent:Color.secondary).background(.background,in:Circle()).allowsHitTesting(false)
     }
 }
 struct PickBar<Actions:View>:View {

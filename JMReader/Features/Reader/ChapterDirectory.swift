@@ -72,8 +72,8 @@ struct ChapterDirectory:View {
                     Image(systemName:"arrow.down.circle.fill").foregroundStyle(.green)
                 }
             }.padding(.horizontal,10).frame(maxWidth:.infinity,minHeight:46,maxHeight:.infinity).contentShape(Rectangle())
-            .foregroundStyle((selected == nil ? seen : marked) ? accentPink : Color.primary)
-            .background(marked ? accentPink.opacity(0.15) : Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
+            .foregroundStyle((selected == nil ? seen : marked) ? appAccent : Color.primary)
+            .background(marked ? appAccent.opacity(0.15) : Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
         }.buttonStyle(.plain)
         .contextMenu {
             if picks == nil { Button(seen ? "标为未读":"标为已读") {

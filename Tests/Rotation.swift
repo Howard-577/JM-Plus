@@ -25,6 +25,7 @@ final class RotationTests:XCTestCase {
         XCTAssertEqual(node("chapter-0").frame.minY,y,accuracy:1)
         app.terminate(); app.launch()
         app.buttons["history-test"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["shelf-search"].firstMatch.waitForExistence(timeout:5))
         node("pick-mode").tap()
         sleep(1)
         let rows = app.cells
@@ -34,7 +35,7 @@ final class RotationTests:XCTestCase {
         node("pick-mode").tap()
         app.swipeDown()
         XCTAssertTrue(app.buttons["作品详情"].firstMatch.waitForExistence(timeout:4),app.debugDescription)
-        print("122 chapter drag 3, reverse 0, vertical 7, history 5 and scroll back OK")
+        print("123 chapter drag 3, reverse 0, vertical 7, history 5 and scroll back OK")
         app.terminate(); app.launch()
         app.buttons["tasks-test"].firstMatch.tap()
         node("pick-mode").tap()
@@ -57,14 +58,14 @@ final class RotationTests:XCTestCase {
         XCTAssertTrue(cover.waitForExistence(timeout:6))
         cover.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.3)).tap()
         XCTAssertTrue(node("detail-download").waitForExistence(timeout:6),app.debugDescription)
-        print("122 normal cover opens detail")
+        print("123 normal cover opens detail")
         app.terminate(); app.launch()
         app.buttons["marks-test"].firstMatch.tap()
         node("pick-mode").tap()
         sleep(1)
         drag(app.cells.element(boundBy:0),app.cells.element(boundBy:3),0.035)
         XCTAssertTrue(node("picked-4").waitForExistence(timeout:3),app.debugDescription)
-        print("122 tasks, favorites cover tap and 500 bookmark fixture checked")
+        print("123 tasks, favorites cover tap and 500 bookmark fixture checked")
     }
     @MainActor func testRotation() {
         let app = XCUIApplication()

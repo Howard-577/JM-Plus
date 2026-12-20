@@ -1,7 +1,22 @@
 import SwiftUI
 import UIKit
 
+enum HistoryCapacity {
+    static func rows(height:CGFloat,count:Int)->Int {
+        let full=max(1,Int(height/LayoutMetrics.textRow))
+        if full>=count { return count }
+        return max(1,Int((height-LayoutMetrics.button)/LayoutMetrics.textRow))
+    }
+}
+private struct HistoryStart:PreferenceKey {
+    static var defaultValue:CGFloat=0
+    static func reduce(value:inout CGFloat,nextValue:()->CGFloat) { value=max(value,nextValue()) }
+}
+
 struct SearchView: View {
+    @Environment(\.dockSpace) private var dock
+    @State private var historyTop:CGFloat=0
+    @State private var expanded=false
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var history: SearchHistory
     @EnvironmentObject var blockStore: BlockTagStore
@@ -52,10 +67,11 @@ struct SearchView: View {
                 .padding(.horizontal,CoverLayout.margin).padding(.vertical,CoverLayout.gutter)
 
                 if !searched && items.isEmpty {
+                    GeometryReader { proxy in
                     DockScroll {
                         VStack(alignment: .leading, spacing: 0) {
                             hotTopics
-                            historyView
+                            historyView(height:proxy.size.height-dock-historyTop)
                             if !doujinItems.isEmpty {
                                 HStack {
                                     Text("同人推荐").font(.headline)
@@ -66,7 +82,7 @@ struct SearchView: View {
                                         if doujinLoading {
                                             ProgressView()
                                         } else {
-                                            Text("换一批").font(.subheadline).foregroundColor(accentPink)
+                                            Text("换一批").font(.subheadline).foregroundColor(appAccent)
                                         }
                                     }
                                     .disabled(doujinLoading)
@@ -76,10 +92,14 @@ struct SearchView: View {
                             }
                         }
                         .padding(.bottom, 20)
+                        .coordinateSpace(name:"search-top")
+                        .onPreferenceChange(HistoryStart.self) { historyTop=$0 }
                     }
                     .tabMinimizeOnScroll()
                     .refreshable { await loadDoujin(reroll: true) }
                     .task { await loadDoujin() }
+                    }.ignoresSafeArea(.keyboard,edges:.bottom)
+                    .onChange(of:history.items.isEmpty) { if $0 { expanded=false } }
                 } else {
                     DockScroll {
                         if searched && !loading {
@@ -209,8 +229,10 @@ struct SearchView: View {
         }
     }
 
-    private var historyView: some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func historyView(height:CGFloat)->some View {
+        let limit=HistoryCapacity.rows(height:height,count:history.items.count)
+        let words=expanded ? history.items:Array(history.items.prefix(limit))
+        return VStack(alignment: .leading, spacing: 0) {
             if !history.items.isEmpty {
                 HStack {
                     Text("搜索历史").font(.subheadline).foregroundColor(.secondary)
@@ -218,7 +240,10 @@ struct SearchView: View {
                     Button("清空") { confirmClear = true }.font(.caption)
                 }
                 .padding(.bottom,6)
-                ReaderCollection(items:history.items,key:{ $0 },columns:1,extra:LayoutMetrics.textRow,ratio:0) { word in
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key:HistoryStart.self,value:proxy.frame(in:.named("search-top")).maxY)
+                })
+                ReaderCollection(items:words,key:{ $0 },columns:1,extra:LayoutMetrics.textRow,ratio:0) { word in
                     VStack(spacing:0) {
                     HStack {
                         Button { runSearch(word,manual:true) } label: {
@@ -233,6 +258,14 @@ struct SearchView: View {
                         }.accessibilityLabel("删除 \(word)")
                     }
                     }.overlay(alignment:.bottom) { Divider() }
+                }
+                if limit<history.items.count {
+                    Button { expanded.toggle() } label:{
+                        HStack(spacing:5) {
+                            Text(expanded ? "收起":"查看全部")
+                            Image(systemName:expanded ? "chevron.up":"chevron.down")
+                        }.font(.subheadline).frame(maxWidth:.infinity,minHeight:LayoutMetrics.button)
+                    }.accessibilityIdentifier("history-expand")
                 }
             } else {
                 Text("输入关键词开始搜索").foregroundColor(.secondary).padding(.top, 30)
@@ -322,7 +355,7 @@ struct SearchView: View {
                             Text(opt.1)
                                 .font(.caption.weight(selection.wrappedValue == opt.0 ? .bold : .regular))
                                 .padding(.horizontal, 10).padding(.vertical, 5)
-                                .background(selection.wrappedValue == opt.0 ? accentPink : Color.white.opacity(0.08))
+                                .background(selection.wrappedValue == opt.0 ? appAccent : Color.white.opacity(0.08))
                                 .foregroundColor(selection.wrappedValue == opt.0 ? .white : .primary)
                                 .cornerRadius(13)
                         }

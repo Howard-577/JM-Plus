@@ -48,6 +48,17 @@ enum SmokeCheck {
     }
     @MainActor static func run() async {
         check122()
+        precondition(FeedOrder.allCases.map { $0.rawValue } == ["new","tf","mv","mv_m"])
+        precondition(ShelfMatch.matches("jm 512","作品","15123"))
+        precondition(ShelfMatch.matches("作者","名称","1","作者A"))
+        precondition(ShelfMatch.matches("漫画","漫畫","1"))
+        precondition(ShelfMatch.matches("Alice","title","","[ALICE]JM111.zip"))
+        precondition(!ShelfMatch.matches("JM123","title","","ALICE"))
+        precondition(HistoryCapacity.rows(height:480,count:10)==10)
+        precondition(HistoryCapacity.rows(height:480,count:3000)==9)
+        precondition(HistoryCapacity.rows(height:0,count:0)==0)
+        precondition(HistoryCapacity.rows(height:240,count:3000)==4)
+        log("123 shelf matching, history capacity and orders passed")
         let oldComic=try! JSONDecoder().decode(Comic.self,from:Data(#"{"id":"1","name":"old","author":"","categoryTitle":""}"#.utf8))
         precondition(oldComic.updateStamp==nil)
         let seconds=Comic(dict:["id":"2","updated_at":1700000000])

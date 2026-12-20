@@ -45,7 +45,7 @@ struct BackupRestoreView: View {
                 if let status {
                     Text(status)
                         .font(.subheadline)
-                        .foregroundColor(statusIsError ? .red : accentPink)
+                        .foregroundColor(statusIsError ? .red : appAccent)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 4)
                 }
@@ -100,7 +100,7 @@ struct BackupRestoreView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: "server.rack")
-                    .foregroundColor(accentPink)
+                    .foregroundColor(appAccent)
                     .frame(width: 24)
                 Text("WebDAV").font(.headline)
             }
@@ -126,7 +126,7 @@ struct BackupRestoreView: View {
                     }
                 }
                 .buttonStyle(.bordered)
-                .tint(accentPink)
+                .tint(appAccent)
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             Divider().padding(.leading, 52)
@@ -149,7 +149,7 @@ struct BackupRestoreView: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon)
-                    .foregroundColor(accentPink)
+                    .foregroundColor(appAccent)
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).foregroundColor(.primary)

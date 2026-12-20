@@ -559,7 +559,7 @@ struct DownloadsView:View {
             ForEach(albums,id:\.self) { album in
                 let list = groups[album] ?? []
                 Section {
-                    if !collapsed.contains(album) { ForEach(list) { t in cell(t).tag(t.id) } }
+                    if !collapsed.contains(album) { ForEach(list) { t in cell(t).tag(t.id).accessibilityIdentifier("job-"+t.album) } }
                 } header:{
                     Button { if !collapsed.insert(album).inserted { collapsed.remove(album) } } label:{
                         HStack {

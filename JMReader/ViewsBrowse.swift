@@ -1326,6 +1326,7 @@ struct FavoritesView: View {
                 if selecting { batchBar }
             }
             .sweep(selecting && !processing ? batchIds:[],$selectedIds)
+            .refreshable { if !profile && account.isLoggedIn && !processing { await account.refreshCurrentFolder() } }
             .disabled(processing)
             .overlay { if processing { ProgressView().padding().glassSurface(Circle()) } }
             .confirmationDialog("取消所选作品的收藏？",isPresented:$removeBatch,titleVisibility:.visible) {

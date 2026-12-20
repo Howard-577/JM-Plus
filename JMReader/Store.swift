@@ -499,6 +499,11 @@ final class AccountStore: ObservableObject {
         if desired { applyCloudAddition(comic) } else { applyCloudRemoval(aid:comic.id) }
     }
     private var pendingChanges = Set<String>()
+    func refreshCurrentFolder() async {
+        if cloudFolderId == "0" { await reconcileCloudCache() }
+        else { folderBulkDone.remove(cloudFolderId); await loadFolderPage(reset:true) }
+        await refreshFolderList()
+    }
     func refreshFolderList() async {
         if let res = try? await JMClient.shared.favorites(page: 1, folderId: cloudFolderId) {
             noteFolders(res.folders)

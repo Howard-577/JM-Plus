@@ -29,12 +29,7 @@ final class RotationTests:XCTestCase {
         app.buttons["tasks-test"].firstMatch.tap()
         node("pick-mode").tap()
         sleep(1)
-        let r1 = app.staticTexts["Task 90001"]
-        let r3 = app.staticTexts["Task 90003"]
-        XCTAssertTrue(r3.waitForExistence(timeout:4),app.debugDescription)
-        let base = app.coordinate(withNormalizedOffset:.zero)
-        let x = app.cells.element(boundBy:0).frame.minX+26
-        base.withOffset(CGVector(dx:x,dy:r1.frame.midY)).press(forDuration:0,thenDragTo:base.withOffset(CGVector(dx:x,dy:r3.frame.midY)))
+        drag(node("job-90001"),node("job-90003"),0.035)
         XCTAssertTrue(node("picked-3").waitForExistence(timeout:3),app.debugDescription)
         app.terminate(); app.launch()
         app.buttons["favorites-test"].firstMatch.tap()

@@ -1123,6 +1123,9 @@ private struct BookmarkCenter:View {
 
 struct MarkList:View {
     let album:String
+    @State private var picking = false
+    @State private var selected = Set<String>()
+    @State private var remove = false
     var create:(()->Void)? = nil
     var adjust:((PageMark)->Void)? = nil
     let jump:(PageMark)->Void
@@ -1133,7 +1136,7 @@ struct MarkList:View {
         let marks = library.journal.marks.filter { $0.album == album }.sorted {
             ($0.order,$0.point.page,$0.point.fraction) < ($1.order,$1.point.page,$1.point.fraction)
         }
-        List {
+        List(selection:picking ? $selected:nil) {
             if let create { Button(action:create) { Label("新建书签",systemImage:"plus") } }
             if marks.isEmpty { Text("本作暂无书签").foregroundStyle(.secondary) }
             ForEach(marks) { mark in
@@ -1146,7 +1149,7 @@ struct MarkList:View {
                             Text(mark.created.formatted()).font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).allowsHitTesting(!picking).tag(mark.id.uuidString)
                 .contextMenu {
                     Button("编辑备注") { editing = mark.id; note = mark.note }
                     if let adjust { Button("调整位置") { adjust(mark) } }
@@ -1155,7 +1158,19 @@ struct MarkList:View {
                     Button("删除",role:.destructive) { library.updateJournal { j in j.marks.removeAll { $0.id == mark.id } } }
                 }
             }
-        }.modifier(DockListMargin()).navigationTitle("书签")
+        }.environment(\.editMode,.constant(picking ? .active:.inactive))
+        .modifier(DockListMargin()).navigationTitle("书签")
+        .toolbar { PickButton(active:$picking,selection:$selected) }
+        .safeAreaInset(edge:.bottom) {
+            if picking { PickBar(ids:marks.map { $0.id.uuidString },selection:$selected) {
+                Button(role:.destructive) { remove = true } label:{ Label("删除书签",systemImage:"trash") }
+            } }
+        }.confirmationDialog("删除所选书签？",isPresented:$remove,titleVisibility:.visible) {
+            Button("删除",role:.destructive) {
+                library.updateJournal { j in j.marks.removeAll { selected.contains($0.id.uuidString) } }
+                selected.removeAll(); picking = false
+            }
+        }
         .alert("编辑备注",isPresented:Binding(get:{ editing != nil },set:{ if !$0 { editing = nil } })) {
             TextField("备注",text:$note)
             Button("保存") {

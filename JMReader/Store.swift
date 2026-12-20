@@ -395,6 +395,7 @@ final class AccountStore: ObservableObject {
         let fid = targetFolder ?? cloudFolderId
         guard fid != "0", !folderLoading, isLoggedIn else { return }
         if reset { folderItems[fid] = []; folderPages[fid] = 0; folderTotals[fid] = 0 }
+        let requestingUser = username
         let loaded = folderItems[fid] ?? []
         if !loaded.isEmpty, let t = folderTotals[fid], loaded.count >= t { return }
         folderLoading = true
@@ -404,6 +405,7 @@ final class AccountStore: ObservableObject {
         for attempt in 0..<2 {
             do {
                 let res = try await JMClient.shared.favorites(page: page, folderId: fid)
+                guard username == requestingUser else { return }
                 noteFolders(res.folders)
                 folderTotals[fid] = res.total
                 folderPages[fid] = page
@@ -464,6 +466,7 @@ final class AccountStore: ObservableObject {
             deletedFolderTombstones[id] = nil
             saveTombstones()
             cloudFolders = backup
+            folderNotice = "删除失败，请刷新"
             return
         }
         for _ in 0..<3 {
@@ -474,23 +477,24 @@ final class AccountStore: ObservableObject {
             }
             try? await Task.sleep(nanoseconds: 1_200_000_000)
         }
+        deletedFolderTombstones[id] = nil
+        saveTombstones()
+        cloudFolders = backup
+        folderNotice = "删除尚未得到云端确认"
     }
 
     func setFavorite(_ comic:Comic,_ desired:Bool) async throws {
         let owner = username
         guard isLoggedIn, pendingChanges.insert(comic.id).inserted else { throw JMError.badResponse }
         defer { pendingChanges.remove(comic.id) }
-        let state = try await JMClient.shared.album(id:comic.id)
-        guard owner == username, state.id == comic.id else { throw JMError.badResponse }
-        if state.isFavorite != desired {
-            do {
-                let result = try await JMClient.shared.toggleFavorite(albumId:comic.id)
-                guard result == desired else { throw JMError.badResponse }
-            } catch {
-                guard owner == username, let actual = try? await JMClient.shared.album(id:comic.id),
-                      actual.id == comic.id, actual.isFavorite == desired else { throw error }
-            }
-        }
+        try await FavoriteSync.set(desired,read:{
+            let state = try await JMClient.shared.album(id:comic.id)
+            guard owner == self.username, state.id == comic.id else { throw JMError.badResponse }
+            return state.isFavorite
+        },toggle:{
+            guard owner == self.username else { throw JMError.badResponse }
+            return try await JMClient.shared.toggleFavorite(albumId:comic.id)
+        })
         guard owner == username else { throw JMError.badResponse }
         if desired { applyCloudAddition(comic) } else { applyCloudRemoval(aid:comic.id) }
     }
@@ -539,10 +543,12 @@ final class AccountStore: ObservableObject {
     }
     func assign(_ id:String,to folder:String) async throws {
         let owner = username
-        guard isLoggedIn,folder != "0" else { throw JMError.badResponse }
+        guard isLoggedIn,FavoriteSync.target(folder),pendingChanges.insert(id).inserted else { throw JMError.badResponse }
+        defer { pendingChanges.remove(id) }
         try await JMClient.shared.favoriteFolderMove(albumId:id,folderId:folder)
         guard owner == username else { throw JMError.badResponse }
         await applyFolderMove(aid:id,toFolder:folder)
+        guard owner == username else { throw JMError.badResponse }
         guard try await membership(id,in:folder) else { throw JMError.badResponse }
     }
 
@@ -1849,5 +1855,20 @@ struct ReaderJournal:Codable {
         guard let data = UserDefaults.standard.data(forKey:"jm.journal."+owner),
               let value = try? JSONDecoder().decode(Self.self,from:data) else { return Self() }
         return value
+    }
+}
+
+@MainActor enum FavoriteSync {
+    static func set(_ desired:Bool, read:() async throws -> Bool, toggle:() async throws -> Bool) async throws {
+        guard try await read() != desired else { return }
+        do {
+            guard try await toggle() == desired else { throw JMError.badResponse }
+        } catch {
+            // A lost response may follow a successful write. Never repeat a toggle.
+            guard try await read() == desired else { throw error }
+        }
+    }
+    static func target(_ id:String)->Bool {
+        !id.isEmpty && id != "0" && !id.hasPrefix("pending-")
     }
 }

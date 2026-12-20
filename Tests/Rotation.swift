@@ -24,6 +24,26 @@ final class RotationTests:XCTestCase {
         let rows = app.cells
         drag(rows.element(boundBy:0),rows.element(boundBy:4),0.035)
         XCTAssertTrue(node("picked-5").waitForExistence(timeout:3),app.debugDescription)
+        print("119 chapter drag 3, reverse 0, history 5 OK")
+        app.terminate(); app.launch()
+        app.buttons["tasks-test"].firstMatch.tap()
+        node("pick-mode").tap()
+        sleep(1)
+        let r1 = app.staticTexts["Task 90001"]
+        let r3 = app.staticTexts["Task 90003"]
+        XCTAssertTrue(r3.waitForExistence(timeout:4),app.debugDescription)
+        let base = app.coordinate(withNormalizedOffset:.zero)
+        let x = app.cells.element(boundBy:0).frame.minX+26
+        base.withOffset(CGVector(dx:x,dy:r1.frame.midY)).press(forDuration:0,thenDragTo:base.withOffset(CGVector(dx:x,dy:r3.frame.midY)))
+        XCTAssertTrue(node("picked-3").waitForExistence(timeout:3),app.debugDescription)
+        app.terminate(); app.launch()
+        app.buttons["favorites-test"].firstMatch.tap()
+        node("pick-mode").tap()
+        sleep(1)
+        let covers = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH 'fav-'"))
+        drag(covers.element(boundBy:0),covers.element(boundBy:2))
+        XCTAssertTrue(node("picked-3").waitForExistence(timeout:3),app.debugDescription)
+        print("119 task list and favorites grid drag assertions finished")
     }
     @MainActor func testRotation() {
         let app = XCUIApplication()

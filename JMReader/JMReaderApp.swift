@@ -15,7 +15,7 @@ struct JMReaderApp: App {
         WindowGroup {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--plus-smoke") {
-                Text("JMReader Plus").task { SmokeCheck.run() }
+                Text("JMReader Plus").task { await SmokeCheck.run() }
             } else if ProcessInfo.processInfo.arguments.contains("--sweep-test") {
                 NavigationStack { TestShelf().withDestinations() }
                     .environmentObject(library).environmentObject(account).environmentObject(downloads)
@@ -558,6 +558,7 @@ struct PickBar<Actions:View>:View {
 #if DEBUG
 private struct TestShelf:View {
     @EnvironmentObject var library:LibraryStore
+    @EnvironmentObject var downloads:DownloadManager
     var body:some View {
         let series = (1...24).map { ["id":String(91000+$0),"name":"Episode \($0)","sort":String($0)] }
         let album = AlbumDetail(dict:["id":"90000","name":"Sample","series":series])
@@ -569,6 +570,11 @@ private struct TestShelf:View {
         }.onAppear {
             for i in 1...24 {
                 let id = String(90000+i)
+                if i <= 8 && !downloads.jobs.contains(where:{$0.albumId == id}) {
+                    let job = DownloadJob(albumId:id,title:"Task "+id)
+                    job.state = .paused; job.phase = "暂停"
+                    downloads.jobs.append(job)
+                }
                 library.saveProgress(albumId:id,chapterId:id,chapterName:"Episode",page:i,albumName:"History \(i)")
                 let c = Comic(id:id,name:"Favorite \(i)",author:"Example")
                 if !library.isFavorite(id) { library.toggleFavorite(c) }

@@ -11,7 +11,20 @@ enum SmokeCheck {
         let prior = (try? String(contentsOf:url,encoding:.utf8)) ?? ""
         try? Data((prior + message + "\n").utf8).write(to:url)
     }
-    @MainActor static func run() {
+    @MainActor static func run() async {
+        var writes = 0
+        var state = false
+        try! await FavoriteSync.set(true,read:{ state },toggle:{
+            writes += 1; state = true; throw JMError.badResponse
+        })
+        try! await FavoriteSync.set(true,read:{ state },toggle:{ writes += 1; return false })
+        precondition(writes == 1 && state)
+        do {
+            try await FavoriteSync.set(false,read:{ state },toggle:{ writes += 1; throw JMError.badResponse })
+            fatalError("unconfirmed operation accepted")
+        } catch { precondition(writes == 2 && state) }
+        precondition(!FavoriteSync.target("0") && !FavoriteSync.target("pending-1") && FavoriteSync.target("22"))
+        log("119 favorite sync OK: lost reply, duplicate, failed write, invalid folder")
         log("start")
         let old = Data(#"{"album":"007","title":"test","id":"008","name":"chapter","sort":1,"pages":["1.jpg"],"count":1,"state":"完成","bytes":12}"#.utf8)
         try! OfflineLibrary.test117(old)

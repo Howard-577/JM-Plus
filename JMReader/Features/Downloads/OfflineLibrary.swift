@@ -295,10 +295,6 @@ private struct OfflineCover:View {
 struct OfflineShelf:View {
     @AppStorage("plus.autoGrid") private var autoGrid = true
     @EnvironmentObject private var appState:AppState
-    private var layout:[GridItem] {
-        autoGrid ? [GridItem(.adaptive(minimum:145),spacing:CoverLayout.gutter)] :
-            Array(repeating:GridItem(.flexible(),spacing:CoverLayout.gutter),count:max(1,appState.gridColumns))
-    }
     @ObservedObject private var store = OfflineLibrary.shared
     @EnvironmentObject private var downloads:DownloadManager
     @EnvironmentObject private var library:LibraryStore

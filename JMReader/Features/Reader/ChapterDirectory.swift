@@ -26,7 +26,7 @@ struct ChapterDirectory:View {
     private func locate(_ index:Int, _ proxy:ScrollViewProxy) {
         guard chapters.indices.contains(index) else { return }
         opened.insert(index/10*10)
-        let id = chapters[index].id
+        let id = index/10*10
         DispatchQueue.main.async { proxy.scrollTo(id,anchor:.center) }
     }
     private func group(_ start:Int) -> some View {
@@ -98,7 +98,7 @@ struct ChapterDirectory:View {
                     VStack(spacing:6) {
                         if chapters.isEmpty { Text("单话作品，点击开始阅读").foregroundStyle(.secondary) }
                         ForEach(starts,id:\.self) { start in
-                            group(start)
+                            group(start).id(start)
                             Divider()
                         }
                     }

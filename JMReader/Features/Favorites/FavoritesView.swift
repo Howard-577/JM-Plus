@@ -32,125 +32,13 @@ struct FavoritesView: View {
 
     var body: some View {
         NavigationStack {
-            DockScroll {
-                VStack(alignment: .leading, spacing: 0) {
-                    if profile {
-                    accountHeader
-                    ProfileStatsCard()
-                    CheckinCard()
-                    ReadingStatsCard()
-                    historyEntry
-                    RecentStrip()
-                    if account.isLoggedIn { ServiceTabs().id(Profile.current) }
-                    } else {
-                    if !account.isLoggedIn { accountHeader }
-                    favControls.disabled(selecting)
-                    if sortUpdate {
-                        HStack(spacing:8) {
-                            if metadata.done<metadata.total {
-                                ProgressView()
-                                Text("正在获取更新时间 \(metadata.done)/\(metadata.total)")
-                            } else if metadata.failures>0 {
-                                Text("\(metadata.failures) 部作品获取失败")
-                                Button("重新尝试") { retry+=1 }
-                            } else if missingDates { Text("未提供更新时间的作品排在末尾") }
-                        }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,16)
-                    }
-                    if account.isLoggedIn {
-                        folderChips.disabled(selecting)
-                        sectionTitle("账号收藏")
-                        if account.cloudBulkLoading || account.cloudLoading {
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                Text("正在加载收藏 \(account.displayedCloud.count)/\(account.displayedCloudTotal)")
-                                    .font(.subheadline).foregroundColor(.secondary)
-                            }
-                            .padding(.horizontal, 16).padding(.bottom, 8)
-                        } else if !sortNewest || sortUpdate, account.displayedCloudTotal > 0, !account.displayedCloudFullyLoaded {
-                            HStack(spacing: 8) {
-                                Text("已加载 \(account.displayedCloud.count)/\(account.displayedCloudTotal)，部分页面加载失败")
-                                    .font(.caption).foregroundColor(.secondary)
-                                Button("继续补全") {
-                                    Task { await account.loadAllCloud() }
-                                }
-                                .font(.caption.weight(.semibold))
-                                .foregroundColor(accentPink)
-                            }
-                            .padding(.horizontal, 16).padding(.bottom, 8)
-                        }
-                        if shownCloud.isEmpty && !account.cloudLoading && !account.cloudBulkLoading {
-                            Text(favQuery.isEmpty ? "这个收藏夹还没有收藏" : "没有匹配的收藏").foregroundColor(.secondary)
-                                .padding(.horizontal, 16)
-                        } else {
-                            ComicGrid(items: shownCloud,
-                                      onLastAppear:{ if !selecting { Task { await account.loadCloudPage() } } },
-                                      folders: account.displayFolders,
-                                      onMoveToFolder: { comic, fid in
-                                          Task { await account.moveFavorite(aid: comic.id, toFolder: fid) }
-                                      },
-                                      selecting: selecting,
-                                      selectedIds: selectedIds,
-                                      onToggleSelect:{ toggle("cloud/"+$0.id) },namespace:"cloud/")
-                        }
-                    }
-                    if !shownLocal.isEmpty {
-                        sectionTitle(account.isLoggedIn ? "本地收藏" : "收藏")
-                        ComicGrid(items: shownLocal,selecting:selecting,selectedIds:selectedIds,
-                                  onToggleSelect:{ toggle("local/"+$0.id) },namespace:"local/")
-                    } else if !favQuery.isEmpty {
-                        Text("没有匹配的收藏").foregroundColor(.secondary)
-                            .padding(.horizontal, 16).padding(.top, 10)
-                    } else if !account.isLoggedIn {
-                        VStack(spacing: 10) {
-                            Image(systemName: "star").font(.largeTitle).foregroundColor(.secondary)
-                            Text("还没有收藏").foregroundColor(.secondary)
-                            Text("在作品详情页点击收藏").font(.caption).foregroundColor(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 50)
-                    }
-                    }
-                }
-                .padding(.bottom, 20)
-            }
-            .safeAreaInset(edge: .bottom) {
-                if selecting { batchBar }
-            }
-            .sweep(selecting && !processing ? batchIds:[],$selectedIds)
-            .refreshable { if !profile && account.isLoggedIn && !processing { await account.refreshCurrentFolder() } }
-            .disabled(processing)
-            .overlay { if processing { ProgressView().padding().glassSurface(Circle()) } }
-            .confirmationDialog("取消所选作品的收藏？",isPresented:$removeBatch,titleVisibility:.visible) {
-                Button("取消收藏",role:.destructive) { Task { await updateFavorites(nil) } }
-            }
-            .alert("批量操作",isPresented:Binding(get:{!batchNote.isEmpty},set:{ if !$0 { batchNote = "" } })) { Button("好") {} } message:{ Text(batchNote) }
-            .alert("重命名收藏夹",isPresented:Binding(get:{renaming != nil},set:{if !$0 { renaming = nil }}),presenting:renaming) { item in
-                TextField("收藏夹名称",text:$editName)
-                Button("保存") { Task { await account.rename(item.id,name:editName) } }
-                Button("取消",role:.cancel) {}
-            }
-            .alert("收藏夹",isPresented:Binding(get:{!account.folderNotice.isEmpty},set:{if !$0 { account.folderNotice = "" }})) {
-                Button("好") {}
-            } message:{ Text(account.folderNotice) }
-            .onChange(of:account.cloudFolderId) { _ in selectedIds.removeAll() }
-            .tabMinimizeOnScroll()
-            .shelfTitle(profile ? "个人":"我的收藏")
-            .toolbar { ToolbarItem(placement:.topBarTrailing) { if !profile { PickButton(active:$selecting,selection:$selectedIds) } } }
-            .withDestinations()
-            .sheet(isPresented: $showLogin) { LoginView() }
+            pageActions
             .task(id: account.username) {
                 guard !profile else { return }
                 await account.ensureCloudCache()
                 if !sortNewest || sortUpdate { await account.loadAllCloud() }
             }
-            .task(id:dateKey) {
-                guard sortUpdate,!profile,!selecting else { return }
-                let scope=Profile.current
-                let ids=CoverLayout.distinct((account.displayedCloud + library.favorites).filter { $0.updateStamp==nil }).map(\.id)
-                await ComicMetadataService.shared.resolve(ids,scope:scope,disk:!noDisk) { result in
-                    if !Task.isCancelled && !selecting { metadata=result }
-                }
-            }
+            .task(id:dateKey) { await loadDates() }
             .onChange(of:selecting) { active in
                 frozenCloud=active ? shownCloud:nil
                 frozenLocal=active ? shownLocal:nil
@@ -160,12 +48,152 @@ struct FavoritesView: View {
                 frozenCloud=nil; frozenLocal=nil
             }
             .onChange(of:favQuery) { _ in selectedIds.removeAll() }
+            .onChange(of:sortUpdate) { active in if active { Task { await account.loadAllCloud() } } }
             .onChange(of: sortNewest) { isNewest in
                 if !isNewest { Task { await account.loadAllCloud() } }
             }
             .onChange(of: account.cloudFolderId) { _ in
                 if !sortNewest || sortUpdate { Task { await account.loadAllCloud() } }
             }
+        }
+    }
+
+    @ViewBuilder private var dateProgress:some View {
+        if sortUpdate {
+            HStack(spacing:8) {
+                if metadata.done<metadata.total {
+                    ProgressView()
+                    Text("正在获取更新时间 \(metadata.done)/\(metadata.total)")
+                } else if metadata.failures>0 {
+                    Text("\(metadata.failures) 部作品获取失败")
+                    Button("重新尝试") { retry+=1 }
+                } else if missingDates { Text("未提供更新时间的作品排在末尾") }
+            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,16)
+        }
+    }
+
+    @ViewBuilder private var cloudSection:some View {
+        if account.isLoggedIn {
+            folderChips.disabled(selecting)
+            sectionTitle("账号收藏")
+            if account.cloudBulkLoading || account.cloudLoading {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在加载收藏 \(account.displayedCloud.count)/\(account.displayedCloudTotal)")
+                        .font(.subheadline).foregroundColor(.secondary)
+                }
+                .padding(.horizontal, 16).padding(.bottom, 8)
+            } else if !sortNewest || sortUpdate, account.displayedCloudTotal > 0, !account.displayedCloudFullyLoaded {
+                HStack(spacing: 8) {
+                    Text("已加载 \(account.displayedCloud.count)/\(account.displayedCloudTotal)，部分页面加载失败")
+                        .font(.caption).foregroundColor(.secondary)
+                    Button("继续补全") {
+                        Task { await account.loadAllCloud() }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(accentPink)
+                }
+                .padding(.horizontal, 16).padding(.bottom, 8)
+            }
+            if shownCloud.isEmpty && !account.cloudLoading && !account.cloudBulkLoading {
+                Text(favQuery.isEmpty ? "这个收藏夹还没有收藏" : "没有匹配的收藏").foregroundColor(.secondary)
+                    .padding(.horizontal, 16)
+            } else {
+                ComicGrid(items: shownCloud,
+                          onLastAppear:{ if !selecting { Task { await account.loadCloudPage() } } },
+                          folders: account.displayFolders,
+                          onMoveToFolder: { comic, fid in
+                              Task { await account.moveFavorite(aid: comic.id, toFolder: fid) }
+                          },
+                          selecting: selecting,
+                          selectedIds: selectedIds,
+                          onToggleSelect:{ toggle("cloud/"+$0.id) },namespace:"cloud/")
+            }
+        }
+    }
+
+    @ViewBuilder private var localSection:some View {
+        if !shownLocal.isEmpty {
+            sectionTitle(account.isLoggedIn ? "本地收藏" : "收藏")
+            ComicGrid(items: shownLocal,selecting:selecting,selectedIds:selectedIds,
+                      onToggleSelect:{ toggle("local/"+$0.id) },namespace:"local/")
+        } else if !favQuery.isEmpty {
+            Text("没有匹配的收藏").foregroundColor(.secondary)
+                .padding(.horizontal, 16).padding(.top, 10)
+        } else if !account.isLoggedIn {
+            VStack(spacing: 10) {
+                Image(systemName: "star").font(.largeTitle).foregroundColor(.secondary)
+                Text("还没有收藏").foregroundColor(.secondary)
+                Text("在作品详情页点击收藏").font(.caption).foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 50)
+        }
+    }
+
+    @ViewBuilder private var pageScroll:some View {
+        DockScroll {
+            VStack(alignment: .leading, spacing: 0) {
+                if profile {
+                accountHeader
+                ProfileStatsCard()
+                CheckinCard()
+                ReadingStatsCard()
+                historyEntry
+                RecentStrip()
+                if account.isLoggedIn { ServiceTabs().id(Profile.current) }
+                } else {
+                if !account.isLoggedIn { accountHeader }
+                favControls.disabled(selecting)
+                dateProgress
+                cloudSection
+                localSection
+                }
+            }
+            .padding(.bottom, 20)
+        }
+    }
+
+    @ViewBuilder private var pageContent:some View {
+        pageScroll
+        .safeAreaInset(edge: .bottom) {
+            if selecting { batchBar }
+        }
+        .sweep(selecting && !processing ? batchIds:[],$selectedIds)
+        .refreshable { if !profile && account.isLoggedIn && !processing { await account.refreshCurrentFolder() } }
+        .disabled(processing)
+        .overlay { if processing { ProgressView().padding().glassSurface(Circle()) } }
+    }
+
+    @ViewBuilder private var pageActions:some View {
+        pageContent
+        .confirmationDialog("取消所选作品的收藏？",isPresented:$removeBatch,titleVisibility:.visible) {
+            Button("取消收藏",role:.destructive) { Task { await updateFavorites(nil) } }
+        }
+        .alert("批量操作",isPresented:Binding(get:{!batchNote.isEmpty},set:{ if !$0 { batchNote = "" } })) { Button("好") {} } message:{ Text(batchNote) }
+        .alert("重命名收藏夹",isPresented:Binding(get:{renaming != nil},set:{if !$0 { renaming = nil }}),presenting:renaming) { item in
+            TextField("收藏夹名称",text:$editName)
+            Button("保存") { Task { await account.rename(item.id,name:editName) } }
+            Button("取消",role:.cancel) {}
+        }
+        .alert("收藏夹",isPresented:Binding(get:{!account.folderNotice.isEmpty},set:{if !$0 { account.folderNotice = "" }})) {
+            Button("好") {}
+        } message:{ Text(account.folderNotice) }
+        .onChange(of:account.cloudFolderId) { _ in selectedIds.removeAll() }
+        .tabMinimizeOnScroll()
+        .shelfTitle(profile ? "个人":"我的收藏")
+        .toolbar { ToolbarItem(placement:.topBarTrailing) { if !profile { PickButton(active:$selecting,selection:$selectedIds) } } }
+        .withDestinations()
+        .sheet(isPresented: $showLogin) { LoginView() }
+    }
+
+    @MainActor private func loadDates() async {
+        guard sortUpdate,!profile,!selecting else { return }
+        let scope=Profile.current
+        let items=account.displayedCloud + library.favorites
+        let ids=CoverLayout.distinct(items.filter { $0.updateStamp==nil }).map(\.id)
+        await ComicMetadataService.shared.resolve(ids,scope:scope,disk:!noDisk) { result in
+            if !Task.isCancelled && !selecting { metadata=result }
         }
     }
 

@@ -326,8 +326,15 @@ final class WnacgImageLoader {
     static let shared = WnacgImageLoader()
     private let cache = NSCache<NSURL, UIImage>()
 
+    private init() {
+        cache.totalCostLimit=Int(min(ProcessInfo.processInfo.physicalMemory/32,384*1024*1024))
+        _ = NotificationCenter.default.addObserver(forName:UIApplication.didReceiveMemoryWarningNotification,object:nil,queue:nil) { [weak self] _ in self?.cache.removeAllObjects() }
+    }
     func load(_ url: URL) async -> UIImage? {
         if let hit = cache.object(forKey: url as NSURL) { return hit }
+        return await ImagePipeline.shared.load("wnacg/"+url.absoluteString,priority:1) { [self] in await fetch(url) }
+    }
+    private func fetch(_ url:URL) async -> UIImage? {
         var req = URLRequest(url: url)
         req.timeoutInterval = 30
         req.setValue("https://www.wnacg.com/", forHTTPHeaderField: "Referer")
@@ -335,7 +342,7 @@ final class WnacgImageLoader {
                      forHTTPHeaderField: "User-Agent")
         guard let (data, _) = try? await PrivateMode.session.data(for: req),
               let image = UIImage(data: data) else { return nil }
-        cache.setObject(image, forKey: url as NSURL)
+        cache.setObject(image,forKey:url as NSURL,cost:image.cgImage.map { $0.bytesPerRow*$0.height } ?? data.count)
         return image
     }
 }
@@ -355,7 +362,8 @@ struct WnacgImage: View {
         }
         .task(id: url) {
             guard let url else { return }
-            image = await WnacgImageLoader.shared.load(url)
+            let loaded=await WnacgImageLoader.shared.load(url)
+            if !Task.isCancelled { image=loaded }
         }
     }
 }

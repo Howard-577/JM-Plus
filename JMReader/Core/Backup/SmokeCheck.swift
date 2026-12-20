@@ -29,6 +29,8 @@ enum SmokeCheck {
             let ids=data.map(\.id)
             precondition(SweepSelection.range(ids,[],ids[0],ids[99]).count==100)
         }
+        precondition(ImagePipe.decodeWidth("/media/photos/101/01.jpg",0,320)==0)
+        precondition(ImagePipe.decodeWidth("page",4,320)==0)
         precondition(AdaptiveCover.pixels(300,2)>=800)
         log("120 legacy Comic, ISO, epoch, sort 1000/3000, range 100 and cover scale OK")
         var writes = 0

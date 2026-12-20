@@ -427,26 +427,24 @@ private struct OfflineFiles:View {
     @State private var confirm = false
     var body:some View {
         let b = OfflineBook(id:album,rows:store.rows.filter { $0.album == album && $0.state == "完成" }.sorted { $0.sort < $1.sort },pdf:downloads.store.record(for:album))
-        let ids = b.rows.map(\.key) + (b.pdf == nil ? []:["pdf"])
+        let ids = (b.pdf == nil ? []:["pdf"]) + b.rows.map(\.key)
         let rows = b.rows.filter { chosen.contains($0.key) }
         let size = rows.reduce(chosen.contains("pdf") ? b.pdf?.bytes ?? 0:0){$0+$1.bytes}
-        List {
-            if let pdf = b.pdf {
-                Button { if picking { toggle("pdf") } else { open(pdf) } } label:{
-                    HStack { if picking { PickCircle(picked:chosen.contains("pdf")) }; Text("整本 PDF · "+diskLabel(pdf.bytes)) }
-                }.sweepCell("pdf")
+        SelectionList(active:picking,selection:$chosen) {
+            if let pdf=b.pdf {
+                Button { open(pdf) } label:{
+                    Text("整本 PDF · "+diskLabel(pdf.bytes)).frame(maxWidth:.infinity,minHeight:44,alignment:.leading).contentShape(Rectangle())
+                }.buttonStyle(.plain).allowsHitTesting(!picking).tag("pdf")
             }
             ForEach(b.rows) { row in
-                Button { if picking { toggle(row.key) } else { read(b,row) } } label:{
-                    HStack {
-                        if picking { PickCircle(picked:chosen.contains(row.key)) }
-                        Text(row.name); Spacer(); Text(diskLabel(row.bytes)).font(.caption)
-                    }
-                }.sweepCell(row.key)
+                Button { read(b,row) } label:{
+                    HStack { Text(row.name); Spacer(); Text(diskLabel(row.bytes)).font(.caption) }
+                        .frame(minHeight:44).contentShape(Rectangle())
+                }.buttonStyle(.plain).allowsHitTesting(!picking).tag(row.key)
             }
             if !store.message.isEmpty { Text(store.message) }
             DockListTail()
-        }.sweep(picking ? ids:[],$chosen).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         .toolbar { PickButton(active:$picking,selection:$chosen) }
         .safeAreaInset(edge:.bottom) {
             if picking {
@@ -547,7 +545,7 @@ struct DownloadsView:View {
         let visible = albums.filter { !collapsed.contains($0) }.flatMap { groups[$0] ?? [] }
         let ids = visible.map(\.id)
         let picks = visible.filter { chosen.contains($0.id) }
-        List(selection:picking ? $chosen:nil) {
+        SelectionList(active:picking,selection:$chosen) {
             Picker("筛选",selection:$filter) {
                 ForEach(["全部","进行中","等待","异常","完成"],id:\.self) { Text($0) }
             }.pickerStyle(.segmented)
@@ -567,7 +565,7 @@ struct DownloadsView:View {
                 }
             }
             DockListTail()
-        }.environment(\.editMode,.constant(picking ? .active:.inactive)).navigationTitle("下载任务").navigationBarTitleDisplayMode(.inline)
+        }.navigationTitle("下载任务").navigationBarTitleDisplayMode(.inline)
         .onChange(of:ids) { chosen.formIntersection($0) }
         .toolbar {
             ToolbarItemGroup(placement:.topBarTrailing) {

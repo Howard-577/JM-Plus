@@ -371,14 +371,21 @@ private struct TestShelf:View {
     @EnvironmentObject var library:LibraryStore
     @EnvironmentObject var downloads:DownloadManager
     var body:some View {
-        let series = (1...24).map { ["id":String(91000+$0),"name":"Episode \($0)","sort":String($0)] }
-        let album = AlbumDetail(dict:["id":"90000","name":"Sample","series":series])
         List {
             NavigationLink("history-test") { HistoryView(shelfMode:true) }
             NavigationLink("chapter-test") { DetailView(albumId:"90000") }
             NavigationLink("favorites-test") { FavoritesView() }
+            NavigationLink("marks-test") { MarkList(album:"90001") { _ in } }
             NavigationLink("tasks-test") { DownloadsView(embedded:true) }
         }.onAppear {
+            if library.journal.marks.isEmpty {
+                library.updateJournal { journal in
+                    journal.marks=(0..<500).map { i in
+                        let point=ReadingPoint(chapter:"90001",page:i,file:"\(i).jpg",fraction:0.25)
+                        return PageMark(album:"90001",title:"Test",chapterName:"Test",order:0,point:point,offline:true)
+                    }
+                }
+            }
             for i in 1...24 {
                 let id = String(90000+i)
                 if i <= 8 && !downloads.jobs.contains(where:{$0.albumId == id}) {

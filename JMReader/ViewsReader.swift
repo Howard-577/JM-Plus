@@ -727,11 +727,20 @@ struct ReaderView: View {
         let id = chapterId
         preloadTask?.cancel()
         preloadTask = Task {
-            for file in files {
+            let secondary=route.secondary != nil
+            let parallel=LineManager.shared.wifi && !LineManager.shared.constrained && ProcessInfo.processInfo.physicalMemory>=8*1024*1024*1024 ? 2:1
+            for start in stride(from:0,to:files.count,by:parallel) {
                 if Task.isCancelled { return }
-                if route.secondary != nil { _ = await SecondaryPages.image(id,file); continue }
-                _ = await ImagePipe.shared.load(path:ImagePipe.pagePath(chapterId:id,file:file),
-                    scrambleNum:ImagePipe.splitNum(chapterId:id,stem:(file as NSString).deletingPathExtension),priority:2)
+                await withTaskGroup(of:Void.self) { group in
+                    for file in files[start..<min(start+parallel,files.count)] {
+                        group.addTask {
+                            guard !Task.isCancelled else { return }
+                            if secondary { _ = await SecondaryPages.image(id,file); return }
+                            _ = await ImagePipe.shared.load(path:ImagePipe.pagePath(chapterId:id,file:file),
+                                scrambleNum:ImagePipe.splitNum(chapterId:id,stem:(file as NSString).deletingPathExtension),priority:2)
+                        }
+                    }
+                }
             }
         }
     }

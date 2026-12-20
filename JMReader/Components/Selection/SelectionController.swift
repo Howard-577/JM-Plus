@@ -26,7 +26,6 @@ extension EnvironmentValues {
     private var positions=[String:Int]()
     private var onHandle=false
     var selection:Binding<Set<String>>?
-    let cells = NSMapTable<UIView,NSString>.weakToStrongObjects()
     private var original = Set<String>()
     private var first = ""
     private var last = ""
@@ -51,9 +50,6 @@ extension EnvironmentValues {
             view = v.superview
         }
     }
-    func restore() {
-        for case let v as UIView in cells.keyEnumerator() where v.window != nil { install(v); return }
-    }
     func stop() {
         link?.invalidate(); link = nil
         press.view?.removeGestureRecognizer(press)
@@ -70,9 +66,6 @@ extension EnvironmentValues {
             }
             node=current.superview
         }
-        for case let v as UIView in cells.keyEnumerator() where v.window != nil && v.isDescendant(of:host) {
-            if v.convert(v.bounds,to:host).contains(point), let key = cells.object(forKey:v) { return key as String }
-        }
         return nil
     }
     func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith other:UIGestureRecognizer)->Bool {
@@ -85,11 +78,7 @@ extension EnvironmentValues {
         let origin = CGPoint(x:now.x-delta.x,y:now.y-delta.y)
         guard let key = hit(origin), positions[key] != nil else { return false }
         if press.numberOfTouches == 1 {
-            let list = host is UICollectionView || host is UITableView
-            if list {
-                guard let marker = cells.keyEnumerator().allObjects.compactMap({ $0 as? UIView }).first(where:{ cells.object(forKey:$0) as String? == key }),
-                      origin.x < marker.convert(marker.bounds,to:host).minX + 55 else { return false }
-            } else if !onHandle && abs(delta.x) <= abs(delta.y) { return false }
+            if !onHandle && abs(delta.x) <= abs(delta.y) { return false }
         }
         first = key; last = ""
         original = selection.wrappedValue
@@ -138,26 +127,6 @@ extension EnvironmentValues {
         if next != selection.wrappedValue { selection.wrappedValue=next }
     }
 }
-private struct SweepCell:UIViewRepresentable {
-    @Environment(\.sweep) private var controller
-    let id:String
-    final class Marker:UIView {
-        weak var owner:SweepController?
-        override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { owner?.install(self) } }
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            if window != nil { owner?.install(self) }
-        }
-    }
-    func makeUIView(context:Context) -> Marker { let v = Marker(); v.isUserInteractionEnabled = false; return v }
-    func updateUIView(_ v:Marker,context:Context) {
-        v.owner?.cells.removeObject(forKey:v)
-        v.owner = controller
-        controller?.cells.setObject(id as NSString,forKey:v)
-        if v.window != nil { controller?.install(v) }
-    }
-    static func dismantleUIView(_ v:Marker,coordinator:()) { v.owner?.cells.removeObject(forKey:v) }
-}
 private struct SweepModifier:ViewModifier {
     @StateObject private var controller = SweepController()
     let ids:[String]
@@ -167,16 +136,11 @@ private struct SweepModifier:ViewModifier {
         return content.environment(\.sweep,ids.isEmpty ? nil:controller)
             .onChange(of:ids.isEmpty) { if $0 { controller.stop() } }
             .onDisappear { controller.stop() }
-            .onAppear { controller.restore() }
+
     }
     private func configure() { controller.ids = ids; controller.selection = selection }
 }
 extension View {
-    func sweepCell(_ id:String) -> some View {
-        overlay(GeometryReader { geo in
-            SweepCell(id:id).frame(width:geo.size.width,height:geo.size.height).allowsHitTesting(false)
-        }).id(id)
-    }
     func sweep(_ ids:[String],_ selection:Binding<Set<String>>) -> some View {
         modifier(SweepModifier(ids:ids,selection:selection))
     }
@@ -218,3 +182,17 @@ struct PickBar<Actions:View>:View {
     }
 }
 
+
+// Keep native List swipe actions, variable-height rows, keyboard navigation
+// and edit controls. SmokeCheck verifies UICollectionView backing on iPad.
+struct SelectionList<Rows:View>:View {
+    var active:Bool
+    @Binding var selection:Set<String>
+    @ViewBuilder var rows:()->Rows
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+    var body:some View {
+        List(selection:active ? $selection:nil) { rows() }
+            .environment(\.editMode,.constant(active ? .active:.inactive))
+            .animation(reduceMotion ? nil:.easeInOut(duration:0.22),value:active)
+    }
+}

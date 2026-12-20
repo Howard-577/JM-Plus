@@ -54,7 +54,7 @@ struct ChapterDirectory:View {
             if opened.contains(start) || chapters.count <= 10 {
                 ReaderCollection(items:descending ? Array(indices.reversed()):indices,key:{ chapters[$0].id },
                                  minimum:155,extra:52,ratio:0,picking:picks != nil,selected:selected ?? []) { i in
-                    cell(chapters[i]).disabled(blocked.contains(chapters[i].id)).accessibilityIdentifier("chapter-\(i)")
+                    cell(chapters[i]).disabled(blocked.contains(chapters[i].id)).accessibilityIdentifier((picks == nil ? "directory-":"chapter-")+String(i))
                 }
             }
         }

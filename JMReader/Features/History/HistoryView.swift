@@ -69,7 +69,7 @@ struct HistoryView: View {
 
     var body: some View {
         Group {
-            List(selection:selecting ? $selected:nil) {
+            SelectionList(active:selecting,selection:$selected) {
             ForEach(entries) { item in
                 HStack {
                 Button {
@@ -116,8 +116,7 @@ struct HistoryView: View {
                 }
             }
             DockListTail()
-        }.environment(\.editMode,.constant(selecting ? .active:.inactive))
-        .animation(.easeInOut(duration:0.22),value:selecting)
+        }
         .navigationDestination(isPresented:Binding(get:{ detailRow != nil },set:{ if !$0 { detailRow = nil } })) {
             if let item = detailRow { DetailView(albumId:item.albumId) }
         }

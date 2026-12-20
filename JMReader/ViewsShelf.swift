@@ -1116,7 +1116,7 @@ struct MarkList:View {
         let marks = library.journal.marks.filter { $0.album == album }.sorted {
             ($0.order,$0.point.page,$0.point.fraction) < ($1.order,$1.point.page,$1.point.fraction)
         }
-        List(selection:picking ? $selected:nil) {
+        SelectionList(active:picking,selection:$selected) {
             if let create { Button(action:create) { Label("新建书签",systemImage:"plus") } }
             if marks.isEmpty { Text("本作暂无书签").foregroundStyle(.secondary) }
             ForEach(marks) { mark in
@@ -1128,7 +1128,7 @@ struct MarkList:View {
                             if !mark.note.isEmpty { Text(mark.note).lineLimit(3) }
                             Text(mark.created.formatted()).font(.caption).foregroundStyle(.secondary)
                         }
-                    }
+                    }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                 }.buttonStyle(.plain).allowsHitTesting(!picking).tag(mark.id.uuidString)
                 .contextMenu {
                     Button("编辑备注") { editing = mark.id; note = mark.note }
@@ -1138,7 +1138,7 @@ struct MarkList:View {
                     Button("删除",role:.destructive) { library.updateJournal { j in j.marks.removeAll { $0.id == mark.id } } }
                 }
             }
-        }.environment(\.editMode,.constant(picking ? .active:.inactive))
+        }
         .modifier(DockListMargin()).navigationTitle("书签")
         .toolbar { PickButton(active:$picking,selection:$selected) }
         .safeAreaInset(edge:.bottom) {

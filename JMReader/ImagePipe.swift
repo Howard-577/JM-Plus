@@ -16,6 +16,7 @@ final class ImagePipe {
     static func pagePath(chapterId: String, file: String) -> String { "/media/photos/\(chapterId)/\(file)" }
 
     private let memCache = NSCache<NSString, UIImage>()
+    private let covers = NSCache<NSString, UIImage>()
     private let session: URLSession
     private let diskDir: URL
     /// Image hosts in try-order; the last one that served moves to the front
@@ -31,8 +32,11 @@ final class ImagePipe {
         diskDir = base.appendingPathComponent("JMImages", isDirectory: true)
         try? FileManager.default.createDirectory(at: diskDir, withIntermediateDirectories: true)
         memCache.countLimit = 160
-        memCache.totalCostLimit = Int(min(ProcessInfo.processInfo.physicalMemory / 12, 1024 * 1024 * 1024))
-        _ = NotificationCenter.default.addObserver(forName:UIApplication.didReceiveMemoryWarningNotification,object:nil,queue:nil) { [weak self] _ in self?.memCache.removeAllObjects() }
+        let budget = Int(min(ProcessInfo.processInfo.physicalMemory / 12, 1024 * 1024 * 1024))
+        memCache.totalCostLimit = budget*7/8
+        covers.totalCostLimit = budget/8
+        covers.countLimit=240
+        _ = NotificationCenter.default.addObserver(forName:UIApplication.didReceiveMemoryWarningNotification,object:nil,queue:nil) { [weak self] _ in self?.covers.removeAllObjects(); self?.memCache.removeAllObjects() }
     }
 
     /// Manual pin first, then last-good order, then any pool hosts not tried yet.
@@ -63,6 +67,7 @@ final class ImagePipe {
         if let entries = try? fm.contentsOfDirectory(at: diskDir, includingPropertiesForKeys: nil) {
             for url in entries { try? fm.removeItem(at: url) }
         }
+        covers.removeAllObjects()
         memCache.removeAllObjects()
     }
 
@@ -70,18 +75,23 @@ final class ImagePipe {
     /// If `scrambleNum` > 0 the downloaded page is de-scrambled before caching/returning.
     /// All heavy work (disk IO, decode, de-scramble) runs off the main thread;
     /// `targetWidth` > 0 decodes a downsampled thumbnail (covers / small thumbs).
+    static func decodeWidth(_ path:String,_ scramble:Int,_ requested:CGFloat)->CGFloat {
+        scramble>0 || path.hasPrefix("/media/photos/") ? 0:requested
+    }
     func load(path:String,scrambleNum:Int = 0,targetWidth:CGFloat = 0,priority:Int = 0) async -> UIImage? {
         // All reader requests share the original pixel grid, including prefetch.
-        let targetWidth: CGFloat = scrambleNum > 0 || path.hasPrefix("/media/photos/") ? 0 : targetWidth
+        guard !Task.isCancelled else { return nil }
+        let targetWidth=Self.decodeWidth(path,scrambleNum,targetWidth)
         let memKey = "\(path)#\(scrambleNum)#\(Int(targetWidth))" as NSString
-        if let hit = memCache.object(forKey: memKey) { return hit }
+        let cache=targetWidth>0 ? covers:memCache
+        if let hit = cache.object(forKey: memKey) { return hit }
         let allowDisk = !PrivateMode.enabled
-        let result = await ImagePipeline.shared.load((memKey as String) + String(allowDisk),priority:path.contains("/albums/") ? 3 : priority) { [self] in
+        let result = await ImagePipeline.shared.load((memKey as String) + String(allowDisk),priority:path.contains("/albums/") ? max(3,priority) : priority) { [self] in
             await loadOffMain(path:path,scrambleNum:scrambleNum,targetWidth:targetWidth,allowDisk:allowDisk)
         }
         if let result {
             let cost = Int(result.size.width * result.scale) * Int(result.size.height * result.scale) * 4
-            memCache.setObject(result, forKey: memKey, cost: cost)
+            cache.setObject(result, forKey: memKey, cost: cost)
         }
         return result
     }

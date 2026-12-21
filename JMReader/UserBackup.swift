@@ -13,6 +13,7 @@ import Foundation
 struct UserBackupFile: Codable {
     var journal:ReaderJournal?
     var format: Int = 2
+    // Stable format-2 identifier shared with releases before the rename.
     var app:String? = "JMReader Plus"
     var deleted:[String:Double]?
     var owner:String?
@@ -192,7 +193,7 @@ enum UserDataBackup {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
-        return "JMReader-backup-\(f.string(from: Date())).json"
+        return "JM+-backup-\(f.string(from: Date())).json"
     }
 }
 

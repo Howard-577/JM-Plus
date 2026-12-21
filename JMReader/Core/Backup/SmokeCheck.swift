@@ -338,7 +338,12 @@ enum SmokeCheck {
             let decoded = try UserDataBackup.decode(UserDataBackup.encode(legacy))
             precondition(decoded.format == 1)
             let current = try UserDataBackup.decode(UserDataBackup.encode(UserBackupFile()))
-            precondition(current.format == 2)
+            precondition(current.format == 2 && current.app=="JMReader Plus")
+            var invalid=current
+            invalid.app="unrelated"
+            let bad=try UserDataBackup.encode(invalid)
+            precondition((try? UserDataBackup.decode(bad))==nil)
+            log("126 backup v1/v2 and invalid marker OK")
             precondition(OfflineLibrary.shared.message.isEmpty)
             log("completed")
             try Data("OK".utf8).write(to:FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("smoke-result"))

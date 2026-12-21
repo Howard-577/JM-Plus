@@ -1,5 +1,12 @@
 import SwiftUI
 
+enum AppBrand {
+    private static func value(_ key:String)->String { Bundle.main.object(forInfoDictionaryKey:key) as? String ?? "" }
+    static let name=value("CFBundleDisplayName")
+    static let version=name+" · "+value("CFBundleShortVersionString")
+    static let build=version+" ("+value("CFBundleVersion")+")"
+}
+
 @main
 struct JMReaderApp: App {
     @StateObject private var appState = AppState()
@@ -14,8 +21,17 @@ struct JMReaderApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--plus-smoke") {
-                Text("JMReader Plus").task { await SmokeCheck.run() }
+            if ProcessInfo.processInfo.arguments.contains("--verify-upgrade") {
+                Text(AppBrand.name).task {
+                    precondition(AppBrand.build=="JM+ · 1.0.0 (126)")
+                    precondition(library.progressFor(albumId:"90011")?.page==11)
+                    precondition(library.isFavorite("90011") && library.journal.marks.count==500)
+                    precondition(UserDefaults.standard.integer(forKey:"plus.appearance")==1)
+                    let file=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("upgrade-result")
+                    try! Data("OK".utf8).write(to:file)
+                }
+            } else if ProcessInfo.processInfo.arguments.contains("--plus-smoke") {
+                Text(AppBrand.name).task { await SmokeCheck.run() }
             } else if ProcessInfo.processInfo.arguments.contains("--sweep-test") {
                 NavigationStack { TestShelf().withDestinations() }
                     .environmentObject(library).environmentObject(account).environmentObject(downloads)
@@ -285,7 +301,7 @@ private struct SettingsHub:View {
                             }
                         }
                         Toggle("自动签到",isOn:$checkIn)
-                        Text("JMReader Plus · 0.10.3 (125)").foregroundStyle(.secondary)
+                        Text(AppBrand.build).foregroundStyle(.secondary)
                     }.modifier(DockListMargin()).frame(width:270)
                     Divider()
                     NavigationStack { panel.withDestinations() }.id(choice)

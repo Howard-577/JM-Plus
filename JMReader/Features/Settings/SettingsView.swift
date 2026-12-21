@@ -52,7 +52,7 @@ struct SettingsView: View {
                     navRow(icon: "slider.horizontal.3", title: "外观、网络与隐私", value: nil) {
                         PlusSettings()
                     }
-                    Text("JMReader Plus · " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
+                    Text(AppBrand.version)
                         .font(.caption).foregroundStyle(.secondary).padding()
                 }
                 .padding(.vertical, 6)

@@ -1,4 +1,4 @@
-name: JMReader Plus
+name: JM+
 on:
   workflow_dispatch:
 permissions:
@@ -11,6 +11,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Run tests and build universal IPA
         shell: bash
         run: bash Tests/build.sh

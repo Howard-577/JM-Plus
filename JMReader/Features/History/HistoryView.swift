@@ -5,21 +5,6 @@ struct HistoryProgress:View {
     let chapter:String
     let page:Int
 
-    static func short(_ raw:String,_ album:String?) -> String {
-        let name = raw.trimmingCharacters(in:.whitespacesAndNewlines)
-        let title = (album ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !name.isEmpty, name != title else { return "单话" }
-        let trim = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
-        let base = title.trimmingCharacters(in:trim)
-        if !base.isEmpty, name.hasPrefix(base) {
-            let suffix = String(name.dropFirst(base.count)).trimmingCharacters(in:trim)
-            if let number = Int(suffix),number > 0 { return "第 \(number) 话" }
-            if suffix.isEmpty { return "单话" }
-            if suffix.hasPrefix("第") { return suffix }
-        }
-        return name
-    }
-
     static func relative(_ ts:Double,now:Date = Date()) -> String {
         if now.timeIntervalSince1970-ts < 60 { return "刚刚" }
         let f = RelativeDateTimeFormatter()
@@ -33,12 +18,14 @@ struct HistoryProgress:View {
         let progress = Text("看到第 \(page+1) 页").monospacedDigit()
         ViewThatFits(in:.horizontal) {
             HStack(spacing:4) {
-                Text(chapter).lineLimit(1).truncationMode(.middle)
-                Text("·")
+                if !chapter.isEmpty {
+                    Text(chapter).lineLimit(1).truncationMode(.middle)
+                    Text("·")
+                }
                 progress.fixedSize().layoutPriority(1)
             }
             VStack(alignment:.leading,spacing:2) {
-                Text(chapter).lineLimit(1)
+                if !chapter.isEmpty { Text(chapter).lineLimit(1) }
                 progress.fixedSize(horizontal:false,vertical:true)
             }
         }.font(.caption).foregroundStyle(.secondary)
@@ -130,7 +117,7 @@ struct HistoryView: View {
                             Text((item.entry.albumName ?? "").isEmpty ? "未知标题" : item.entry.albumName!)
                                 .font(.subheadline).fontWeight(.semibold)
                                 .lineLimit(1)
-                            HistoryProgress(chapter:HistoryProgress.short(item.entry.chapterName,item.entry.albumName),page:item.entry.page)
+                            HistoryProgress(chapter:item.entry.chapterLabel,page:item.entry.page)
                             Text(HistoryProgress.relative(item.entry.updatedAt))
                                 .font(.caption2).foregroundColor(.secondary)
                         }
@@ -156,6 +143,9 @@ struct HistoryView: View {
                         } label:{ Color.clear.contentShape(Rectangle()) }
                         .buttonStyle(.plain).accessibilityLabel(selected.contains(item.id) ? "取消选择":"选择")
                     }
+                }
+                .task(id:item.entry.chapterId) {
+                    await EpisodeLookup.shared.resolve(item.albumId,library:library)
                 }
                 .accessibilityIdentifier("history-\(item.id)")
             }
@@ -193,14 +183,6 @@ struct HistoryView: View {
                     Text("看过的漫画会自动出现在这里，点开接着看")
                         .font(.caption).foregroundColor(.secondary)
                 }.allowsHitTesting(false)
-            }
-        }
-        .task {
-            // 老记录没有存标题的，逐个回填
-            for item in entries where (item.entry.albumName ?? "").isEmpty {
-                if let d = try? await JMClient.shared.album(id: item.albumId) {
-                    library.backfillProgressName(albumId: item.albumId, name: d.name)
-                }
             }
         }
     }

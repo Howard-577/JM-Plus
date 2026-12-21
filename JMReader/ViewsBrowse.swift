@@ -275,7 +275,7 @@ struct RecommendView: View {
                                         .frame(width:46,height:62).clipShape(RoundedRectangle(cornerRadius:7))
                                     VStack(alignment:.leading,spacing:5) {
                                         Text(pos.albumName ?? last.key).font(.headline).lineLimit(1)
-                                        Text("继续阅读 · \(pos.chapterName) 第\(pos.page+1)页").font(.subheadline)
+                                        Text("继续阅读 · "+pos.progressLabel).font(.subheadline)
                                     }
                                     Spacer()
                                     Image(systemName:"play.fill")
@@ -1192,7 +1192,7 @@ struct RecentStrip:View {
                             RemoteImage(path:ImagePipe.coverPath(albumId:item.key),targetWidth:320)
                                 .frame(width:114,height:152).clipped().cornerRadius(9)
                             Text(pos.albumName ?? item.key).font(.subheadline.bold()).lineLimit(1)
-                            Text("\(pos.chapterName) · \(pos.page+1)页").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(pos.progressLabel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }.frame(width:114,alignment:.leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).contextMenu { Button("作品详情") { detail = item.key } }
         }.padding(.horizontal,16).padding(.bottom,14)

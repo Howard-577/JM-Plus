@@ -1128,6 +1128,7 @@ struct MarkList:View {
     @State private var editing:UUID?
     @State private var note = ""
     var body:some View {
+        let progress=library.progressFor(albumId:album)
         let marks = library.journal.marks.filter { $0.album == album }.sorted {
             ($0.order,$0.point.page,$0.point.fraction) < ($1.order,$1.point.page,$1.point.fraction)
         }
@@ -1142,7 +1143,9 @@ struct MarkList:View {
                     HStack {
                         MarkPreview(mark:mark)
                         VStack(alignment:.leading,spacing:5) {
-                            Text("第 \(mark.order+1) 话 · 第 \(mark.point.page+1) 页").font(.headline)
+                            let saved=progress?.chapterId==mark.point.chapter ? progress?.episode:nil
+                            let label=(saved ?? mark.episode ?? Episode()).label(mark.chapterName,mark.title)
+                            Text((label.isEmpty ? "":label+" · ")+"第 \(mark.point.page+1) 页").font(.headline)
                             if !mark.note.isEmpty { Text(mark.note).lineLimit(3) }
                             Text(mark.created.formatted()).font(.caption).foregroundStyle(.secondary)
                         }

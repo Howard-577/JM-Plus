@@ -1205,6 +1205,10 @@ final class LibraryStore: ObservableObject {
         var updatedAt: Double
         var albumName: String? = nil
         var point:ReadingPoint? = nil
+        var chapterNumber:Int?
+        var chapterCount:Int?
+        var isSingleChapter:Bool?
+        var directoryName:String?
     }
 
     private var favURL: URL
@@ -1307,13 +1311,16 @@ final class LibraryStore: ObservableObject {
 
     func progressFor(albumId: String) -> ProgressEntry? { progress[albumId] }
 
-    func saveProgress(albumId: String, chapterId: String, chapterName: String, page: Int, albumName: String = "",point:ReadingPoint? = nil) {
+    func saveProgress(albumId: String, chapterId: String, chapterName: String, page: Int, albumName: String = "",point:ReadingPoint? = nil,episode:Episode = Episode()) {
         guard !PrivateMode.enabled else { return }
         if hidden.contains(albumId) { hidden.remove(albumId) }
         let name = albumName.isEmpty ? progress[albumId]?.albumName : albumName
-        progress[albumId] = ProgressEntry(chapterId: chapterId, chapterName: chapterName,
+        var entry = ProgressEntry(chapterId: chapterId, chapterName: chapterName,
                                           page: page, updatedAt: Date().timeIntervalSince1970,
                                           albumName: name,point:point)
+        let previous=progress[albumId]
+        entry.episode=previous?.chapterId==chapterId ? episode.keeping(previous?.episode ?? Episode()):episode
+        progress[albumId]=entry
         persistProgress()
     }
 
@@ -1332,6 +1339,18 @@ final class LibraryStore: ObservableObject {
     }
 
     /// Fill in a missing album title (entries recorded before titles were stored).
+    @MainActor func enrich(_ album:String,chapter:String,profile:String,title:String,episode:Episode) {
+        guard !PrivateMode.enabled,profile==activeProfile,var entry=progress[album],entry.chapterId==chapter else { return }
+        let merged=episode.keeping(entry.episode)
+        let missing=(entry.albumName ?? "").isEmpty && !title.isEmpty
+        guard missing || entry.episode != merged else { return }
+        if missing { entry.albumName=title }
+        entry.episode=merged
+        progress[album]=entry
+        persistProgress()
+        noteProgressChanged()
+    }
+
     func backfillProgressName(albumId: String, name: String) {
         guard var e = progress[albumId], (e.albumName ?? "").isEmpty, !name.isEmpty else { return }
         e.albumName = name
@@ -1845,6 +1864,7 @@ struct PageMark:Identifiable,Codable,Hashable {
     var title:String
     var chapterName:String
     var order:Int
+    var episode:Episode? = nil
     var point:ReadingPoint
     var note = ""
     var created = Date()

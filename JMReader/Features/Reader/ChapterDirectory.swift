@@ -5,6 +5,7 @@ struct ChapterDirectory:View {
     @EnvironmentObject private var history:LibraryStore
     let chapters:[ChapterRef]
     let current:String?
+    var single:Bool? = nil
     var selected:Set<String>? = nil
     var picks:Binding<Set<String>>? = nil
     var blocked:Set<String> = []
@@ -96,7 +97,7 @@ struct ChapterDirectory:View {
                 }
                 DockScroll {
                     VStack(spacing:6) {
-                        if chapters.isEmpty { Text("单话作品，点击开始阅读").foregroundStyle(.secondary) }
+                        if chapters.isEmpty { Text(single==true ? "单话作品，点击开始阅读":"暂无章节目录").foregroundStyle(.secondary) }
                         ForEach(starts,id:\.self) { start in
                             group(start).id(start)
                             Divider()

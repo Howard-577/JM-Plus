@@ -8,6 +8,7 @@ struct ReaderRoute: Hashable, Identifiable {
     var startPage: Int
     var offline = false
     var mark:PageMark? = nil
+    var single:Bool? = nil
     var id: String { albumId + "|" + startChapterId + "|" + String(startPage) }
 }
 
@@ -253,13 +254,13 @@ struct ReaderView: View {
                         }
                     },albumId:route.albumId)
                 case .directory:
-                    ChapterDirectory(chapters:chapters,current:chapterId) { ch in
+                    ChapterDirectory(chapters:chapters,current:chapterId,single:episode(for:chapterId).single) { ch in
                         panel = nil
                         if ch.id != chapterId { Task { await openChapter(id:ch.id,page:0) } }
                     }.navigationTitle("目录")
                 case .comments:
                     if !chapterId.isEmpty {
-                        CommentsView(albumId:chapterId,chapterLabel:chapterIndex.map { "第\($0+1)话" } ?? (chapterName.isEmpty ? "本话":chapterName))
+                        CommentsView(albumId:chapterId,chapterLabel:currentLabel)
                             .id(chapterId)
                     } else { ProgressView() }
                 case .marks:
@@ -454,6 +455,7 @@ struct ReaderView: View {
             guard var p = cursor.sample?(line),let ch = chapterCache[p.chapter] else { return }
             p.viewport = 0.25
             var m = PageMark(album:route.albumId,title:route.albumName,chapterName:ch.name,order:chapters.firstIndex(where:{$0.id == p.chapter}) ?? 0,point:p,note:note,offline:route.offline)
+            m.episode=episode(for:p.chapter)
             if let editing { m.id = editing.id; m.created = editing.created }
             library.updateJournal { j in j.marks.removeAll { $0.id == m.id }; j.marks.append(m) }
         }
@@ -706,10 +708,27 @@ struct ReaderView: View {
         let id = chapters[idx+delta].id
         Task { await openChapter(id:id,page:0) }
     }
+    private func episode(for id:String)->Episode {
+        if route.offline {
+            if let row=OfflineLibrary.shared.rows.first(where:{ $0.album==route.albumId && $0.id==id }) {
+                return Episode.offline(row)
+            }
+            return Episode()
+        }
+        let data=chapterCache[id]
+        let series=data?.series ?? []
+        let directory=series.contains(where:{ $0.id==id }) ? series:route.chapters
+        let flag=route.single==false || data?.single==false ? false:(data?.single ?? route.single)
+        return Episode.directory(directory,id:id,flag:flag)
+    }
+    private var currentLabel:String {
+        let label=episode(for:chapterId).label(chapterName,route.albumName)
+        return label.isEmpty ? (chapterName.isEmpty ? route.albumName:chapterName):label
+    }
     private func saveProgress() {
         guard original == nil,!loading,!loadFailed,let point = here else { return }
         library.saveProgress(albumId:route.albumId,chapterId:chapterId,chapterName:chapterName,
-            page:currentPage,albumName:route.albumName,point:point)
+            page:currentPage,albumName:route.albumName,point:point,episode:episode(for:chapterId))
     }
     private func prefetch(after idx:Int) {
         guard !route.offline,ahead > 0 else { return }

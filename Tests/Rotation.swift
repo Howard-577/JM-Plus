@@ -39,6 +39,8 @@ final class RotationTests:XCTestCase {
         let row=app.cells.firstMatch
         XCTAssertTrue(row.waitForExistence(timeout:5))
         XCTAssertEqual(app.cells.count,1)
+        XCTAssertTrue(row.label.contains("第 1 话") || app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS %@", "第 1 话")).firstMatch.waitForExistence(timeout:4))
+        print("125 same-title first episode rendered")
         row.swipeLeft()
         let remove=app.buttons["删除"].firstMatch
         if remove.waitForExistence(timeout:2) { remove.tap() }

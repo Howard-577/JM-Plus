@@ -285,7 +285,7 @@ private struct SettingsHub:View {
                             }
                         }
                         Toggle("自动签到",isOn:$checkIn)
-                        Text("JMReader Plus · 0.10.2 (124)").foregroundStyle(.secondary)
+                        Text("JMReader Plus · 0.10.3 (125)").foregroundStyle(.secondary)
                     }.modifier(DockListMargin()).frame(width:270)
                     Divider()
                     NavigationStack { panel.withDestinations() }.id(choice)
@@ -368,7 +368,9 @@ private struct TestShelf:View {
                     job.state = .paused; job.phase = "暂停"
                     downloads.jobs.append(job)
                 }
-                library.saveProgress(albumId:id,chapterId:id,chapterName:"Episode",page:i,albumName:"History \(i)")
+                let title="History \(i)"
+                let episode=Episode(number:1,count:12,single:false,name:title)
+                library.saveProgress(albumId:id,chapterId:id,chapterName:title,page:i,albumName:title,episode:episode)
                 let c = Comic(id:id,name:"Favorite \(i)",author:"Example")
                 if !library.isFavorite(id) { library.toggleFavorite(c) }
             }

@@ -114,6 +114,7 @@ struct ChapterRef: Identifiable, Hashable {
 }
 
 struct AlbumDetail {
+    var single:Bool?
     var updateStamp:Double?
     var id: String
     var name: String
@@ -130,6 +131,7 @@ struct AlbumDetail {
     var chapters: [ChapterRef]   // empty for one-shots
 
     init(dict d: [String: Any]) {
+        single=Episode.singleFlag(d)
         id = anyString(d["id"])
         name = anyString(d["name"])
         if let c = d["category"] as? [String: Any] { categoryTitle = anyString(c["title"]) }
@@ -163,12 +165,14 @@ struct AlbumDetail {
 }
 
 struct ChapterData {
+    var single:Bool?
     var id: String
     var name: String
     var images: [String]   // file names like "00001.webp"
     var series: [ChapterRef]
 
     init(dict d: [String: Any]) {
+        single=Episode.singleFlag(d)
         id = anyString(d["id"])
         name = anyString(d["name"])
         images = anyStringList(d["images"])

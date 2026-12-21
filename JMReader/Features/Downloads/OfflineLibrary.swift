@@ -16,6 +16,7 @@ struct OfflineChapter: Codable,Identifiable {
     var cleared:Bool?
     var category:String?
     var total:Int?
+    var single:Bool?
     var key:String { JMCrypto.md5Hex("JM/\(album)/\(id)") }
     func url(_ file:String) -> URL {
         let base = OfflineLibrary.root.appendingPathComponent(key).appendingPathComponent(JMCrypto.md5Hex(file))
@@ -94,7 +95,7 @@ final class OfflineLibrary:ObservableObject {
     }
     func enqueue(_ album:AlbumDetail,_ chapters:[ChapterRef]) {
         for ch in chapters where !rows.contains(where:{$0.album == album.id && $0.id == ch.id}) {
-            save(OfflineChapter(album:album.id,title:album.name,id:ch.id,name:ch.name,sort:ch.sort,date:Date().timeIntervalSince1970,category:album.categoryTitle,total:max(1,album.chapters.count)))
+            save(OfflineChapter(album:album.id,title:album.name,id:ch.id,name:ch.name,sort:ch.sort,date:Date().timeIntervalSince1970,category:album.categoryTitle,total:max(1,album.chapters.count),single:album.chapters.isEmpty ? album.single:false))
         }
         resumeAll()
     }
@@ -340,7 +341,7 @@ struct OfflineShelf:View {
                 OfflineCover(book:b).overlay(alignment:.topTrailing) { if picking { CoverSelection(picked:chosen.contains(b.id)) } }
                 Text(b.title).font(.subheadline.bold()).lineLimit(2,reservesSpace:true)
                 Text(b.summary+" · "+diskLabel(b.bytes)).font(.caption).foregroundStyle(.secondary)
-                if let p = library.progressFor(albumId:b.id) { Text("看到第 \(p.page+1) 页").font(.caption) }
+                if let p = library.progressFor(albumId:b.id) { Text(p.progressLabel).font(.caption) }
             }
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).contentShape(Rectangle())
         }.buttonStyle(.plain).contextMenu {

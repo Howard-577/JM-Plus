@@ -119,7 +119,7 @@ struct DetailView: View {
                     }
                 }
             } else if section == 1 {
-                ChapterDirectory(chapters:d.chapters,current:library.progressFor(albumId:d.id)?.chapterId) { ch in
+                ChapterDirectory(chapters:d.chapters,current:library.progressFor(albumId:d.id)?.chapterId,single:d.single) { ch in
                     let pos = library.progressFor(albumId:d.id)
                     startReading(ReaderRoute(albumId:d.id,albumName:d.name,chapters:d.chapters,startChapterId:ch.id,
                         startPage:pos?.chapterId == ch.id ? pos?.page ?? 0 : 0))
@@ -322,9 +322,9 @@ struct DetailView: View {
         let targetChapter = prog?.chapterId ?? d.firstChapterId
         let targetPage = (prog != nil && prog!.chapterId == targetChapter) ? prog!.page : 0
         let route = ReaderRoute(albumId: d.id, albumName: d.name, chapters: d.chapters,
-                                startChapterId: targetChapter, startPage: targetPage)
+                                startChapterId: targetChapter, startPage: targetPage,single:d.single)
         return Button { startReading(route) } label: {
-            Text(prog == nil ? "开始阅读" : "继续阅读 · \(prog!.chapterName) 第\(prog!.page + 1)页")
+            Text(prog.map { "继续阅读 · "+$0.progressLabel } ?? "开始阅读")
                 .font(.headline).foregroundColor(.white)
                 .frame(maxWidth: .infinity).padding(.vertical, 13)
                 .background(appAccent).cornerRadius(12)
@@ -368,6 +368,7 @@ struct DetailView: View {
             // Overall cap: if the album call has not answered in 20 s (a dead
             // or stalled line can otherwise spin on the loading view for
             // minutes), surface the failure state with its retry button.
+            let profile=library.activeProfile
             let d = try await withThrowingTaskGroup(of: AlbumDetail.self) { group in
                 group.addTask { try await JMClient.shared.album(id: albumId) }
                 group.addTask {
@@ -379,6 +380,10 @@ struct DetailView: View {
                 return first
             }
             detail = d
+            if let entry=library.progressFor(albumId:d.id) {
+                library.enrich(d.id,chapter:entry.chapterId,profile:profile,title:d.name,
+                               episode:.directory(d.chapters,id:entry.chapterId,flag:d.single))
+            }
             blockStore.remember(albumId: d.id, tags: d.tags, authors: d.authors)
             cloudFav = d.isFavorite
             if d.isFavorite { account.clearRemovedFav(d.id) }

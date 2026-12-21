@@ -46,7 +46,37 @@ enum SmokeCheck {
         precondition(LayoutMetrics.comicRow==104 && LayoutMetrics.textRow==48 && LayoutMetrics.cover==CGSize(width:66,height:88))
         log("122 migration, search, cache and layout passed")
     }
+    private static func check125() throws {
+        let data=Data(#"{"chapterId":"42","chapterName":"示例","albumName":"示例","page":11,"updatedAt":12345}"#.utf8)
+        var entry=try JSONDecoder().decode(LibraryStore.ProgressEntry.self,from:data)
+        precondition(entry.chapterLabel.isEmpty && entry.progressLabel=="第 12 页")
+        let series=[["id":"42","sort":"1","name":"示例"],["id":"90","sort":"2","name":"4-6"]]
+        let album=AlbumDetail(dict:["id":"42","series_id":"42","series":series])
+        let first=Episode.directory(album.chapters,id:"42",flag:album.single)
+        entry.episode=first
+        precondition(entry.chapterLabel=="第 1 话" && entry.chapterCount==2 && entry.isSingleChapter==false)
+        let decoded=try JSONDecoder().decode(LibraryStore.ProgressEntry.self,from:JSONEncoder().encode(entry))
+        precondition(decoded.updatedAt==12345 && decoded.page==11 && decoded.episode==first)
+        let next=ChapterData(dict:["id":"90","series_id":"42","series":series])
+        let second=Episode.directory(next.series,id:"90",flag:next.single)
+        precondition(second.label("示例 4-6","示例")=="第 4-6 话")
+        precondition(Episode.singleFlag(["id":"42","series_id":"0","series":[]])==true)
+        precondition(Episode.singleFlag(["id":"42","series_id":0])==nil)
+        precondition(Episode.singleFlag(["id":"42","series":[]])==nil)
+        precondition(Episode.singleFlag(["id":"42","series_id":"42","series":[]])==false)
+        precondition(Episode(single:true).label("示例","示例")=="单话")
+        precondition(Episode(single:true).keeping(first).single==false)
+        precondition(Episode(number:2,single:false).label("番外篇","示例")=="番外篇")
+        for n in [1,30,50,80] {
+            let row=OfflineChapter(album:"42",title:"示例",id:String(n),name:"示例",sort:n,total:100)
+            precondition(Episode.offline(row).label("示例","示例")=="第 \(n) 话")
+        }
+        let partial=OfflineChapter(album:"42",title:"示例",id:"42",name:"示例",sort:1,total:1)
+        precondition(Episode.offline(partial).single==nil)
+        log("125 episode identity, merged chapters, offline subsets and legacy progress passed")
+    }
     @MainActor static func run() async {
+        try! check125()
         for local in [false,true] {
             for cloud in [false,true] {
                 precondition(!ShelfEmptyState.noFavorites(local:local,cloud:cloud,loading:true))
@@ -126,7 +156,7 @@ enum SmokeCheck {
         precondition(SweepSelection.range(sequence,["a"],"d","b") == Set(sequence))
         precondition(SweepSelection.range(sequence,["a"],"d","c") == ["a","c","d"])
         precondition(SweepSelection.range(sequence,Set(sequence),"b","d") == ["a"])
-        precondition(HistoryProgress.short("还有空房吗？ 29","还有空房吗") == "第 29 话")
+        precondition(Episode.short("还有空房吗？ 29","还有空房吗") == "第 29 话")
         precondition(HistoryProgress.relative(Date().timeIntervalSince1970) == "刚刚")
         log("118 legacy PDF + chapter, cleared, paused, sweep and history checks OK")
         do {
@@ -158,8 +188,8 @@ enum SmokeCheck {
                 log("relative \(label)")
                 precondition(label.contains(unit) && label.contains("前"))
             }
-            precondition(HistoryProgress.short("示例","示例") == "单话")
-            precondition(HistoryProgress.short("示例 84","示例") == "第 84 话")
+            precondition(Episode.short("示例","示例").isEmpty)
+            precondition(Episode.short("示例 84","示例") == "第 84 话")
             for width:CGFloat in [145,300,700] {
                 let row = HistoryProgress(chapter:String(repeating:"长标题",count:60),page:127)
                 let host = UIHostingController(rootView:row)

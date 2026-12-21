@@ -63,6 +63,7 @@ final class JMClient {
         guard let obj = data as? [String: Any] else { throw JMError.badResponse }
         let detail=AlbumDetail(dict:obj)
         await ShelfAuthors.shared.remember(id,detail.authors.joined(separator:" "),profile:profile)
+        await EpisodeLookup.shared.remember(detail,profile:profile)
         return detail
     }
 

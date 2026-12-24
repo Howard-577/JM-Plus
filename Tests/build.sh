@@ -15,15 +15,21 @@ udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;ds=[
 xcrun simctl bootstatus "$udid" -b
 xcodebuild "${args[@]}" -sdk iphonesimulator -configuration Debug -destination "platform=iOS Simulator,id=$udid" build
 appID=app.private.jmreaderplus
-mkdir "$tmp/old"
-git archive 3782ab26cd2d319cebd95029c570d4bf135ef359 JMReader JMReader.xcodeproj | tar -xf - -C "$tmp/old"
-# Only seed a setting inside the isolated 125 debug fixture.
+for build in 125 126; do
+revision=3782ab26cd2d319cebd95029c570d4bf135ef359
+if [[ "$build" == 126 ]]; then revision=dc49ee09041850ee7b693b076e4336f038a120ab; fi
+mkdir "$tmp/old-$build"
+git archive "$revision" JMReader JMReader.xcodeproj | tar -xf - -C "$tmp/old-$build"
+# Only seed a setting inside the isolated legacy debug fixture.
 sed -i '' '/if library.journal.marks.isEmpty {/a\
                 UserDefaults.standard.set(1,forKey:"plus.appearance")
-' "$tmp/old/JMReader/JMReaderApp.swift"
-(cd "$tmp/old"  && xcodebuild -quiet -project JMReader.xcodeproj -scheme JMReader -derivedDataPath "$tmp/legacy" CODE_SIGNING_ALLOWED=NO -sdk iphonesimulator -configuration Debug -destination "platform=iOS Simulator,id=$udid" build)
-old="$tmp/legacy/Build/Products/Debug-iphonesimulator/JMReader.app"
-test "$(plutil -extract CFBundleVersion raw "$old/Info.plist")" = 125
+' "$tmp/old-$build/JMReader/JMReaderApp.swift"
+if [[ "$build" == 126 ]]; then
+    python3 Tests/seed.py "$tmp/old-$build/JMReader"
+fi
+(cd "$tmp/old-$build"  && xcodebuild -quiet -project JMReader.xcodeproj -scheme JMReader -derivedDataPath "$tmp/legacy-$build" CODE_SIGNING_ALLOWED=NO -sdk iphonesimulator -configuration Debug -destination "platform=iOS Simulator,id=$udid" build)
+old="$tmp/legacy-$build/Build/Products/Debug-iphonesimulator/JMReader.app"
+test "$(plutil -extract CFBundleVersion raw "$old/Info.plist")" = "$build"
 new="$tmp/build/Build/Products/Debug-iphonesimulator/JMReader.app"
 xcrun simctl install "$udid" "$old"
 xcrun simctl launch "$udid" "$appID" --sweep-test
@@ -32,13 +38,14 @@ xcrun simctl terminate "$udid" "$appID"
 data=$(xcrun simctl get_app_container "$udid" "$appID" data)
 
 xcrun simctl install "$udid" "$new"
-xcrun simctl launch "$udid" "$appID" --verify-upgrade
+xcrun simctl launch "$udid" "$appID" --verify-upgrade "from-$build"
 data=$(xcrun simctl get_app_container "$udid" "$appID" data)
 for i in {1..20}; do test -f "$data/Documents/upgrade-result" && break; sleep 1; done
 grep -q OK "$data/Documents/upgrade-result"
-echo "127 upgrade from 125 with favorites, history, bookmarks and settings OK"
+echo "127 upgrade from $build with favorites, history, bookmarks and settings OK"
 xcrun simctl terminate "$udid" "$appID"
 xcrun simctl uninstall "$udid" "$appID"
+done
 xcrun simctl install "$udid" "$new"
 xcrun simctl launch "$udid" app.private.jmreaderplus --plus-smoke
 appdata=$(xcrun simctl get_app_container "$udid" app.private.jmreaderplus data)
@@ -62,6 +69,13 @@ appdata=$(xcrun simctl get_app_container "$udid" app.private.jmreaderplus data)
 cat "$appdata/Documents/rotation"
 grep -q 'intermediate frame' "$appdata/Documents/history-motion"
 echo "124 history animation intermediate frame OK"
+xcrun simctl terminate "$udid" "$appID" || true
+xcrun simctl spawn "$udid" notifyutil -p com.apple.springboard.simulateHomeButton || true
+for appearance in light dark; do
+    xcrun simctl ui "$udid" appearance "$appearance"
+    sleep 2
+    xcrun simctl io "$udid" screenshot "artifacts/home-$appearance.png"
+done
 xcrun simctl shutdown "$udid"
 xcodebuild "${args[@]}" -sdk iphoneos -configuration Release -destination 'generic/platform=iOS' build
 mkdir -p Payload

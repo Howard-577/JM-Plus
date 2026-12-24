@@ -88,6 +88,16 @@ enum SmokeCheck {
         // total 2400, offset 900 and sample line 150 into viewport
         precondition(target.page == 1 && abs(target.fraction - 650.0/1600) < 0.001)
         precondition(canvas.endScrub() == target)
+        _ = canvas.scrub(0.5,chapter:"126")
+        canvas.measured(0.125,key:"126/b")
+        canvas.layoutIfNeeded()
+        precondition(abs(canvas.contentOffset.y - 1744) < 1)
+        _ = canvas.endScrub()
+        let before = canvas.contentOffset.y
+        canvas.toggleZoom(at:CGPoint(x:190,y:before+240),animated:false)
+        precondition(canvas.zoomScale == 2)
+        canvas.toggleZoom(at:.zero,animated:false)
+        precondition(abs(canvas.contentOffset.y - before) < 1)
         canvas.setZoomScale(2,animated:false)
         precondition(canvas.zoomScale == 2)
         _ = canvas.scrub(1,chapter:"126")

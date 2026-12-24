@@ -18,7 +18,7 @@ assert info["MinimumOSVersion"]=="16.0"
 assert info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconName"]=="AppIcon"
 assert list(app.glob("AppIcon*.png"))
 assert not (app/"icon-1024.png").exists()
-assert all(x not in binary for x in [b"--sweep-test",b"--verify-upgrade",b"--plus-smoke"])
+assert all(x not in binary for x in [b"--editor-test",b"--sweep-test",b"--verify-upgrade",b"--plus-smoke"])
 entries=json.loads(Path("artifacts/assets.json").read_text())
 assert any("AppIcon" in str(e) for e in entries)
 print("127 native icon asset types",sorted(set(e.get("AssetType","") for e in entries)))

@@ -1,5 +1,25 @@
 import XCTest
 final class RotationTests:XCTestCase {
+    @MainActor func testBookmarkKeyboard() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sweep-test","--editor-test"]
+        app.launch()
+        defer { app.terminate() }
+        app.buttons["reader-test"].firstMatch.tap()
+        let field = app.textFields["bookmark-note"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout:6))
+        let line = app.descendants(matching:.any).matching(identifier:"bookmark-line").firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout:4))
+        Thread.sleep(forTimeInterval:0.6)
+        let before = line.frame.midY
+        field.tap()
+        field.typeText("sample")
+        XCTAssertEqual(line.frame.midY, before, accuracy:1)
+        app.buttons["保存"].firstMatch.tap()
+        Thread.sleep(forTimeInterval:0.7)
+        XCTAssertFalse(field.exists)
+    }
+
     @MainActor func testDetailCoverPreview() {
         let app = XCUIApplication()
         app.launchArguments = ["--sweep-test"]

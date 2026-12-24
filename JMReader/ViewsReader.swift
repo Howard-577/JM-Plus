@@ -227,6 +227,9 @@ struct ReaderView: View {
                 let p = route.mark?.point ?? (resume ? saved?.point : nil)
                 await navigate(p ?? ReadingPoint(chapter:route.startChapterId,page:route.startPage,file:"",fraction:0,viewport:0))
             }
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--editor-test") { begin(nil) }
+            #endif
             var ticks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds:1_000_000_000)
@@ -329,6 +332,8 @@ struct ReaderView: View {
             Rectangle().fill(appAccent).frame(height:3)
                 .overlay(alignment:.trailing) { Image(systemName:"arrow.up.and.down").padding(10).foregroundColor(.white).background(appAccent,in:Circle()) }
                 .frame(height:44).contentShape(Rectangle())
+                .accessibilityElement(children:.ignore).accessibilityLabel("书签标线")
+                .accessibilityIdentifier("bookmark-line")
                 .position(x:geo.size.width/2,y:geo.size.height * line)
                 .gesture(DragGesture(coordinateSpace:.named("marker")).onChanged { value in
                     line = min(0.96,max(0.12,value.location.y/max(1,geo.size.height)))
@@ -565,6 +570,13 @@ struct ReaderView: View {
     }
     private func fetch(_ id:String) async throws -> ChapterData {
         if let ch = chapterCache[id] { return ch }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--editor-test") {
+            let ch = ChapterData(dict:["id":id,"images":["a.png","b.png","c.png"]])
+            chapterCache[id] = ch
+            return ch
+        }
+        #endif
         var ch:ChapterData
         if route.offline {
             guard let saved = OfflineLibrary.shared.chapter(id) else { throw JMError.badResponse }

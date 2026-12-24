@@ -222,7 +222,7 @@ struct Strip: UIViewRepresentable {
             tile.recycle()
             if pool.count < 12 { pool.append(tile) }
         }
-        private func measured(_ ratio: CGFloat, key: String) {
+        func measured(_ ratio: CGFloat, key: String) {
             guard let cursor = spec?.cursor else { return }
             cursor.loaded.insert(key)
             guard cursor.ratios[key] != ratio else { return }

@@ -27,6 +27,11 @@ struct JMReaderApp: App {
                     precondition(library.progressFor(albumId:"90011")?.page==11)
                     precondition(library.isFavorite("90011") && library.journal.marks.count==500)
                     precondition(UserDefaults.standard.integer(forKey:"plus.appearance")==1)
+                    if ProcessInfo.processInfo.arguments.contains("from-126") {
+                        precondition(library.favorites.first { $0.id == "90011" }?.categoryTitle == "fixture-category")
+                        precondition(library.journal.marks.allSatisfy { $0.note == "fixture-note" })
+                        precondition(OfflineLibrary.shared.rows.contains { $0.id == "90011" && $0.pages == ["a.png"] })
+                    }
                     let file=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("upgrade-result")
                     try! Data("OK".utf8).write(to:file)
                 }
@@ -360,6 +365,12 @@ private struct TestShelf:View {
     @EnvironmentObject var downloads:DownloadManager
     var body:some View {
         List {
+            if ProcessInfo.processInfo.arguments.contains("--editor-test") {
+                NavigationLink("reader-test") {
+                    ReaderView(route:ReaderRoute(albumId:"927",albumName:"Fixture",chapters:[],
+                                                 startChapterId:"927",startPage:0,offline:true))
+                }
+            }
             NavigationLink("offline-test") { OfflineShelf() }
             NavigationLink("local-test") { BookshelfView(segment:2) }
             NavigationLink("bookmark-test") { BookmarkCenter() }

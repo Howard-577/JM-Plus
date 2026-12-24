@@ -160,6 +160,8 @@ struct ReaderView: View {
                 }
             }
         })
+        // The editor is pinned to the top. Keyboard insets must not resize the paper or ruler.
+        .ignoresSafeArea(.keyboard, edges:.bottom)
         .sheet(isPresented:Binding(get:{ panel != nil && !sidePanel },set:{ if !$0 && !sidePanel { panel = nil } })) {
             tools.environment(\.dockSpace,0).presentationDetents([.large])
         }

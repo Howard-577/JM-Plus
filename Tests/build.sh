@@ -47,7 +47,7 @@ xcrun simctl terminate "$udid" "$appID"
 xcrun simctl uninstall "$udid" "$appID"
 done
 xcrun simctl install "$udid" "$new"
-xcrun simctl launch "$udid" app.private.jmreaderplus --plus-smoke
+xcrun simctl launch --stderr="$PWD/artifacts/smoke-stderr.log" "$udid" app.private.jmreaderplus --plus-smoke
 appdata=$(xcrun simctl get_app_container "$udid" app.private.jmreaderplus data)
 for attempt in {1..20}; do
     if [ -f "$appdata/Documents/smoke-result" ]; then break; fi
@@ -55,6 +55,7 @@ for attempt in {1..20}; do
 done
 cat "$appdata/Documents/smoke-progress" || true
 if ! grep -q OK "$appdata/Documents/smoke-result"; then
+    tail -30 artifacts/smoke-stderr.log || true
     xcrun simctl spawn "$udid" log show --last 45s --predicate 'process == "JMReader"' | tail -35 || true
     exit 1
 fi

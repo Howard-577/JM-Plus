@@ -115,8 +115,16 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
                           width:bounds.width/2, height:bounds.height/2)
         }
         zoomTransition = animated
-        zoom(to:rect, animated:animated)
-        if !animated { scrollViewDidEndZooming(self, with:paper, atScale:zoomScale) }
+        if animated {
+            zoom(to:rect, animated:true)
+        } else {
+            // No animation or presentation-layer dependency under Reduce Motion.
+            let target = bounds.width / max(1,rect.width)
+            setZoomScale(target,animated:false)
+            contentOffset = CGPoint(x:min(max(0,rect.minX * target),max(0,contentSize.width-bounds.width)),
+                                    y:min(max(0,rect.minY * target),max(0,contentSize.height-bounds.height)))
+            scrollViewDidEndZooming(self, with:paper, atScale:zoomScale)
+        }
     }
 }
 

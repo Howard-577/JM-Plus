@@ -56,6 +56,25 @@ final class OfflineLibrary:ObservableObject {
     }
     deinit { if let db { sqlite3_close(db) } }
     #if DEBUG
+    func installReaderFixture() {
+        let row = OfflineChapter(album:"927",title:"Fixture",id:"927",name:"Sample",sort:1,
+                                 pages:["a.png","b.png","c.png"],count:3,state:"完成")
+        try! fm.createDirectory(at:row.url("a.png").deletingLastPathComponent(),withIntermediateDirectories:true)
+        for (i,file) in row.pages.enumerated() {
+            let size = CGSize(width:240,height:i == 1 ? 960 : 360)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let image = UIGraphicsImageRenderer(size:size,format:format).image { context in
+                UIColor.systemBlue.setFill()
+                context.fill(CGRect(origin:.zero,size:size))
+                UIColor.white.setFill()
+                context.fill(CGRect(x:0,y:90,width:240,height:4))
+            }
+            try! image.pngData()!.write(to:row.url(file))
+        }
+        precondition(save(row))
+    }
+
     static func test117(_ data:Data) throws {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:temp) }

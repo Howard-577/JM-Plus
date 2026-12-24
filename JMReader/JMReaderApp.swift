@@ -380,6 +380,7 @@ private struct TestShelf:View {
             NavigationLink("marks-test") { MarkList(album:"90001") { _ in } }
             NavigationLink("tasks-test") { DownloadsView(embedded:true) }
         }.onAppear {
+            if ProcessInfo.processInfo.arguments.contains("--editor-test") { OfflineLibrary.shared.installReaderFixture() }
             if library.journal.marks.isEmpty {
                 library.updateJournal { journal in
                     journal.marks=(0..<500).map { i in

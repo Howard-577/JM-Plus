@@ -13,8 +13,16 @@ final class RotationTests:XCTestCase {
         Thread.sleep(forTimeInterval:0.6)
         let before = line.frame.midY
         field.tap()
-        field.typeText("sample")
+        field.typeText("s")
+        let probe = line.value as? String
+        XCTAssertTrue(probe?.contains("a.png/") == true)
+        field.typeText("ample")
+        XCTAssertEqual(line.value as? String,probe)
+        print("Keyboard visible",app.keyboards.firstMatch.exists,probe ?? "")
         XCTAssertEqual(line.frame.midY, before, accuracy:1)
+        field.typeText("\n")
+        Thread.sleep(forTimeInterval:0.6)
+        XCTAssertEqual(line.frame.midY,before,accuracy:1)
         app.buttons["保存"].firstMatch.tap()
         Thread.sleep(forTimeInterval:0.7)
         XCTAssertFalse(field.exists)

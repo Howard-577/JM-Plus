@@ -341,12 +341,22 @@ struct ReaderView: View {
                 .frame(height:44).contentShape(Rectangle())
                 .accessibilityElement(children:.ignore).accessibilityLabel("书签标线")
                 .accessibilityIdentifier("bookmark-line")
+                #if DEBUG
+                .accessibilityValue(editorProbe)
+                #endif
                 .position(x:geo.size.width/2,y:geo.size.height * line)
                 .gesture(DragGesture(coordinateSpace:.named("marker")).onChanged { value in
                     line = min(0.96,max(0.12,value.location.y/max(1,geo.size.height)))
                 })
         }.coordinateSpace(name:"marker")
     }
+    #if DEBUG
+    private var editorProbe: String {
+        guard let view = editCursor.canvas, let p = editCursor.sample?(line),
+              editCursor.loaded.contains(p.chapter + "/" + p.file) else { return "loading" }
+        return "\(p.file)/\(Int(p.fraction*10000))/\(view.zoomScale)/\(view.bounds.height)"
+    }
+    #endif
     private func begin(_ mark:PageMark?) {
         guard original == nil, let here else { return }
         let editor = ReadingCursor()
@@ -577,13 +587,6 @@ struct ReaderView: View {
     }
     private func fetch(_ id:String) async throws -> ChapterData {
         if let ch = chapterCache[id] { return ch }
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--editor-test") {
-            let ch = ChapterData(dict:["id":id,"images":["a.png","b.png","c.png"]])
-            chapterCache[id] = ch
-            return ch
-        }
-        #endif
         var ch:ChapterData
         if route.offline {
             guard let saved = OfflineLibrary.shared.chapter(id) else { throw JMError.badResponse }

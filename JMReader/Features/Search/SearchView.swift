@@ -36,6 +36,7 @@ struct SearchView: View {
     @State private var doujinLoading = false
     @State private var searchOrder = "mr"
     @State private var searchMainTag = 0
+    @State private var submittedScope = 0
     @State private var focused=false
 
     var body: some View {
@@ -88,7 +89,7 @@ struct SearchView: View {
                                     .disabled(doujinLoading)
                                 }
                                 .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 6)
-                                ComicGrid(items: doujinItems, applyBlockFilter: true)
+                                ComicGrid(items: doujinItems, applyBlockFilter: true, openDetail:openDetail)
                             }
                         }
                         .padding(.bottom, 20)
@@ -106,7 +107,8 @@ struct SearchView: View {
                             Text("共 \(total) 本").font(.caption).foregroundColor(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
                         }
-                        ComicGrid(items: items, applyBlockFilter: true) { Task { await loadMore() } }
+                        ComicGrid(items: items, applyBlockFilter: true,
+                                  onLastAppear:{ Task { await loadMore() } }, openDetail:openDetail)
                             .padding(.top, 4)
                         if loading { ProgressView().padding() }
                         if failed { Button("加载失败，重试") { Task { await loadMore() } } }
@@ -139,7 +141,9 @@ struct SearchView: View {
             Button("清空",role:.destructive) { history.clear() }
         }
         .onChange(of: searchOrder) { _ in if searched { runSearch(query) } }
-        .onChange(of: searchMainTag) { _ in if searched { runSearch(query) } }
+        .onChange(of: searchMainTag) { scope in
+            if searched && scope != submittedScope { runSearch(query) }
+        }
         .onAppear {
             if appState.pendingSearch != nil { activate() }
 
@@ -165,6 +169,10 @@ struct SearchView: View {
         loading = false
         failed = false
     }
+    private func openDetail(_ id:String) {
+        path.append(id)
+    }
+
     private func activate() {
         path = NavigationPath()
         if let pending = appState.pendingSearch {
@@ -285,6 +293,7 @@ struct SearchView: View {
         resetSearch()
         searched = true
         submitted = q
+        submittedScope = searchMainTag
         if manual, searchMainTag <= 1, let id = directID {
             let ticket = generation
             loading = true
@@ -295,7 +304,7 @@ struct SearchView: View {
                 if let result, result.id == id, !result.name.isEmpty {
                     items = [Comic(id:id,name:result.name,author:result.authors.first ?? "")]
                     total = 1; page = 1
-                    path.append(id)
+                    openDetail(id)
                 } else { await loadMore() }
             }
             return

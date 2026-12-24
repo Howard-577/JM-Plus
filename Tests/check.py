@@ -2,7 +2,7 @@ import plistlib
 from pathlib import Path
 app=Path("Payload/JMReader.app")
 info=plistlib.loads((app/"Info.plist").read_bytes())
-assert info["CFBundleShortVersionString"]=="1.0.0" and info["CFBundleVersion"]=="126"
+assert info["CFBundleShortVersionString"]=="0.11.0" and info["CFBundleVersion"]=="126"
 assert sorted(info["UIDeviceFamily"]) == [1,2]
 assert info["CFBundleIdentifier"]=="app.private.jmreaderplus"
 assert info["NSFaceIDUsageDescription"]

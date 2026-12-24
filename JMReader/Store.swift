@@ -312,7 +312,7 @@ final class AccountStore: ObservableObject {
     /// additions for 24h (cleared immediately on unfavorite or folder move)
     /// so stale mirrors can never drop them in either sort mode.
     private struct AddedFavPin: Codable {
-        let comic: Comic
+        var comic: Comic
         let addedAt: TimeInterval
     }
     private var addedFavPins: [String: AddedFavPin] = [:]
@@ -407,6 +407,7 @@ final class AccountStore: ObservableObject {
                 let res = try await JMClient.shared.favorites(page: page, folderId: fid)
                 guard username == requestingUser else { return }
                 noteFolders(res.folders)
+                fillFavoriteCategories(res.items)
                 folderTotals[fid] = res.total
                 folderPages[fid] = page
                 let known = Set(loaded.map(\.id))
@@ -560,6 +561,21 @@ final class AccountStore: ObservableObject {
     /// After a favorite addition: clear any removal tombstone and prepend
     /// the comic to the hydrated default-folder cache so FavoritesView reflects
     /// the change immediately without waiting for a server round-trip.
+    func fillFavoriteCategories(_ sources:[Comic]) {
+        guard let owner=cloudOwner,owner==username,!sources.isEmpty else { return }
+        var changed=false
+        for item in sources where !item.categoryTitle.isEmpty && addedFavPins[item.id]?.comic.categoryTitle.isEmpty==true {
+            addedFavPins[item.id]?.comic.categoryTitle=item.categoryTitle
+            changed=true
+        }
+        if changed { saveAddedFavs() }
+        let filled=Comic.fillingCategories(cloudFavorites,from:sources)
+        if filled != cloudFavorites {
+            cloudFavorites=filled
+            persistCloudSnapshot()
+        }
+    }
+
     func applyCloudAddition(_ comic: Comic) {
         clearRemovedFav(comic.id)
         addedFavPins[comic.id] = AddedFavPin(comic: comic, addedAt: Date().timeIntervalSince1970)
@@ -730,6 +746,7 @@ final class AccountStore: ObservableObject {
         guard let user=username,let res = try? await JMClient.shared.favorites(page: 1),user==username else { return }
         lastCloudCheck=Date()
         noteFolders(res.folders)
+        fillFavoriteCategories(res.items)
         if res.total == cloudTotal && res.items.first?.id == cloudFavorites.first?.id {
             if cloudAllFetched || cloudFavorites.count + removedFavTombstones.count >= cloudTotal {
                 cloudAllFetched = true
@@ -863,6 +880,7 @@ final class AccountStore: ObservableObject {
             let user=username
             let res = try await JMClient.shared.favorites(page: cloudPage + 1)
             guard user==username else { return }
+            fillFavoriteCategories(res.items)
             if cloudPage==0 { lastCloudCheck=Date() }
             noteFolders(res.folders)
             cloudTotal = res.total
@@ -1043,7 +1061,8 @@ final class AccountStore: ObservableObject {
                         }
                     }
                 }
-                merged = waveMerged
+                let labels=cloudFavorites.filter { !$0.categoryTitle.isEmpty } + buffered.values.flatMap { $0 }
+                merged = Comic.fillingCategories(waveMerged,from:labels)
                 serverSeen = waveSeen
                 if merged.count != cloudFavorites.count { cloudFavorites = merged }
             }
@@ -1091,7 +1110,8 @@ final class AccountStore: ObservableObject {
             // stays false so the next visit or retry button resumes cleanly.
             if failedPages == 0, serverSeen.count == seenBefore { complete = true; break }
         }
-        if merged.map(\.id) != cloudFavorites.map(\.id) { cloudFavorites = merged }
+        if merged != cloudFavorites { cloudFavorites = merged }
+        fillFavoriteCategories(merged)
         if complete { cloudPage = totalPages }
         cloudAllFetched = complete
         persistCloudSnapshot()
@@ -1268,6 +1288,12 @@ final class LibraryStore: ObservableObject {
     }
 
     func isFavorite(_ id: String) -> Bool { favorites.contains { $0.id == id } }
+
+    func fillFavoriteCategory(_ comic:Comic) {
+        guard !comic.categoryTitle.isEmpty,let index=favorites.firstIndex(where:{ $0.id==comic.id && $0.categoryTitle.isEmpty }) else { return }
+        favorites[index].categoryTitle=comic.categoryTitle
+        if let data=try? JSONEncoder().encode(favorites) { try? data.write(to:favURL,options:.atomic) }
+    }
 
     func toggleFavorite(_ comic: Comic) {
         if isFavorite(comic.id) {

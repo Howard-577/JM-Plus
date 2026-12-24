@@ -1,5 +1,30 @@
 import XCTest
 final class RotationTests:XCTestCase {
+    @MainActor func testDetailCoverPreview() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sweep-test"]
+        app.launch()
+        defer { app.terminate() }
+        app.buttons["chapter-test"].firstMatch.tap()
+        let cover = app.buttons["放大查看封面"].firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout:6))
+        cover.tap()
+        let close = app.buttons["关闭封面"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout:4))
+        let center = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        center.doubleTap()
+        Thread.sleep(forTimeInterval:0.7)
+        center.tap()
+        Thread.sleep(forTimeInterval:0.7)
+        XCTAssertTrue(close.exists)
+        close.tap()
+        XCTAssertTrue(cover.waitForExistence(timeout:4))
+        cover.tap()
+        XCTAssertTrue(close.waitForExistence(timeout:4))
+        center.tap()
+        XCTAssertTrue(cover.waitForExistence(timeout:4))
+    }
+
     @MainActor func testEmptySearchPlacement() {
         var baseline:CGFloat?
         for name in ["history","favorites","bookmark","offline","local"] {

@@ -52,3 +52,25 @@ precondition(starts[(133-1)/10] == 130)
 precondition(ReaderLayout.chapterStarts(0).isEmpty)
 precondition(ReaderLayout.chapterStarts(10) == [0])
 print("Directory boundaries OK")
+
+// 126: actual content heights, zoom and short chapters.
+for height in [250.0, 800, 10000, 200000] {
+    for zoom in [1.0, 2, 5] {
+        let track = ReaderTrack(start: 44, end: 44 + height, viewport: 800 / zoom)
+        for step in 0...100 {
+            let value = Double(step) / 100
+            let y = track.position(value)
+            let expected = 44 + value * max(0, height - 800 / zoom)
+            precondition(abs(expected - y) < 0.00001)
+            precondition(abs(track.progress(y) - (track.enabled ? value : 0)) < 0.00001)
+        }
+        precondition(track.progress(-1) == 0)
+        precondition(track.progress(999999) == (track.enabled ? 1 : 0))
+    }
+}
+let ends = [1000.0, 3000, 8000, 10000]
+for y in stride(from: -2.0, through: 10002, by: 1) {
+    let i = ReaderTrack.index(count: ends.count, y: y) { ends[$0] }
+    precondition(i == (ends.firstIndex(where: { $0 > y }) ?? ends.count - 1))
+}
+print("126 continuous progress and binary search OK")

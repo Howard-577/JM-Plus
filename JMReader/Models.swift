@@ -22,6 +22,18 @@ struct Comic: Identifiable, Codable, Hashable {
     var name: String
     var author: String
     var categoryTitle: String
+
+    static func fillingCategories(_ items:[Comic],from sources:[Comic])->[Comic] {
+        var labels=[String:String]()
+        for item in sources where !item.id.isEmpty && !item.categoryTitle.isEmpty {
+            labels[item.id]=item.categoryTitle
+        }
+        var result=items
+        for i in items.indices where items[i].categoryTitle.isEmpty {
+            if let title=labels[items[i].id] { result[i].categoryTitle=title }
+        }
+        return result
+    }
     var updateStamp:Double? = nil
 
     init(id: String, name: String, author: String, categoryTitle: String = "") {

@@ -73,11 +73,13 @@ struct ComicCell: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius:CoverLayout.radius))
                 .overlay(alignment: .topLeading) {
-                    if columns <= 3 && !comic.categoryTitle.isEmpty {
+                    if !comic.categoryTitle.isEmpty {
                         Text(comic.categoryTitle)
+                            .lineLimit(1)
                             .font(.caption2).padding(.horizontal, 6).padding(.vertical, 3)
                             .background(Color.black.opacity(0.55)).foregroundColor(.white)
                             .cornerRadius(5).padding(6)
+                            .padding(.trailing, selecting ? 32 : 0)
                     }
                 }
                 .overlay(alignment: .topTrailing) {
@@ -105,6 +107,7 @@ struct ComicGrid: View {
     var columnsOverride: Int? = nil
     var applyBlockFilter = false
     var onLastAppear: (() -> Void)? = nil
+    var openDetail: ((String) -> Void)? = nil
     /// When set, cells get a "管理收藏夹" context menu (cloud favorites only).
     var folders: [FavFolder] = []
     var onMoveToFolder: ((Comic, String) -> Void)? = nil
@@ -130,7 +133,9 @@ struct ComicGrid: View {
             _ = await ImagePipe.shared.load(path:ImagePipe.coverPath(albumId:comic.id),targetWidth:AdaptiveCover.pixels(w,scale),priority:5)
         }) { comic in
             CardAction {
-                if selecting { onToggleSelect?(comic) } else { destination=comic.id }
+                if selecting { onToggleSelect?(comic) }
+                else if let openDetail { openDetail(comic.id) }
+                else { destination=comic.id }
             } content:{
                 ComicCell(comic:comic,columns:cols,selecting:selecting,selected:selectedIds.contains(namespace+comic.id))
             }

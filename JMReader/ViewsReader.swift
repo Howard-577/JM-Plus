@@ -13,157 +13,6 @@ struct ReaderRoute: Hashable, Identifiable {
 }
 
 
-final class ReadingCursor {
-    var point:ReadingPoint?
-    var loaded = Set<String>()
-    var lastMotion = Date()
-    var sample:((Double)->ReadingPoint?)?
-}
-struct Strip: UIViewRepresentable {
-    let chapters:[ChapterData]
-    let width:Double
-    let gap:Double
-    let offline:Bool
-    let target:ReadingPoint?
-    let token:Int
-    let cursor:ReadingCursor
-    let edge:[String]
-    let retry:()->Void
-    let tap:()->Void
-    let moved:(ReadingPoint)->Void
-    func makeUIView(context:Context)->Canvas { Canvas() }
-    func updateUIView(_ view:Canvas,context:Context) { view.configure(self) }
-
-    final class Canvas:UIScrollView,UIScrollViewDelegate {
-        struct Row {
-            var point:ReadingPoint
-            var frame:CGRect
-            var key:String { point.chapter+"/"+point.file }
-        }
-        var spec:Strip?
-        var rows = [Row]()
-        var ratios = [String:CGFloat]()
-        private var hosts = [String:UIHostingController<ReaderPageView>]()
-        var labels = [UIButton]()
-        var oldSize = CGSize.zero
-        var busy = false
-        var pending:ReadingPoint?
-        var lastKey = ""
-        func configure(_ next:Strip) {
-            delegate = self
-            contentInsetAdjustmentBehavior = .never
-            let changed = spec?.chapters.map(\.id) != next.chapters.map(\.id) || spec?.width != next.width || spec?.gap != next.gap || spec?.edge != next.edge
-            let jump = spec?.token != next.token
-            spec = next
-            next.cursor.sample = { [weak self] in self?.point($0) }
-            if jump { pending = next.target; lastKey = "" }
-            if changed || jump { rebuild() }
-        }
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            if oldSize != bounds.size { rebuild() }
-            else { displayRows() }
-        }
-        func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
-            guard let current = point(0.25),
-                  let first = rows.first(where: { $0.point.chapter == current.chapter }) else { return false }
-            pending = nil
-            let y = max(0, min(first.frame.minY, contentSize.height - bounds.height))
-            setContentOffset(CGPoint(x:0,y:y),animated:false)
-            return false
-        }
-        func point(_ at:Double)->ReadingPoint? {
-            let y = contentOffset.y + oldSize.height * at
-            guard let row = rows.first(where:{ $0.frame.maxY >= y }) ?? rows.last else { return nil }
-            var p = row.point
-            p.fraction = min(1,max(0,(y-row.frame.minY)/row.frame.height))
-            p.viewport = at
-            return p
-        }
-        func rebuild() {
-            guard !busy,let spec,bounds.width > 1,bounds.height > 1 else { return }
-            busy = true
-            let anchor = pending ?? point(0.25)
-            oldSize = bounds.size
-            let w = max(1,bounds.width * spec.width / 100)
-            var y:CGFloat = 0
-            rows.removeAll(keepingCapacity:true)
-            labels.forEach { $0.removeFromSuperview() }
-            labels.removeAll()
-            func label(_ text:String) {
-                let button = UIButton(type:.system)
-                button.frame = CGRect(x:0,y:y,width:bounds.width,height:44)
-                button.setTitle(text,for:.normal)
-                button.backgroundColor = UIColor.secondarySystemBackground
-                button.addAction(UIAction { [weak self] _ in self?.spec?.retry() },for:.touchUpInside)
-                button.isUserInteractionEnabled = text.contains("重试")
-                labels.append(button)
-                addSubview(button)
-                y += 44
-            }
-            label(spec.edge[0])
-            for (i,ch) in spec.chapters.enumerated() {
-                if i > 0 { label((ch.name.isEmpty ? ch.id : ch.name)+" · "+String(ch.images.count)+" 页") }
-                for (j,file) in ch.images.enumerated() {
-                    let h = w / max(0.001,ratios[ch.id+"/"+file] ?? 0.72)
-                    let rect = CGRect(x:(bounds.width-w)/2,y:y,width:w,height:h)
-                    rows.append(Row(point:ReadingPoint(chapter:ch.id,page:j,file:file,fraction:0),frame:rect))
-                    y += h + spec.gap
-                }
-            }
-            label(spec.edge[1])
-            contentSize = CGSize(width:bounds.width,height:y)
-            if let p = anchor,let row = rows.first(where:{$0.point.chapter == p.chapter && $0.point.page == p.page}) {
-                contentOffset.y = p.offset(y:row.frame.minY,height:row.frame.height,screen:bounds.height,total:y)
-                if ratios[row.key] != nil { pending = nil }
-            }
-            busy = false
-            displayRows()
-        }
-        func scrollViewWillBeginDragging(_ scrollView:UIScrollView) { pending = nil }
-        func scrollViewDidScroll(_ scrollView:UIScrollView) {
-            if !busy && (isDragging || isDecelerating) { spec?.cursor.lastMotion = Date() }
-            displayRows()
-        }
-        func displayRows() {
-            guard !busy,let spec,oldSize == bounds.size else { return }
-            let range = bounds.insetBy(dx:0,dy:-bounds.height*0.65)
-            let visible = rows.filter { range.intersects($0.frame) }
-            let keep = Set(visible.map(\.key))
-            for key in Array(hosts.keys) where !keep.contains(key) {
-                hosts.removeValue(forKey:key)?.view.removeFromSuperview()
-            }
-            for row in visible {
-                let key = row.key
-                if hosts[key] == nil {
-                    let page = ReaderPageView(chapterId:row.point.chapter,file:row.point.file,offline:spec.offline,onWide:{},tap:{ [weak self] _ in self?.spec?.tap() },measured:{ [weak self] ratio in
-                        DispatchQueue.main.async {
-                            guard let self,self.ratios[key] != ratio else { return }
-                            self.spec?.cursor.loaded.insert(key)
-                            self.ratios[key] = ratio
-                            self.rebuild()
-                        }
-                    })
-                    let host = UIHostingController(rootView:page)
-                    host.view.backgroundColor = .clear
-                    hosts[key] = host
-                    addSubview(host.view)
-                }
-                hosts[key]?.view.frame = row.frame
-            }
-            guard let p = pending ?? point(0.25) else { return }
-            spec.cursor.point = p
-            let key = p.chapter+"/"+p.file
-            if lastKey != key {
-                lastKey = key
-                DispatchQueue.main.async { [weak self] in
-                    if self?.lastKey == key { self?.spec?.moved(p) }
-                }
-            }
-        }
-    }
-}
-
 struct ReaderView: View {
     let route: ReaderRoute
     @EnvironmentObject var library: LibraryStore
@@ -179,13 +28,7 @@ struct ReaderView: View {
     @State private var showChrome = false
     @State private var loading = true
     @State private var loadFailed = false
-    @State private var jumpTarget: Int?
-    @State private var sliderValue: Double = 0
-    /// Slider interaction state: swipeAnywhereBack is a simultaneous
-    /// gesture, so a long rightward slider drag also reads as a back
-    /// swipe and pops the reader. While the slider is being dragged —
-    /// and for a beat after it ends, to cover callback ordering — the
-    /// back gesture is suppressed.
+    @AppStorage("plus.zoom") private var allowZoom = true
     @State private var sliderEditing = false
     @State private var didInit = false
     @State private var displayIndex: Int = 0
@@ -324,14 +167,12 @@ struct ReaderView: View {
             TextField("页码",text:$entered).keyboardType(.numberPad)
             Button("跳转") {
                 guard let n = Int(entered), n > 0, n <= pages.count else { return }
-                currentPage = n-1
-                sliderValue = Double(n-1)
-                jumpTarget = n-1
+                position(ReadingPoint(chapter:chapterId,page:n-1,file:pages[n-1],fraction:0,viewport:0))
                 saveProgress()
             }.disabled((Int(entered) ?? 0) <= 0 || (Int(entered) ?? 0) > pages.count)
             Button("取消",role:.cancel) {}
         }
-        .onChange(of:pairs) { groups in
+        .onChange(of:paged ? pairs : []) { groups in
             displayIndex = groups.firstIndex { $0.contains(currentPage) } ?? 0
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -340,15 +181,21 @@ struct ReaderView: View {
             if paged { displayIndex = displayIndex(forLogical: currentPage) }
         }
         .onChange(of: readerMode) { _ in
-            jumpTarget = currentPage
+            if pages.indices.contains(currentPage) {
+                let saved = cursor.point
+                let same = saved?.chapter == chapterId && saved?.page == currentPage
+                let target = ReadingPoint(chapter:chapterId,page:currentPage,file:pages[currentPage],fraction:0,viewport:0)
+                position(same ? (saved ?? target) : target)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) { _ in
             preloadTask?.cancel()
+            ReaderPageProvider.releaseDecodedPages()
             let keep = Set(stripData.map(\.id)).union([original?.chapter ?? ""])
             chapterCache = chapterCache.filter { keep.contains($0.key) }
         }
         .onChange(of:phase) { value in
-            if value != .active { saveProgress() }
+            if value != .active { if sliderEditing { finishScrubbing() } else { saveProgress() } }
             else { cursor.lastMotion = Date() }
         }
         .task(id:"\(chapterId)/\(retryToken)/\(pull)/\(paged)") { await neighbours() }
@@ -384,6 +231,8 @@ struct ReaderView: View {
             if !Task.isCancelled { record(0); saveProgress() }
         }
         .onDisappear {
+            if sliderEditing { finishScrubbing() }
+            ReaderPageProvider.releaseDecodedPages()
             preloadTask?.cancel()
             // Final progress save (per-page saves are silent now), then one
             // refresh signal so the detail view's resume label is current.
@@ -409,14 +258,8 @@ struct ReaderView: View {
         Group {
             if paged && original == nil { pagedContent }
             else if !pages.isEmpty {
-                Strip(chapters:stripData,width:pageWidth,gap:gap,offline:route.offline,target:seek,token:serial,cursor:cursor,
+                Strip(chapters:stripData,width:pageWidth,gap:gap,offline:route.offline,zoom:allowZoom,target:seek,token:serial,cursor:cursor,
                       edge:[edge(-1),edge(1)],retry:{ retryToken += 1 },tap:{ showChrome.toggle() },moved:follow)
-            }
-        }
-        .onChange(of:jumpTarget) { page in
-            if let page,pages.indices.contains(page) {
-                position(ReadingPoint(chapter:chapterId,page:page,file:pages[page],fraction:0,viewport:0))
-                jumpTarget = nil
             }
         }
     }
@@ -467,43 +310,65 @@ struct ReaderView: View {
     private func displayIndex(forLogical page: Int) -> Int {
         pairs.firstIndex { $0.contains(page) } ?? 0
     }
-    private func pageImage(_ index:Int) -> some View {
-        let key = chapterId+"/"+pages[index]
-        return ReaderPageView(chapterId:chapterId,file:pages[index],offline:route.offline,onWide:{ wide.insert(index) },tap:{ side in
-            if paged && side != 0 { stepPage(displayDelta:side) }
+    private func spreadView(_ group: [Int]) -> some View {
+        let id = chapterId
+        let files = group.map { pages[$0] }
+        return ReaderSpread(chapter:id,files:files,offline:route.offline,zoom:allowZoom,
+                            gap:gap,delaying:sliderEditing,tap:{ side in
+            if side != 0 { stepPage(displayDelta:side) }
             else { showChrome.toggle() }
-        },measured:{ _ in cursor.loaded.insert(key) })
+        },measured:{ file,ratio in
+            guard id == chapterId, let page = pages.firstIndex(of:file) else { return }
+            cursor.loaded.insert(id+"/"+file)
+            cursor.ratios[id+"/"+file] = ratio
+            if ratio > 1 && !wide.contains(page) { wide.insert(page) }
+        })
     }
     private var pagedContent: some View {
         let groups = pairs
         return TabView(selection:$displayIndex) {
             ForEach(groups.indices,id:\.self) { i in
-                HStack(spacing:gap) {
-                    ForEach(groups[i],id:\.self) { page in
-                        pageImage(page).frame(maxWidth:.infinity,maxHeight:.infinity)
-                    }
-                }
+                spreadView(groups[i])
                 .frame(width:max(1,readingWidth * pageWidth / 100))
                 .tag(i)
             }
         }
         .tabViewStyle(.page(indexDisplayMode:.never))
         .onChange(of:displayIndex) { i in
-            guard !restoring, groups.indices.contains(i), !groups[i].contains(currentPage),
+            guard !restoring, !sliderEditing, groups.indices.contains(i), !groups[i].contains(currentPage),
                   let page = groups[i].min() else { return }
             cursor.lastMotion = Date()
             direction = page < currentPage ? -1 : 1
             currentPage = page
-            sliderValue = Double(page)
             saveProgress()
             prefetch(after:page)
         }
     }
-    private func tapZone(action: @escaping () -> Void) -> some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onTapGesture { action() }
+    private func scrub(_ value: Double) {
+        guard !pages.isEmpty else { return }
+        let page: Int
+        if paged {
+            page = Int((value * Double(pages.count-1)).rounded())
+        } else {
+            guard let p = cursor.canvas?.scrub(value,chapter:chapterId), p.chapter == chapterId else { return }
+            page = p.page
+        }
+        guard pages.indices.contains(page), currentPage != page else { return }
+        direction = page < currentPage ? -1 : 1
+        currentPage = page
+        if paged { displayIndex = displayIndex(forLogical:page) }
+    }
+
+    private func finishScrubbing() {
+        guard sliderEditing else { return }
+        if !paged, let p = cursor.canvas?.endScrub(), p.chapter == chapterId {
+            currentPage = p.page
+            seek = p
+        }
+        sliderEditing = false
+        cursor.lastMotion = Date()
+        saveProgress()
+        prefetch(after:currentPage)
     }
 
     private func stepPage(displayDelta: Int) {
@@ -560,18 +425,16 @@ struct ReaderView: View {
                     .disabled(chapterIndex == nil || chapterIndex == 0)
                 if !pages.isEmpty {
                     Button { entered = ""; jump = true } label: {
-                        Text("\(Int(sliderValue)+1) / \(pages.count)").monospacedDigit().fixedSize().frame(minHeight:44)
+                        Text("\(currentPage+1) / \(pages.count)").monospacedDigit().fixedSize().frame(minHeight:44)
                     }
-                    Slider(value: $sliderValue, in: 0...Double(max(pages.count - 1, 1)), step: 1) { editing in
-                        sliderEditing = editing
-                        if !editing {
-                            let target = min(pages.count - 1, Int(sliderValue))
-                            currentPage = max(0,target)
-                            saveProgress()
-                            jumpTarget = currentPage
-                        }
-                    }
-                    .tint(appAccent)
+                    ReaderSlider(cursor:cursor,
+                                 pageValue:paged ? Double(currentPage)/Double(max(1,pages.count-1)) : nil,
+                                 count:pages.count,begin:{
+                        sliderEditing = true
+                        preloadTask?.cancel()
+                        cursor.lastMotion = Date()
+                    },move:scrub,end:finishScrubbing)
+                    .frame(height:44)
                 }
                 Button("下一话") { stepChapter(1) }
                     .disabled(chapterIndex == nil || chapterIndex == chapters.count - 1)
@@ -664,10 +527,11 @@ struct ReaderView: View {
         cursor.lastMotion = Date()
         cursor.point = dest
         follow(dest)
-        displayIndex = displayIndex(forLogical:dest.page)
+        if paged { displayIndex = displayIndex(forLogical:dest.page) }
     }
     private func follow(_ p:ReadingPoint) {
-        guard !loading,let ch = chapterCache[p.chapter] else { return }
+        guard !sliderEditing,!loading,let ch = chapterCache[p.chapter] else { return }
+        let changed = chapterId != p.chapter || p.page != currentPage
         if chapterId != p.chapter {
             direction = (chapters.firstIndex(where:{$0.id == p.chapter}) ?? 0) < (chapterIndex ?? 0) ? -1 : 1
             chapterId = p.chapter
@@ -677,8 +541,7 @@ struct ReaderView: View {
             if !ch.series.isEmpty { seriesFromAPI = ch.series }
         } else if p.page != currentPage { direction = p.page < currentPage ? -1 : 1 }
         currentPage = p.page
-        if !sliderEditing { sliderValue = Double(p.page) }
-        prefetch(after:p.page)
+        if changed { prefetch(after:p.page) }
     }
     private func neighbours() async {
         guard let idx = chapterIndex else { return }
@@ -726,7 +589,7 @@ struct ReaderView: View {
         return label.isEmpty ? (chapterName.isEmpty ? route.albumName:chapterName):label
     }
     private func saveProgress() {
-        guard original == nil,!loading,!loadFailed,let point = here else { return }
+        guard !sliderEditing,original == nil,!loading,!loadFailed,let point = here else { return }
         library.saveProgress(albumId:route.albumId,chapterId:chapterId,chapterName:chapterName,
             page:currentPage,albumName:route.albumName,point:point,episode:episode(for:chapterId))
     }
@@ -755,76 +618,6 @@ struct ReaderView: View {
                     }
                 }
             }
-        }
-    }
-}
-
-private struct ReaderPageView: View {
-    let chapterId:String
-    let file:String
-    let offline:Bool
-    let onWide:()->Void
-    let tap:(Int)->Void
-    var measured:((CGFloat)->Void)? = nil
-    @State private var image:UIImage?
-    @State private var failed = false
-    @State private var ratio:CGFloat = 0.72
-    @State private var retry = 0
-    @State private var zoom:CGFloat = 1
-    @State private var origin = CGSize.zero
-    @GestureState private var pinch:CGFloat = 1
-    @GestureState private var pan = CGSize.zero
-    @AppStorage("plus.zoom") private var allowZoom = true
-
-    private var key:String { "\(chapterId)/\(file)/\(retry)/\(offline)" }
-    var body: some View {
-        Group {
-            if let image {
-                Image(uiImage:image).resizable().scaledToFit()
-                    .scaleEffect(max(1,min(5,zoom*pinch)))
-                    .offset(x:origin.width+pan.width,y:origin.height+pan.height)
-                    .overlay(GeometryReader { geo in
-                        Color.clear.contentShape(Rectangle())
-                            .gesture(SpatialTapGesture(count:2).exclusively(before:SpatialTapGesture()).onEnded { event in
-                                switch event {
-                                case .first:
-                                    if allowZoom { zoom = zoom == 1 ? 2 : 1; origin = .zero }
-                                case .second(let value):
-                                    let x = value.location.x / max(geo.size.width,1)
-                                    tap(x < 0.28 ? -1 : x > 0.72 ? 1 : 0)
-                                }
-                            })
-                    })
-                    .simultaneousGesture(MagnificationGesture().updating($pinch) { v,s,_ in s = v }
-                        .onEnded { zoom = min(5,max(1,zoom * $0)); if zoom == 1 { origin = .zero } })
-                    .gesture(DragGesture().updating($pan) { v,s,_ in s = v.translation }
-                        .onEnded { v in
-                            origin.width += v.translation.width
-                            origin.height += v.translation.height
-                        },including:zoom > 1 ? .all : .subviews)
-                    .clipped()
-            } else if failed {
-                ZStack {
-                    Color.clear.contentShape(Rectangle()).onTapGesture { tap(0) }
-                    Button("图片加载失败，点此重试") { retry += 1 }.padding(40)
-                }
-            } else {
-                Color.gray.opacity(0.1).aspectRatio(ratio,contentMode:.fit).overlay(ProgressView()).onTapGesture { tap(0) }
-            }
-        }
-        .onDisappear { image = nil }
-        .task(id:key) {
-            zoom = 1
-            origin = .zero
-            image = nil
-            failed = false
-            let stem = (file as NSString).deletingPathExtension
-            let result = await ReaderPageProvider.image(chapter:chapterId,file:file,stem:stem,offline:offline)
-            guard !Task.isCancelled else { return }
-            if let result { ratio = result.size.width / max(1,result.size.height); measured?(ratio) }
-            image = result
-            failed = result == nil
-            if let result, result.size.width > result.size.height { onWide() }
         }
     }
 }

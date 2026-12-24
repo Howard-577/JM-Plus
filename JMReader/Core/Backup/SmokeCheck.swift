@@ -75,7 +75,42 @@ enum SmokeCheck {
         precondition(Episode.offline(partial).single==nil)
         log("125 episode identity, merged chapters, offline subsets and legacy progress passed")
     }
+    @MainActor private static func check126() {
+        let cursor = ReadingCursor()
+        let chapter = ChapterData(dict:["id":"126","images":["a","b","c"]])
+        cursor.ratios = ["126/a":1, "126/b":0.25, "126/c":1]
+        let strip = Strip(chapters:[chapter],width:100,gap:0,offline:true,zoom:true,
+                          target:nil,token:1,cursor:cursor,edge:["",""],retry:{},tap:{},moved:{ _ in })
+        let canvas = Strip.Canvas(frame:CGRect(x:0,y:0,width:400,height:600))
+        canvas.configure(strip)
+        precondition(canvas.maximumZoomScale == 5 && cursor.enabled)
+        guard let target = canvas.scrub(0.5,chapter:"126") else { preconditionFailure() }
+        // total 2400, offset 900 and sample line 150 into viewport
+        precondition(target.page == 1 && abs(target.fraction - 650.0/1600) < 0.001)
+        precondition(canvas.endScrub() == target)
+        canvas.setZoomScale(2,animated:false)
+        precondition(canvas.zoomScale == 2)
+        _ = canvas.scrub(1,chapter:"126")
+        precondition(canvas.endScrub()?.page == 2)
+        precondition(abs((cursor.sample?(1)?.fraction ?? 0) - 1) < 0.001)
+        let cover = ReaderCanvas(frame:CGRect(x:0,y:0,width:400,height:600))
+        cover.prepare(zoom:true,preview:true)
+        cover.sizePaper(cover.bounds.size)
+        precondition(cover.viewForZooming(in:cover) === cover.paper)
+        cover.prepare(zoom:false)
+        precondition(cover.maximumZoomScale == 1 && cover.pinchGestureRecognizer?.isEnabled != true)
+        log("126 native canvas, variable heights, zoom and scrub checks passed")
+    }
+
     @MainActor static func run() async {
+        check126()
+        let unlabeled=Comic(id:"123",name:"Book",author:"Author")
+        let labeled=Comic(id:"123",name:"Other",author:"",categoryTitle:"韩漫")
+        let other=Comic(id:"124",name:"Book",author:"")
+        var expected=unlabeled
+        expected.categoryTitle="韩漫"
+        precondition(Comic.fillingCategories([unlabeled,other],from:[labeled]) == [expected,other])
+        precondition(Comic.fillingCategories([expected],from:[unlabeled]) == [expected])
         try! check125()
         for local in [false,true] {
             for cloud in [false,true] {

@@ -110,7 +110,7 @@ struct ReaderPreferences: View {
                     Toggle("错开一页配对",isOn:$offset)
                 }
                 Toggle("卷轴连续切章",isOn:$pull)
-                Toggle("双击缩放",isOn:$zoom)
+                Toggle("双指与双击缩放",isOn:$zoom)
             }
             Section("画面") {
                 Picker("背景",selection:$bg) {

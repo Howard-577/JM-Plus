@@ -78,6 +78,11 @@ final class ImagePipe {
     static func decodeWidth(_ path:String,_ scramble:Int,_ requested:CGFloat)->CGFloat {
         scramble>0 || path.hasPrefix("/media/photos/") ? 0:requested
     }
+    func cachedPage(chapter:String, file:String) -> UIImage? {
+        let path = Self.pagePath(chapterId:chapter,file:file)
+        let split = Self.splitNum(chapterId:chapter,stem:(file as NSString).deletingPathExtension)
+        return memCache.object(forKey:"\(path)#\(split)#0" as NSString)
+    }
     func cachedCover(_ path:String,_ scramble:Int,_ width:CGFloat)->UIImage? {
         guard Self.decodeWidth(path,scramble,width)>0 else { return nil }
         return covers.object(forKey:"\(path)#\(scramble)#\(Int(width))" as NSString)
@@ -129,7 +134,9 @@ final class ImagePipe {
             }
         }
         guard let downloaded = raw else { return nil }
-        return scrambleNum > 0 ? Self.descramble(downloaded, num: scrambleNum) : downloaded
+        if scrambleNum > 0 { return Self.descramble(downloaded, num:scrambleNum) }
+        if targetWidth == 0 { return downloaded.preparingForDisplay() ?? downloaded }
+        return downloaded
     }
 
     /// Decode with optional ImageIO thumbnail downsampling (much cheaper than full-size decode).

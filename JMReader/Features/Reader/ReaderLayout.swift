@@ -27,3 +27,27 @@ enum ReaderLayout {
         return rtl ? Array(result.reversed()) : result
     }
 }
+
+/// Unscaled chapter coordinates, excluding chapter labels and adjacent chapters.
+struct ReaderTrack {
+    let start: Double
+    let end: Double
+    let viewport: Double
+    var distance: Double { max(0, end - start - viewport) }
+    var enabled: Bool { distance > 0 }
+    func position(_ value: Double) -> Double {
+        start + min(1, max(0, value)) * distance
+    }
+    func progress(_ y: Double) -> Double {
+        enabled ? min(1, max(0, (y - start) / distance)) : 0
+    }
+    static func index(count: Int, y: Double, bottom: (Int) -> Double) -> Int {
+        precondition(count > 0)
+        var low = 0, high = count - 1
+        while low < high {
+            let mid = (low + high) / 2
+            if bottom(mid) > y { high = mid } else { low = mid + 1 }
+        }
+        return low
+    }
+}

@@ -1,0 +1,261 @@
+import SwiftUI
+
+struct Strip: UIViewRepresentable {
+    let chapters: [ChapterData]
+    let width: Double
+    let gap: Double
+    let offline: Bool
+    let zoom: Bool
+    let target: ReadingPoint?
+    let token: Int
+    let cursor: ReadingCursor
+    let edge: [String]
+    let retry: () -> Void
+    let tap: () -> Void
+    let moved: (ReadingPoint) -> Void
+
+    func makeUIView(context: Context) -> Canvas { Canvas() }
+    func updateUIView(_ view: Canvas, context: Context) { view.configure(self) }
+
+    final class Canvas: ReaderCanvas {
+        struct Row {
+            var point: ReadingPoint
+            var frame: CGRect
+            var key: String { point.chapter + "/" + point.file }
+        }
+        private var spec: Strip?
+        private var rows = [Row]()
+        private var ranges = [String:Range<Int>]()
+        private var tiles = [Int:ReaderTile]()
+        private var pool = [ReaderTile]()
+        private var labels = [UIButton]()
+        private var oldSize = CGSize.zero
+        private var busy = false
+        private var pending: ReadingPoint?
+        private var lastKey = ""
+        private var draggingChapter: String?
+        private var dirty = false
+        private var scheduled = false
+        private var bottomAnchor: String?
+        private var pinching = false
+
+        func configure(_ next: Strip) {
+            let jump = spec?.token != next.token
+            let changed = spec?.chapters.map(\.id) != next.chapters.map(\.id) ||
+                spec?.width != next.width || spec?.gap != next.gap || spec?.edge != next.edge
+            spec = next
+            continuous = true
+            prepare(zoom:next.zoom)
+            tapped = { _ in next.tap() }
+            next.cursor.canvas = self
+            next.cursor.sample = { [weak self] in self?.point($0) }
+            if jump {
+                pinching = false
+                pending = next.target
+                bottomAnchor = nil
+                lastKey = ""
+                draggingChapter = nil
+            }
+            if changed || jump {
+                dirty = true
+                if draggingChapter == nil && (!isZooming || jump) { rebuild() }
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard !busy else { return }
+            if oldSize != bounds.size { rebuild() }
+            else { displayRows() }
+        }
+
+        private var scale: CGFloat { max(0.001, zoomScale) }
+        private func index(_ y: CGFloat) -> Int {
+            ReaderTrack.index(count:rows.count, y:y) { rows[$0].frame.maxY }
+        }
+        private func point(_ at: Double) -> ReadingPoint? {
+            guard !rows.isEmpty else { return nil }
+            let y = (contentOffset.y + oldSize.height * at) / scale
+            let row = rows[index(y)]
+            var p = row.point
+            p.fraction = min(1,max(0,(y-row.frame.minY)/row.frame.height))
+            p.viewport = at
+            return p
+        }
+
+        private func track(_ chapter: String) -> ReaderTrack? {
+            guard let r = ranges[chapter], !r.isEmpty else { return nil }
+            return ReaderTrack(start:rows[r.lowerBound].frame.minY,
+                               end:rows[r.upperBound-1].frame.maxY, viewport:bounds.height/scale)
+        }
+
+        func scrub(_ value: Double, chapter: String) -> ReadingPoint? {
+            guard !pinching, let t = track(chapter), t.enabled else { return nil }
+            draggingChapter = chapter
+            pending = nil
+            bottomAnchor = value >= 1 ? chapter : nil
+            setContentOffset(CGPoint(x:contentOffset.x,y:t.position(value)*scale),animated:false)
+            displayRows()
+            return point(0.25)
+        }
+
+        func endScrub() -> ReadingPoint? {
+            guard let chapter = draggingChapter else { return nil }
+            let anchor = point(0.25)
+            draggingChapter = nil
+            if dirty { rebuild() } else { displayRows() }
+            let result = point(0.25) ?? anchor
+            if let result, result.chapter == chapter {
+                lastKey = result.chapter + "/" + result.file
+                spec?.cursor.point = result
+                return result
+            }
+            return anchor
+        }
+
+        @objc func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+            guard let p = point(0.25), let t = track(p.chapter) else { return false }
+            pending = nil
+            bottomAnchor = nil
+            setContentOffset(CGPoint(x:contentOffset.x,y:t.start*scale),animated:false)
+            return false
+        }
+
+        private func rebuild() {
+            guard !busy, let spec, bounds.width > 1, bounds.height > 1 else { return }
+            busy = true
+            dirty = false
+            let anchor = pending ?? point(0.25)
+            let horizontal = oldSize.width > 0 ? (contentOffset.x + oldSize.width/2)/(oldSize.width*scale) : 0.5
+            oldSize = bounds.size
+            var reusable = [ReadingPoint:ReaderTile]()
+            for (i,tile) in tiles { reusable[rows[i].point] = tile }
+            tiles.removeAll(keepingCapacity:true)
+            ranges.removeAll(keepingCapacity:true)
+            rows.removeAll(keepingCapacity:true)
+            labels.forEach { $0.removeFromSuperview() }
+            labels.removeAll()
+            let w = max(1,bounds.width * spec.width / 100)
+            var y: CGFloat = 0
+            func label(_ text: String) {
+                let button = UIButton(type:.system)
+                button.frame = CGRect(x:0,y:y,width:bounds.width,height:44)
+                button.setTitle(text,for:.normal)
+                button.backgroundColor = .secondarySystemBackground
+                button.addAction(UIAction { [weak self] _ in self?.spec?.retry() },for:.touchUpInside)
+                button.isUserInteractionEnabled = text.contains("重试")
+                labels.append(button)
+                paper.addSubview(button)
+                y += 44
+            }
+            label(spec.edge[0])
+            for (i,ch) in spec.chapters.enumerated() {
+                if i > 0 { label((ch.name.isEmpty ? ch.id : ch.name)+" · "+String(ch.images.count)+" 页") }
+                let first = rows.count
+                for (j,file) in ch.images.enumerated() {
+                    let key = ch.id + "/" + file
+                    let h = w / max(0.001,spec.cursor.ratios[key] ?? 0.72)
+                    let frame = CGRect(x:(bounds.width-w)/2,y:y,width:w,height:h)
+                    let page = ReadingPoint(chapter:ch.id,page:j,file:file,fraction:0)
+                    if let tile = reusable.removeValue(forKey:page) {
+                        tiles[rows.count] = tile
+                        tile.frame = frame
+                    }
+                    rows.append(Row(point:page,frame:frame))
+                    y += h + spec.gap
+                }
+                ranges[ch.id] = first..<rows.count
+            }
+            for tile in reusable.values { recycle(tile) }
+            label(spec.edge[1])
+            sizePaper(CGSize(width:bounds.width,height:y))
+            if let p = anchor, let r = ranges[p.chapter], p.page >= 0, p.page < r.count {
+                let row = rows[r.lowerBound + p.page]
+                let offset = p.offset(y:row.frame.minY*scale,height:row.frame.height*scale,
+                                      screen:bounds.height,total:y*scale)
+                let bottom = bottomAnchor == p.chapter ? track(p.chapter)?.position(1) : nil
+                let x = min(max(0,contentSize.width-bounds.width),max(0,contentSize.width*horizontal-bounds.width/2))
+                contentOffset = CGPoint(x:x,y:bottom.map { $0 * scale } ?? offset)
+                if spec.cursor.ratios[row.key] != nil { pending = nil }
+            }
+            busy = false
+            displayRows()
+        }
+
+        @objc func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            pending = nil
+            bottomAnchor = nil
+        }
+        @objc func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+            pinching = true
+            pending = nil
+            bottomAnchor = nil
+        }
+        override func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+            pinching = false
+            if dirty && draggingChapter == nil { rebuild() }
+            displayRows()
+        }
+        @objc func scrollViewDidZoom(_ scrollView: UIScrollView) { displayRows() }
+        @objc func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            if !busy && (isDragging || isDecelerating) {
+                spec?.cursor.lastMotion = Date()
+                if draggingChapter == nil { bottomAnchor = nil }
+            }
+            displayRows()
+        }
+
+        private func recycle(_ tile: ReaderTile) {
+            tile.recycle()
+            if pool.count < 12 { pool.append(tile) }
+        }
+        private func measured(_ ratio: CGFloat, key: String) {
+            guard let cursor = spec?.cursor else { return }
+            cursor.loaded.insert(key)
+            guard cursor.ratios[key] != ratio else { return }
+            cursor.ratios[key] = ratio
+            dirty = true
+            guard !scheduled else { return }
+            scheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.scheduled = false
+                if self.dirty && self.draggingChapter == nil && !self.isZooming { self.rebuild() }
+            }
+        }
+        private func displayRows() {
+            guard !busy, let spec, oldSize == bounds.size, !rows.isEmpty else { return }
+            let margin = draggingChapter == nil ? bounds.height * 0.65 : 0
+            let visible = index((bounds.minY-margin)/scale)...index((bounds.maxY+margin)/scale)
+            for i in Array(tiles.keys) where !visible.contains(i) {
+                if let tile = tiles.removeValue(forKey:i) { recycle(tile) }
+            }
+            for i in visible where tiles[i] == nil {
+                let row = rows[i]
+                let tile = pool.popLast() ?? ReaderTile(frame:.zero)
+                tiles[i] = tile
+                tile.frame = row.frame
+                paper.addSubview(tile)
+                tile.bind(chapter:row.point.chapter,file:row.point.file,offline:spec.offline,
+                          delaying:draggingChapter != nil) { [weak self] ratio in
+                    self?.measured(ratio,key:row.key)
+                }
+            }
+            guard !pinching, let p = pending ?? point(0.25) else { return }
+            spec.cursor.point = p
+            guard draggingChapter == nil else { return }
+            if let t = track(p.chapter) {
+                spec.cursor.update(t.progress(contentOffset.y/scale), enabled:t.enabled)
+            }
+            let key = p.chapter + "/" + p.file
+            if lastKey != key {
+                lastKey = key
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.lastKey == key, self.draggingChapter == nil,
+                          let latest = self.spec?.cursor.point, latest.chapter + "/" + latest.file == key else { return }
+                    self.spec?.moved(latest)
+                }
+            }
+        }
+    }
+}

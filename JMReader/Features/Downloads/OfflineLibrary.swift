@@ -117,6 +117,7 @@ final class OfflineLibrary:ObservableObject {
         guard let db, rows.contains(where:{$0.key == row.key && $0.state == row.state}) else { return }
         guard sqlite3_exec(db,"DELETE FROM jobs WHERE k='\(row.key)'",nil,nil,nil) == SQLITE_OK else { message = "删除失败"; return }
         rows.removeAll { $0.key == row.key }
+        ReaderPageProvider.releaseDecodedPages()
         let dir = Self.root.appendingPathComponent(row.key)
         if fm.fileExists(atPath:dir.path) {
             do { try fm.removeItem(at:dir) } catch { message = "清理章节文件失败" }
@@ -203,18 +204,40 @@ final class OfflineLibrary:ObservableObject {
 }
 
 enum ReaderPageProvider {
-    @MainActor static func image(chapter:String,file:String,stem:String,offline:Bool) async -> UIImage? {
-        let local = OfflineLibrary.shared.rows.first { $0.id == chapter && $0.state == "完成" }?.url(file)
+    private static let originals: NSCache<NSURL, UIImage> = {
+        let cache = NSCache<NSURL, UIImage>()
+        cache.totalCostLimit = Int(min(ProcessInfo.processInfo.physicalMemory/48,256*1024*1024))
+        cache.countLimit = 32
+        return cache
+    }()
+    static func releaseDecodedPages() { originals.removeAllObjects() }
+
+    private static func read(_ url: URL) async -> UIImage? {
+        if let cached = originals.object(forKey:url as NSURL) { return cached }
+        return await ImagePipeline.shared.load("offline/" + url.path,priority:0) {
+            guard let image = UIImage(contentsOfFile:url.path) else { return nil }
+            let prepared = image.preparingForDisplay() ?? image
+            let cost = prepared.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+            originals.setObject(prepared,forKey:url as NSURL,cost:cost)
+            return prepared
+        }
+    }
+
+    static func image(chapter:String,file:String,stem:String,offline:Bool) async -> UIImage? {
+        let row = await MainActor.run {
+            OfflineLibrary.shared.rows.first { $0.id == chapter && $0.state == "完成" }
+        }
+        guard !Task.isCancelled else { return nil }
+        let local = row?.url(file)
         if let url = local, offline || url.pathExtension == "png",
-           let image = UIImage(contentsOfFile:url.path) { return image }
-        guard !offline else { return nil }
+           let image = await read(url) { return image }
+        guard !offline, !Task.isCancelled else { return nil }
         if let image = await ImagePipe.shared.load(path:ImagePipe.pagePath(chapterId:chapter,file:file),
               scrambleNum:ImagePipe.splitNum(chapterId:chapter,stem:stem)) { return image }
-        return local.flatMap { UIImage(contentsOfFile:$0.path) }
-
+        guard !Task.isCancelled, let local, local.pathExtension != "png" else { return nil }
+        return await read(local)
     }
 }
-
 
 struct OfflinePicker:View {
     let album:AlbumDetail

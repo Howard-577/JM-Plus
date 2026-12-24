@@ -25,10 +25,13 @@ struct DetailView: View {
     /// stack's visual order one step behind (the reader ran underneath the
     /// detail/author views and only surfaced after they were popped).
     @State private var readerRoute: ReaderRoute?
+    @Namespace private var coverSource
+    @State private var showingCover = false
+    @State private var originalCover: UIImage?
 
     private var asComic: Comic? {
         guard let d = detail else { return nil }
-        return Comic(id: d.id, name: d.name, author: d.authors.first ?? "")
+        return Comic(id: d.id, name: d.name, author: d.authors.first ?? "",categoryTitle:d.categoryTitle)
     }
 
     private var isFav: Bool {
@@ -172,6 +175,11 @@ struct DetailView: View {
             }
         }
         .swipeAnywhereBack { dismiss() }
+        .fullScreenCover(isPresented:$showingCover) {
+            if let d = detail {
+                DetailCover(albumID:d.id,source:coverSource,showing:$showingCover,expanded:true,image:$originalCover)
+            }
+        }
         .fullScreenCover(item: $readerRoute) { route in
             ReaderView(route: route)
         }
@@ -275,8 +283,7 @@ struct DetailView: View {
     }
 
     private func header(_ d: AlbumDetail) -> some View {
-        RemoteImage(path:ImagePipe.coverPath(albumId:d.id))
-            .frame(width:96,height:128).clipped().cornerRadius(10)
+        DetailCover(albumID:d.id,source:coverSource,showing:$showingCover,expanded:false,image:$originalCover).id(d.id)
     }
 
     private func authorRow(_ d: AlbumDetail) -> some View {
@@ -380,6 +387,10 @@ struct DetailView: View {
                 return first
             }
             detail = d
+            if profile==library.activeProfile,!PrivateMode.enabled,let comic=asComic,!comic.categoryTitle.isEmpty {
+                library.fillFavoriteCategory(comic)
+                account.fillFavoriteCategories([comic])
+            }
             if let entry=library.progressFor(albumId:d.id) {
                 library.enrich(d.id,chapter:entry.chapterId,profile:profile,title:d.name,
                                episode:.directory(d.chapters,id:entry.chapterId,flag:d.single))

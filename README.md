@@ -1,6 +1,8 @@
-# JMReader Plus · 0.3.0 开发快照
+# JM+ 0.11.1（127）候选版
 
-2026-12-17，Windows 本地整合。尚未通过 Xcode 编译或真机验收。保留原来的 JMReader target 和 scheme，独立包名为 app.private.jmreaderplus。
+私有仓库 Howard-577/JM-Plus。main 保留稳定基线，develop 进行候选验证。JMReader 工程及 scheme，最低 iOS/iPadOS 16，标识 app.private.jmreaderplus。使用 Xcode 26 和完整 Git 历史运行 bash Tests/build.sh。勿上传个人数据、证书或设备截图。
+
+[版本与校验](Docs/versions.md) · [变更记录](Docs/changes.md) · [署名](JmViewer-NOTICE)
 
 ## 使用入口与功能对照
 
@@ -18,7 +20,7 @@
 ## Windows 构建与安装
 
 1. 获得上传许可后将工程根目录内容连同隐藏的 .github 目录放入自己的私有仓库默认分支。不要把 Apple ID、签名证书、漫画账号或真实备份放进仓库。先确认 Actions 的 macOS 用量、消费上限与计费设置。
-2. 在 Actions 选择 JMReader Plus，手动运行工作流。检查日志中的提交、Xcode 版本、布局与归档测试、模拟器标记和 Release 状态。失败时也可能有日志附件，仅成功并含 SHA256.txt 的构建可用于安装。
+2. 在 Actions 选择 JM+，选择 develop 手动运行工作流。检查日志中的提交、Xcode 版本、布局与归档测试、模拟器标记和 Release 状态。失败时也可能有日志附件，仅成功并含 SHA256.txt 的构建可用于安装。
 3. 解压构建附件，在 PowerShell 运行 `Get-FileHash .\JMReader-Plus-unsigned.ipa -Algorithm SHA256`，与同次构建 SHA256.txt 对照。
 4. Windows 安装 Sideloadly 官方版本及其要求的 Apple 设备组件。USB 连接 iPad，解锁并信任电脑。选择设备、拖入 IPA，仅在签名工具中登录自己的 Apple 账号并执行签名安装。根据系统提示启用开发者模式及信任个人开发者。
 5. 记录使用的签名账号和最终 Bundle ID。个人免费签名通常需要每 7 天刷新。更新前先导出备份，同账号、同标识覆盖安装，确认可读后再整理旧包。原版与 Plus 数据独立。
@@ -33,4 +35,4 @@ JSON 不含登录令牌、书籍原件、下载图片或全部 Plus 偏好。手
 
 本次以 denia-dev/jmcomic-app 2.37 的 iOS 工程为基础，参考 liweimin39/JmViewer 1.0.5。移除作者统计、管理员备份、外部收藏夹删除同步及原版更新查询。设置中显示本地版本。保留原有源码归属及 Unrar 组件，附 JmViewer-LICENSE 和 JmViewer-NOTICE。未找到 JMReader 根目录许可证，公开再分发授权未核实。
 
-当前为合并开发快照，没有分别发布 0.1 至 1.0。第二源和本地书籍仍用各自阅读器。未完成所有请求取消策略、独立封面预算、自动更新服务、完整主题覆盖、双源统一抽象及所有设置的备份。新离线队列按页串行持久化，未实现强退后后台下载，CBZ 使用普通 ZIP 容量限制。账号响应和弱网失败行为待实测。
+第二源和本地书籍仍用各自阅读器。未完成所有请求取消策略、独立封面预算、自动更新服务、完整主题覆盖、双源统一抽象及所有设置的备份。新离线队列按页串行持久化，未实现强退后后台下载，CBZ 使用普通 ZIP 容量限制。账号响应和弱网失败行为待实测。

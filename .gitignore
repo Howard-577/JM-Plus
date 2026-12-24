@@ -8,3 +8,8 @@ xcuserdata/
 .DS_Store
 .env
 __pycache__/
+
+.superpowers/
+*.xcresult/
+Rotation.xcodeproj/
+*.p8

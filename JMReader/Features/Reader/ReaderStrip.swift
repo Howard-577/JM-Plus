@@ -127,6 +127,7 @@ struct Strip: UIViewRepresentable {
             dirty = false
             let anchor = pending ?? point(0.25)
             let horizontal = oldSize.width > 0 ? (contentOffset.x + oldSize.width/2)/(oldSize.width*scale) : 0.5
+            let initial = oldSize == .zero && spec.cursor.initialScale > 1
             oldSize = bounds.size
             var reusable = [ReadingPoint:ReaderTile]()
             for (i,tile) in tiles { reusable[rows[i].point] = tile }
@@ -169,13 +170,14 @@ struct Strip: UIViewRepresentable {
             for tile in reusable.values { recycle(tile) }
             label(spec.edge[1])
             sizePaper(CGSize(width:bounds.width,height:y))
+            if initial { setZoomScale(spec.cursor.initialScale,animated:false) }
             if let p = anchor, let r = ranges[p.chapter], p.page >= 0, p.page < r.count {
                 let row = rows[r.lowerBound + p.page]
                 let offset = p.offset(y:row.frame.minY*scale,height:row.frame.height*scale,
                                       screen:bounds.height,total:y*scale)
                 let bottom = anchoredChapterEnd == p.chapter ? track(p.chapter)?.position(1) : nil
                 let x = min(max(0,contentSize.width-bounds.width),max(0,contentSize.width*horizontal-bounds.width/2))
-                contentOffset = CGPoint(x:x,y:bottom.map { $0 * scale } ?? offset)
+                contentOffset = CGPoint(x:initial ? spec.cursor.initialX : x,y:bottom.map { $0 * scale } ?? offset)
                 if spec.cursor.ratios[row.key] != nil { pending = nil }
             }
             busy = false

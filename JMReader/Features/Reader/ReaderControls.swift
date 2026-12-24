@@ -7,6 +7,7 @@ final class ReadingCursor {
     var loaded = Set<String>()
     var ratios = [String:CGFloat]()
     var lastMotion = Date()
+    var dragged: ((ReadingPoint) -> Void)?
     var sample: ((Double) -> ReadingPoint?)?
     weak var canvas: Strip.Canvas?
     weak var slider: UISlider?

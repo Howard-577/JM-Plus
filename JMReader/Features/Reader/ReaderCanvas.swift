@@ -101,6 +101,7 @@ final class ReaderTile: UIView {
     private let spinner = UIActivityIndicatorView(style:.medium)
     private let retry = UIButton(type:.system)
     private var task: Task<Void,Never>?
+    private var generation = 0
     private var request: (() -> Void)?
 
     override init(frame: CGRect) {
@@ -120,6 +121,7 @@ final class ReaderTile: UIView {
         retry.frame = CGRect(x:0,y:bounds.midY-24,width:bounds.width,height:48)
     }
     func recycle() {
+        generation &+= 1
         task?.cancel()
         request = nil
         imageView.image = nil
@@ -132,6 +134,9 @@ final class ReaderTile: UIView {
               measured: @escaping (CGFloat) -> Void) {
         request = { [weak self] in
             guard let self else { return }
+            self.generation &+= 1
+            let ticket = self.generation
+            self.imageView.image = nil
             self.task?.cancel()
             self.retry.isHidden = true
             self.spinner.startAnimating()
@@ -142,11 +147,14 @@ final class ReaderTile: UIView {
                 guard !Task.isCancelled else { return }
                 let image = await ReaderPageProvider.image(chapter:chapter, file:file,
                     stem:(file as NSString).deletingPathExtension, offline:offline)
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let self, self.generation == ticket else { return }
                 self.spinner.stopAnimating()
                 self.retry.isHidden = image != nil
-                self.imageView.image = image
-                if let image { measured(image.size.width / max(1,image.size.height)) }
+                if let image {
+                    measured(image.size.width / max(1,image.size.height))
+                    guard self.generation == ticket else { return }
+                    self.imageView.image = image
+                }
             }
         }
         request?()

@@ -434,6 +434,7 @@ struct ReaderView: View {
             currentPage = p.page
             seek = p
         }
+        cursor.dragged = nil
         sliderEditing = false
         cursor.lastMotion = Date()
         saveProgress()
@@ -500,6 +501,9 @@ struct ReaderView: View {
                                  pageValue:paged ? Double(currentPage)/Double(max(1,pages.count-1)) : nil,
                                  count:pages.count,begin:{
                         sliderEditing = true
+                        cursor.dragged = { p in
+                            if sliderEditing && chapterId == p.chapter { currentPage = p.page }
+                        }
                         preloadTask?.cancel()
                         cursor.lastMotion = Date()
                     },move:scrub,end:finishScrubbing)

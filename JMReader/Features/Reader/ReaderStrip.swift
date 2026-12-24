@@ -35,13 +35,14 @@ struct Strip: UIViewRepresentable {
         private var lastKey = ""
         private var draggingChapter: String?
         private var dirty = false
-        private var scheduled = false
+        private var dragValue = 0.0
         private var anchoredChapterEnd: String?
         private var pinching = false
 
         func configure(_ next: Strip) {
             let jump = spec?.token != next.token
             let changed = spec?.chapters.map(\.id) != next.chapters.map(\.id) ||
+                spec?.chapters.map(\.images) != next.chapters.map(\.images) ||
                 spec?.width != next.width || spec?.gap != next.gap || spec?.edge != next.edge
             spec = next
             continuous = true
@@ -58,14 +59,14 @@ struct Strip: UIViewRepresentable {
             }
             if changed || jump {
                 dirty = true
-                if draggingChapter == nil && (!isZooming || jump) { rebuild() }
+                if !isZooming || jump { rebuild() }
             }
         }
 
         override func layoutSubviews() {
             super.layoutSubviews()
             guard !busy else { return }
-            if oldSize != bounds.size { rebuild() }
+            if oldSize != bounds.size || (dirty && !isZooming) { rebuild() }
             else { displayRows() }
         }
 
@@ -91,6 +92,7 @@ struct Strip: UIViewRepresentable {
 
         func scrub(_ value: Double, chapter: String) -> ReadingPoint? {
             guard !pinching, let t = track(chapter), t.enabled else { return nil }
+            dragValue = value
             draggingChapter = chapter
             pending = nil
             anchoredChapterEnd = value >= 1 ? chapter : nil
@@ -101,6 +103,7 @@ struct Strip: UIViewRepresentable {
 
         func endScrub() -> ReadingPoint? {
             guard let chapter = draggingChapter else { return nil }
+            if dirty { rebuild() }
             let anchor = point(0.25)
             draggingChapter = nil
             if dirty { rebuild() } else { displayRows() }
@@ -161,6 +164,7 @@ struct Strip: UIViewRepresentable {
                     if let tile = reusable.removeValue(forKey:page) {
                         tiles[rows.count] = tile
                         tile.frame = frame
+                        tile.imageView.isHidden = false
                     }
                     rows.append(Row(point:page,frame:frame))
                     y += h + spec.gap
@@ -175,7 +179,8 @@ struct Strip: UIViewRepresentable {
                 let row = rows[r.lowerBound + p.page]
                 let offset = p.offset(y:row.frame.minY*scale,height:row.frame.height*scale,
                                       screen:bounds.height,total:y*scale)
-                let bottom = anchoredChapterEnd == p.chapter ? track(p.chapter)?.position(1) : nil
+                let bottom = draggingChapter.flatMap { track($0)?.position(dragValue) }
+                    ?? (anchoredChapterEnd == p.chapter ? track(p.chapter)?.position(1) : nil)
                 let x = min(max(0,contentSize.width-bounds.width),max(0,contentSize.width*horizontal-bounds.width/2))
                 contentOffset = CGPoint(x:initial ? spec.cursor.initialX : x,y:bottom.map { $0 * scale } ?? offset)
                 if spec.cursor.ratios[row.key] != nil { pending = nil }
@@ -217,13 +222,8 @@ struct Strip: UIViewRepresentable {
             guard cursor.ratios[key] != ratio else { return }
             cursor.ratios[key] = ratio
             dirty = true
-            guard !scheduled else { return }
-            scheduled = true
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.scheduled = false
-                if self.dirty && self.draggingChapter == nil && !self.isZooming { self.rebuild() }
-            }
+            // Coalesce measurements into UIKit's next layout pass before display.
+            setNeedsLayout()
         }
         private func displayRows() {
             guard !busy, let spec, oldSize == bounds.size, !rows.isEmpty else { return }
@@ -237,15 +237,29 @@ struct Strip: UIViewRepresentable {
                 let tile = pool.popLast() ?? ReaderTile(frame:.zero)
                 tiles[i] = tile
                 tile.frame = row.frame
+                tile.imageView.isHidden = false
                 paper.addSubview(tile)
                 tile.bind(chapter:row.point.chapter,file:row.point.file,offline:spec.offline,
-                          delaying:draggingChapter != nil) { [weak self] ratio in
-                    self?.measured(ratio,key:row.key)
+                          delaying:draggingChapter != nil) { [weak self, weak tile] ratio in
+                    guard let self, let tile, self.tiles.values.contains(where:{ $0 === tile }),
+                          ratio.isFinite, ratio > 0 else { return }
+                    tile.imageView.isHidden = self.spec?.cursor.ratios[row.key] != ratio
+                    self.measured(ratio,key:row.key)
                 }
             }
             guard !pinching, let p = pending ?? point(0.25) else { return }
             spec.cursor.point = p
-            guard draggingChapter == nil else { return }
+            if draggingChapter != nil {
+                let key = p.chapter + "/" + p.file
+                if key != lastKey {
+                    lastKey = key
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.draggingChapter == p.chapter, self.lastKey == key else { return }
+                        self.spec?.cursor.dragged?(p)
+                    }
+                }
+                return
+            }
             if let t = track(p.chapter) {
                 spec.cursor.update(t.progress(contentOffset.y/scale), enabled:t.enabled)
             }

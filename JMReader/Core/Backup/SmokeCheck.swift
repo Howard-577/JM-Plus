@@ -317,17 +317,19 @@ enum SmokeCheck {
             }
             log("checking canvas")
             let canvas = Strip.Canvas(frame:CGRect(x:0,y:0,width:400,height:600))
-            canvas.oldSize = canvas.bounds.size
-            canvas.contentSize = CGSize(width:400,height:2400)
-            canvas.rows = (0..<4).map { i in
-                let point = ReadingPoint(chapter:i < 2 ? "a":"b",page:i%2,file:String(i),fraction:0)
-                return Strip.Canvas.Row(point:point,frame:CGRect(x:0,y:i*600,width:400,height:600))
+            let fixture = ReadingCursor()
+            let parts = ["a","b"].map { ChapterData(dict:["id":$0,"images":["1","2"]]) }
+            for part in parts {
+                for file in part.images { fixture.ratios[part.id+"/"+file] = 2.0/3.0 }
             }
-            canvas.contentOffset.y = 1800
-            precondition(!canvas.scrollViewShouldScrollToTop(canvas))
-            precondition(canvas.contentOffset.y == 1200)
-            precondition(!canvas.scrollViewShouldScrollToTop(canvas))
-            precondition(canvas.contentOffset.y == 1200)
+            canvas.configure(Strip(chapters:parts,width:100,gap:0,offline:true,zoom:true,
+                target:nil,token:1,cursor:fixture,edge:["",""],retry:{},tap:{},moved:{ _ in }))
+            let secondStart: CGFloat = 44 + 1200 + 44
+            canvas.contentOffset.y = secondStart + 600
+            for _ in 0..<2 {
+                precondition(!canvas.scrollViewShouldScrollToTop(canvas))
+                precondition(abs(canvas.contentOffset.y - secondStart) < 0.001)
+            }
             let cloud = (1...5).map { Comic(id:String($0),name:"Sample",author:"A") }
             precondition(CoverLayout.distinct([cloud[0],cloud[0],cloud[1]]).map(\.id) == ["1","2"])
             let cloudOnly = RecommendationSeeds(local:[],cloud:cloud)

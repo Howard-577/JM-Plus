@@ -23,7 +23,7 @@ struct JMReaderApp: App {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--verify-upgrade") {
                 Text(AppBrand.name).task {
-                    precondition(AppBrand.build=="JM+ · 0.11.0 (126)")
+                    precondition(AppBrand.build=="JM+ · 0.11.1 (127)")
                     precondition(library.progressFor(albumId:"90011")?.page==11)
                     precondition(library.isFavorite("90011") && library.journal.marks.count==500)
                     precondition(UserDefaults.standard.integer(forKey:"plus.appearance")==1)

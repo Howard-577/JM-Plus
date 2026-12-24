@@ -53,7 +53,7 @@ precondition(ReaderLayout.chapterStarts(0).isEmpty)
 precondition(ReaderLayout.chapterStarts(10) == [0])
 print("Directory boundaries OK")
 
-// 126: actual content heights, zoom and short chapters.
+// 127: actual content heights, zoom and short chapters.
 for height in [250.0, 800, 10000, 200000] {
     for zoom in [1.0, 2, 5] {
         let track = ReaderTrack(start: 44, end: 44 + height, viewport: 800 / zoom)
@@ -73,4 +73,4 @@ for y in stride(from: -2.0, through: 10002, by: 1) {
     let i = ReaderTrack.index(count: ends.count, y: y) { ends[$0] }
     precondition(i == (ends.firstIndex(where: { $0 > y }) ?? ends.count - 1))
 }
-print("126 continuous progress and binary search OK")
+print("127 continuous progress and binary search OK")

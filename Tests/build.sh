@@ -36,7 +36,7 @@ xcrun simctl launch "$udid" "$appID" --verify-upgrade
 data=$(xcrun simctl get_app_container "$udid" "$appID" data)
 for i in {1..20}; do test -f "$data/Documents/upgrade-result" && break; sleep 1; done
 grep -q OK "$data/Documents/upgrade-result"
-echo "126 upgrade from 125 with favorites, history, bookmarks and settings OK"
+echo "127 upgrade from 125 with favorites, history, bookmarks and settings OK"
 xcrun simctl terminate "$udid" "$appID"
 xcrun simctl uninstall "$udid" "$appID"
 xcrun simctl install "$udid" "$new"

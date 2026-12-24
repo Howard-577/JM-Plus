@@ -317,13 +317,13 @@ enum SmokeCheck {
             }
             log("checking canvas")
             let canvas = Strip.Canvas(frame:CGRect(x:0,y:0,width:400,height:600))
-            let fixture = ReadingCursor()
+            let chapterCursor = ReadingCursor()
             let parts = ["a","b"].map { ChapterData(dict:["id":$0,"images":["1","2"]]) }
             for part in parts {
-                for file in part.images { fixture.ratios[part.id+"/"+file] = 2.0/3.0 }
+                for file in part.images { chapterCursor.ratios[part.id+"/"+file] = 2.0/3.0 }
             }
             canvas.configure(Strip(chapters:parts,width:100,gap:0,offline:true,zoom:true,
-                target:nil,token:1,cursor:fixture,edge:["",""],retry:{},tap:{},moved:{ _ in }))
+                target:nil,token:1,cursor:chapterCursor,edge:["",""],retry:{},tap:{},moved:{ _ in }))
             let secondStart: CGFloat = 44 + 1200 + 44
             canvas.contentOffset.y = secondStart + 600
             for _ in 0..<2 {

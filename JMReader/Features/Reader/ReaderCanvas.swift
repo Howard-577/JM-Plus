@@ -9,7 +9,9 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
     private lazy var doubleTap = UITapGestureRecognizer(target:self, action:#selector(magnify(_:)))
     private lazy var swipe = UISwipeGestureRecognizer(target:self, action:#selector(closePreview))
     private var initialized = false
-    private var returnOffset: CGFloat?
+    var returnOffset: CGFloat?
+    func rememberZoomOrigin() { returnOffset = contentOffset.y }
+    func resolvedOrigin() -> CGFloat? { returnOffset }
     private(set) var zoomTransition = false
 
     func forgetZoomOrigin() { returnOffset = nil }
@@ -103,12 +105,12 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
         guard maximumZoomScale > 1, !zoomTransition, !isZooming else { return }
         let rect: CGRect
         if zoomScale > 1.001 {
-            let y = returnOffset ?? ReaderLayout.unzoom(offset:contentOffset.y, scale:zoomScale,
-                                                         viewport:bounds.height, length:paper.bounds.height)
+            let y: CGFloat = resolvedOrigin() ?? CGFloat(ReaderLayout.unzoom(offset:contentOffset.y, scale:zoomScale,
+                                                         viewport:bounds.height, length:paper.bounds.height))
             rect = CGRect(x:0, y:y, width:bounds.width, height:bounds.height)
             forgetZoomOrigin()
         } else {
-            returnOffset = contentOffset.y
+            rememberZoomOrigin()
             rect = CGRect(x:center.x - bounds.width/4, y:center.y - bounds.height/4,
                           width:bounds.width/2, height:bounds.height/2)
         }

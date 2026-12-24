@@ -39,6 +39,21 @@ struct Strip: UIViewRepresentable {
         private var anchoredChapterEnd: String?
         private var pinching = false
 
+        private var zoomOrigin: ReadingPoint?
+        override func rememberZoomOrigin() {
+            zoomOrigin = point(0.25)
+        }
+        override func forgetZoomOrigin() {
+            zoomOrigin = nil
+        }
+        override func resolvedOrigin() -> CGFloat? {
+            guard let p = zoomOrigin, let range = ranges[p.chapter],
+                  let i = range.first(where:{ rows[$0].key == p.chapter + "/" + p.file }) else { return nil }
+            let frame = rows[i].frame
+            return CGFloat(p.offset(y:frame.minY, height:frame.height,
+                                    screen:bounds.height, total:paper.bounds.height))
+        }
+
         func configure(_ next: Strip) {
             let jump = spec?.token != next.token
             let changed = spec?.chapters.map(\.id) != next.chapters.map(\.id) ||

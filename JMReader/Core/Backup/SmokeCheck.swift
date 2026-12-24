@@ -96,8 +96,10 @@ enum SmokeCheck {
         let before = canvas.contentOffset.y
         canvas.toggleZoom(at:CGPoint(x:190,y:before+240),animated:false)
         precondition(canvas.zoomScale == 2)
+        canvas.measured(0.5,key:"126/a")
+        canvas.layoutIfNeeded()
         canvas.toggleZoom(at:.zero,animated:false)
-        precondition(abs(canvas.contentOffset.y - before) < 1)
+        precondition(abs(canvas.contentOffset.y - before - 400) < 1)
         canvas.setZoomScale(2,animated:false)
         precondition(canvas.zoomScale == 2)
         _ = canvas.scrub(1,chapter:"126")

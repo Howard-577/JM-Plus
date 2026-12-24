@@ -42,6 +42,7 @@ struct ReaderView: View {
     @State private var editPoint: ReadingPoint?
     @State private var editToken = 0
     @State private var editFailed = false
+    @State private var editRetry = 0
     @State private var priorPanel: Panel?
     @State private var priorChrome = false
     @State private var note = ""
@@ -262,8 +263,8 @@ struct ReaderView: View {
         guard let idx = chapterIndex,pull else { return [chapterCache[chapterId]].compactMap{$0} }
         return chapters[max(0,idx-1)...min(chapters.count-1,idx+1)].compactMap { chapterCache[$0.id] }
     }
-    private func edge(_ delta:Int)->String {
-        guard pull,let i = chapterIndex,chapters.indices.contains(i+delta) else {
+    private func edge(_ delta:Int, at id:String? = nil)->String {
+        guard pull,let i = chapters.firstIndex(where:{ $0.id == (id ?? chapterId) }),chapters.indices.contains(i+delta) else {
             return delta < 0 ? "已到开头":"已到末尾"
         }
         return failedIDs.contains(chapters[i+delta].id) ? "加载失败，点击重试":"继续滑动阅读"
@@ -287,7 +288,7 @@ struct ReaderView: View {
                 } ?? []
                 Strip(chapters:pull && !data.isEmpty ? data : [chapter],width:pageWidth,gap:gap,
                       offline:route.offline,zoom:allowZoom,target:target,token:editToken,cursor:editCursor,
-                      edge:[edge(-1),edge(1)],retry:{ retryToken += 1 },tap:{},moved:{ p in
+                      edge:[edge(-1,at:editChapter),edge(1,at:editChapter)],retry:{ editRetry += 1 },tap:{},moved:{ p in
                     guard original != nil, editCursor.point?.chapter == p.chapter else { return }
                     editChapter = p.chapter
                 })
@@ -311,10 +312,16 @@ struct ReaderView: View {
                 if !Task.isCancelled && token == editToken { editFailed = true }
             }
         }
-        .task(id:editChapter) {
+        .task(id:"\(editChapter)/\(editRetry)") {
             guard pull,let i = chapters.firstIndex(where:{ $0.id == editChapter }) else { return }
             for j in [i-1,i+1] where chapters.indices.contains(j) && !Task.isCancelled {
-                _ = try? await fetch(chapters[j].id)
+                let id = chapters[j].id
+                do {
+                    _ = try await fetch(id)
+                    if !Task.isCancelled { failedIDs.remove(id) }
+                } catch {
+                    if !Task.isCancelled { failedIDs.insert(id) }
+                }
             }
         }
     }

@@ -1,4 +1,9 @@
 enum ReaderLayout {
+    static func unzoom(offset: Double, scale: Double, viewport: Double, length: Double) -> Double {
+        let center = (offset + viewport / 2) / max(1, scale)
+        return min(max(0, length - viewport), max(0, center - viewport / 2))
+    }
+
     static func chapterStarts(_ count:Int) -> [Int] {
         Array(stride(from:0,to:count,by:10))
     }

@@ -662,7 +662,7 @@ struct ReaderView: View {
         return label.isEmpty ? (chapterName.isEmpty ? route.albumName:chapterName):label
     }
     private func saveProgress() {
-        guard !sliderEditing,original == nil,!loading,!loadFailed,let point = here else { return }
+        guard cursor.canvas?.zoomTransition != true, !sliderEditing,original == nil,!loading,!loadFailed,let point = here else { return }
         library.saveProgress(albumId:route.albumId,chapterId:chapterId,chapterName:chapterName,
             page:currentPage,albumName:route.albumName,point:point,episode:episode(for:chapterId))
     }

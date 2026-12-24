@@ -51,6 +51,7 @@ struct Strip: UIViewRepresentable {
             next.cursor.canvas = self
             next.cursor.sample = { [weak self] in self?.point($0) }
             if jump {
+                cancelZoomTransition()
                 pinching = false
                 pending = next.target
                 anchoredChapterEnd = nil
@@ -91,7 +92,8 @@ struct Strip: UIViewRepresentable {
         }
 
         func scrub(_ value: Double, chapter: String) -> ReadingPoint? {
-            guard !pinching, let t = track(chapter), t.enabled else { return nil }
+            guard !pinching, !zoomTransition, let t = track(chapter), t.enabled else { return nil }
+            forgetZoomOrigin()
             dragValue = value
             draggingChapter = chapter
             pending = nil
@@ -126,6 +128,7 @@ struct Strip: UIViewRepresentable {
 
         private func rebuild() {
             guard !busy, let spec, bounds.width > 1, bounds.height > 1 else { return }
+            if oldSize != bounds.size { forgetZoomOrigin() }
             busy = true
             dirty = false
             let anchor = pending ?? point(0.25)
@@ -190,15 +193,18 @@ struct Strip: UIViewRepresentable {
         }
 
         @objc func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            cancelZoomTransition()
             pending = nil
             anchoredChapterEnd = nil
         }
         @objc func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+            if pinchGestureRecognizer?.state == .began || pinchGestureRecognizer?.state == .changed { forgetZoomOrigin() }
             pinching = true
             pending = nil
             anchoredChapterEnd = nil
         }
         override func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+            super.scrollViewDidEndZooming(scrollView,with:view,atScale:scale)
             pinching = false
             if dirty && draggingChapter == nil { rebuild() }
             displayRows()
@@ -247,7 +253,7 @@ struct Strip: UIViewRepresentable {
                     self.measured(ratio,key:row.key)
                 }
             }
-            guard !pinching, let p = pending ?? point(0.25) else { return }
+            guard !pinching, !zoomTransition, let p = pending ?? point(0.25) else { return }
             spec.cursor.point = p
             if draggingChapter != nil {
                 let key = p.chapter + "/" + p.file

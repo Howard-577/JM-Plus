@@ -74,3 +74,9 @@ for y in stride(from: -2.0, through: 10002, by: 1) {
     precondition(i == (ends.firstIndex(where: { $0 > y }) ?? ends.count - 1))
 }
 print("127 continuous progress and binary search OK")
+
+// A 600pt viewport centered on the same content at 2x and 1x.
+precondition(ReaderLayout.unzoom(offset:3000, scale:2, viewport:600, length:5000) == 1350)
+precondition(ReaderLayout.unzoom(offset:0, scale:2, viewport:600, length:5000) == 0)
+precondition(ReaderLayout.unzoom(offset:9400, scale:2, viewport:600, length:5000) == 4400)
+precondition(ReaderLayout.unzoom(offset:50, scale:5, viewport:600, length:300) == 0)

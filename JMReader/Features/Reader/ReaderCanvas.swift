@@ -9,6 +9,15 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
     private lazy var doubleTap = UITapGestureRecognizer(target:self, action:#selector(magnify(_:)))
     private lazy var swipe = UISwipeGestureRecognizer(target:self, action:#selector(closePreview))
     private var initialized = false
+    private var returnOffset: CGFloat?
+    private(set) var zoomTransition = false
+
+    func forgetZoomOrigin() { returnOffset = nil }
+
+    func cancelZoomTransition() {
+        zoomTransition = false
+        forgetZoomOrigin()
+    }
 
     func prepare(zoom: Bool, preview: Bool = false) {
         if !initialized {
@@ -32,6 +41,7 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
         }
         if doubleTap.isEnabled == zoom && maximumZoomScale == (zoom ? 5 : 1) { return }
         doubleTap.isEnabled = zoom
+        if !zoom { cancelZoomTransition() }
         if !zoom && zoomScale != 1 { setZoomScale(1, animated:false) }
         maximumZoomScale = zoom ? 5 : 1
         pinchGestureRecognizer?.isEnabled = zoom
@@ -67,6 +77,8 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
     }
 
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        zoomTransition = false
+        if scale <= 1.001 { forgetZoomOrigin() }
         if dismissPreview != nil { swipe.isEnabled = scale <= 1.001 }
     }
 
@@ -84,14 +96,25 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
     }
 
     @objc private func magnify(_ gesture: UITapGestureRecognizer) {
-        let animated = !UIAccessibility.isReduceMotionEnabled
+        toggleZoom(at:gesture.location(in:paper), animated:!UIAccessibility.isReduceMotionEnabled)
+    }
+
+    func toggleZoom(at center: CGPoint, animated: Bool) {
+        guard maximumZoomScale > 1, !zoomTransition, !isZooming else { return }
+        let rect: CGRect
         if zoomScale > 1.001 {
-            setZoomScale(1, animated:animated)
+            let y = returnOffset ?? ReaderLayout.unzoom(offset:contentOffset.y, scale:zoomScale,
+                                                         viewport:bounds.height, length:paper.bounds.height)
+            rect = CGRect(x:0, y:y, width:bounds.width, height:bounds.height)
+            forgetZoomOrigin()
         } else {
-            let center = gesture.location(in:paper)
-            zoom(to:CGRect(x:center.x - bounds.width / 4, y:center.y - bounds.height / 4,
-                           width:bounds.width / 2, height:bounds.height / 2), animated:animated)
+            returnOffset = contentOffset.y
+            rect = CGRect(x:center.x - bounds.width/4, y:center.y - bounds.height/4,
+                          width:bounds.width/2, height:bounds.height/2)
         }
+        zoomTransition = animated
+        zoom(to:rect, animated:animated)
+        if !animated { scrollViewDidEndZooming(self, with:paper, atScale:zoomScale) }
     }
 }
 

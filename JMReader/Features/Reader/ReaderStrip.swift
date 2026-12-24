@@ -36,7 +36,7 @@ struct Strip: UIViewRepresentable {
         private var draggingChapter: String?
         private var dirty = false
         private var scheduled = false
-        private var bottomAnchor: String?
+        private var anchoredChapterEnd: String?
         private var pinching = false
 
         func configure(_ next: Strip) {
@@ -52,7 +52,7 @@ struct Strip: UIViewRepresentable {
             if jump {
                 pinching = false
                 pending = next.target
-                bottomAnchor = nil
+                anchoredChapterEnd = nil
                 lastKey = ""
                 draggingChapter = nil
             }
@@ -93,7 +93,7 @@ struct Strip: UIViewRepresentable {
             guard !pinching, let t = track(chapter), t.enabled else { return nil }
             draggingChapter = chapter
             pending = nil
-            bottomAnchor = value >= 1 ? chapter : nil
+            anchoredChapterEnd = value >= 1 ? chapter : nil
             setContentOffset(CGPoint(x:contentOffset.x,y:t.position(value)*scale),animated:false)
             displayRows()
             return point(0.25)
@@ -116,7 +116,7 @@ struct Strip: UIViewRepresentable {
         @objc func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
             guard let p = point(0.25), let t = track(p.chapter) else { return false }
             pending = nil
-            bottomAnchor = nil
+            anchoredChapterEnd = nil
             setContentOffset(CGPoint(x:contentOffset.x,y:t.start*scale),animated:false)
             return false
         }
@@ -173,7 +173,7 @@ struct Strip: UIViewRepresentable {
                 let row = rows[r.lowerBound + p.page]
                 let offset = p.offset(y:row.frame.minY*scale,height:row.frame.height*scale,
                                       screen:bounds.height,total:y*scale)
-                let bottom = bottomAnchor == p.chapter ? track(p.chapter)?.position(1) : nil
+                let bottom = anchoredChapterEnd == p.chapter ? track(p.chapter)?.position(1) : nil
                 let x = min(max(0,contentSize.width-bounds.width),max(0,contentSize.width*horizontal-bounds.width/2))
                 contentOffset = CGPoint(x:x,y:bottom.map { $0 * scale } ?? offset)
                 if spec.cursor.ratios[row.key] != nil { pending = nil }
@@ -184,12 +184,12 @@ struct Strip: UIViewRepresentable {
 
         @objc func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             pending = nil
-            bottomAnchor = nil
+            anchoredChapterEnd = nil
         }
         @objc func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
             pinching = true
             pending = nil
-            bottomAnchor = nil
+            anchoredChapterEnd = nil
         }
         override func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
             pinching = false
@@ -200,7 +200,7 @@ struct Strip: UIViewRepresentable {
         @objc func scrollViewDidScroll(_ scrollView: UIScrollView) {
             if !busy && (isDragging || isDecelerating) {
                 spec?.cursor.lastMotion = Date()
-                if draggingChapter == nil { bottomAnchor = nil }
+                if draggingChapter == nil { anchoredChapterEnd = nil }
             }
             displayRows()
         }

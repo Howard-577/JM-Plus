@@ -16,7 +16,29 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
 
     func forgetZoomOrigin() { returnOffset = nil }
 
+    #if DEBUG
+    var frameProbe: (() -> Void)?
+    #endif
+    private var link: CADisplayLink?
+    private var render: ((CGFloat) -> Void)?
+    private var startTime: CFTimeInterval?
+    private var pinchPan = false
+    func zoomStarted() {}
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { cancelZoomTransition() }
+    }
+
+    private func stopFrames() {
+        link?.invalidate()
+        link = nil
+        render = nil
+        startTime = nil
+    }
+
     func cancelZoomTransition() {
+        stopFrames()
         zoomTransition = false
         forgetZoomOrigin()
     }
@@ -25,6 +47,7 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
         if !initialized {
             initialized = true
             delegate = self
+            bouncesZoom = !continuous
             contentInsetAdjustmentBehavior = .never
             backgroundColor = .clear
             showsHorizontalScrollIndicator = false
@@ -60,6 +83,7 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
     /// Preserve the same relative center when rotating a spread or a full-screen cover.
     func resizePage(_ size: CGSize) {
         let old = paper.bounds.size
+        if old != size { cancelZoomTransition() }
         let x = old.width > 0 ? (contentOffset.x + old.width/2) / (old.width * zoomScale) : 0.5
         let y = old.height > 0 ? (contentOffset.y + old.height/2) / (old.height * zoomScale) : 0.5
         sizePaper(size)
@@ -79,7 +103,7 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
     }
 
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
-        zoomTransition = false
+        guard !zoomTransition else { return }
         if scale <= 1.001 { forgetZoomOrigin() }
         if dismissPreview != nil { swipe.isEnabled = scale <= 1.001 }
     }
@@ -114,17 +138,65 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
             rect = CGRect(x:center.x - bounds.width/4, y:center.y - bounds.height/4,
                           width:bounds.width/2, height:bounds.height/2)
         }
-        zoomTransition = animated
-        if animated {
-            zoom(to:rect, animated:true)
-        } else {
-            // No animation or presentation-layer dependency under Reduce Motion.
-            let target = bounds.width / max(1,rect.width)
-            setZoomScale(target,animated:false)
-            contentOffset = CGPoint(x:min(max(0,rect.minX * target),max(0,contentSize.width-bounds.width)),
-                                    y:min(max(0,rect.minY * target),max(0,contentSize.height-bounds.height)))
-            scrollViewDidEndZooming(self, with:paper, atScale:zoomScale)
+        zoomStarted()
+        zoomTransition = true
+        let from = zoomScale
+        let origin = contentOffset
+        let target = bounds.width / max(1,rect.width)
+        let end = CGPoint(x:min(max(0,rect.minX * target),max(0,paper.bounds.width*target-bounds.width)),
+                          y:min(max(0,rect.minY * target),max(0,paper.bounds.height*target-bounds.height)))
+        // One clock for scale and translation, including the last frame.
+        render = { [weak self] progress in
+            guard let self else { return }
+            let t = progress * progress * (3 - 2 * progress)
+            UIView.performWithoutAnimation {
+                self.setZoomScale(from + (target-from)*t,animated:false)
+                self.setContentOffset(CGPoint(x:origin.x+(end.x-origin.x)*t,
+                                              y:origin.y+(end.y-origin.y)*t),animated:false)
+            }
         }
+        if animated {
+            let clock = CADisplayLink(target:self,selector:#selector(step(_:)))
+            link = clock
+            clock.add(to:.main,forMode:.common)
+        } else { applyFrame(1) }
+    }
+
+    @objc private func step(_ clock: CADisplayLink) {
+        if startTime == nil { startTime = clock.timestamp }
+        guard let startTime else { return }
+        applyFrame(min(1,max(0,(clock.targetTimestamp-startTime)/0.24)))
+    }
+
+    private func applyFrame(_ progress: CGFloat) {
+        render?(progress)
+        #if DEBUG
+        frameProbe?()
+        #endif
+        if progress == 1 {
+            stopFrames()
+            zoomTransition = false
+            scrollViewDidEndZooming(self,with:paper,atScale:zoomScale)
+        }
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        pinchPan = isZooming || panGestureRecognizer.numberOfTouches >= 2
+        cancelZoomTransition()
+        zoomStarted()
+    }
+
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        guard pinchGestureRecognizer?.state == .began || pinchGestureRecognizer?.state == .changed else { return }
+        cancelZoomTransition()
+        pinchPan = true
+        zoomStarted()
+    }
+
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
+                                   targetContentOffset target: UnsafeMutablePointer<CGPoint>) {
+        if pinchPan { target.pointee = contentOffset }
+        pinchPan = false
     }
 }
 

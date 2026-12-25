@@ -126,8 +126,42 @@ enum SmokeCheck {
         log("126 native canvas, variable heights, zoom and scrub checks passed")
     }
 
+    @MainActor private static func check128() async {
+        let cursor = ReadingCursor()
+        let chapter = ChapterData(dict:["id":"128","images":["a","b","c"]])
+        cursor.ratios = ["128/a":1,"128/b":0.002,"128/c":1]
+        let canvas = Strip.Canvas(frame:CGRect(x:0,y:0,width:400,height:600))
+        canvas.configure(Strip(chapters:[chapter],width:100,gap:8,offline:true,zoom:true,
+            target:nil,token:1,cursor:cursor,edge:["",""],retry:{},tap:{},moved:{ _ in }))
+        canvas.contentOffset.y = 125000
+        for pan in [false,true] {
+            canvas.toggleZoom(at:CGPoint(x:200,y:125100),animated:false)
+            if pan {
+                canvas.scrollViewWillBeginDragging(canvas)
+                canvas.contentOffset.y = 262100
+            }
+            let expected: CGFloat = pan ? 130900 : 125000
+            var previous = (canvas.contentOffset.y+300)/canvas.zoomScale
+            var count = 0
+            canvas.frameProbe = { [weak canvas] in
+                guard let canvas else { return }
+                let center = (canvas.contentOffset.y+300)/canvas.zoomScale
+                precondition(center >= previous-1 && center <= expected+301)
+                previous = center
+                count += 1
+            }
+            canvas.toggleZoom(at:.zero,animated:true)
+            for _ in 0..<200 where canvas.zoomTransition { try? await Task.sleep(nanoseconds:10_000_000) }
+            canvas.frameProbe = nil
+            try? await Task.sleep(nanoseconds:300_000_000)
+            log("128 pan=\(pan) frames=\(count) final=\(canvas.contentOffset.y) expected=\(expected)")
+            precondition(count > 1 && canvas.zoomScale == 1 && abs(canvas.contentOffset.y-expected)<1)
+        }
+    }
+
     @MainActor static func run() async {
         check126()
+        await check128()
         let unlabeled=Comic(id:"123",name:"Book",author:"Author")
         let labeled=Comic(id:"123",name:"Other",author:"",categoryTitle:"韩漫")
         let other=Comic(id:"124",name:"Book",author:"")

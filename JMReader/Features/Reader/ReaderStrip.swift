@@ -143,10 +143,18 @@ struct Strip: UIViewRepresentable {
 
         private func rebuild() {
             guard !busy, let spec, bounds.width > 1, bounds.height > 1 else { return }
-            if oldSize != bounds.size { forgetZoomOrigin() }
+            if oldSize != bounds.size { cancelZoomTransition() }
+            else if zoomTransition || pinching { return }
             busy = true
             dirty = false
             let anchor = pending ?? point(0.25)
+            // A sample in a chapter label or gap must keep its distance from the next page.
+            let gapDelta: CGFloat
+            if pending == nil, !rows.isEmpty, oldSize == bounds.size {
+                let y = (contentOffset.y + oldSize.height/4)/scale
+                let row = rows[index(y)]
+                gapDelta = y - min(row.frame.maxY,max(row.frame.minY,y))
+            } else { gapDelta = 0 }
             let horizontal = oldSize.width > 0 ? (contentOffset.x + oldSize.width/2)/(oldSize.width*scale) : 0.5
             let initial = oldSize == .zero && spec.cursor.initialScale > 1
             oldSize = bounds.size
@@ -200,25 +208,23 @@ struct Strip: UIViewRepresentable {
                 let bottom = draggingChapter.flatMap { track($0)?.position(dragValue) }
                     ?? (anchoredChapterEnd == p.chapter ? track(p.chapter)?.position(1) : nil)
                 let x = min(max(0,contentSize.width-bounds.width),max(0,contentSize.width*horizontal-bounds.width/2))
-                contentOffset = CGPoint(x:initial ? spec.cursor.initialX : x,y:bottom.map { $0 * scale } ?? offset)
+                contentOffset = CGPoint(x:initial ? spec.cursor.initialX : x,y:bottom.map { $0 * scale } ?? min(max(0,y*scale-bounds.height),max(0,offset+gapDelta*scale)))
                 if spec.cursor.ratios[row.key] != nil { pending = nil }
             }
             busy = false
             displayRows()
         }
 
-        @objc func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-            cancelZoomTransition()
+        override func zoomStarted() {
             pending = nil
             anchoredChapterEnd = nil
         }
-        @objc func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
-            if pinchGestureRecognizer?.state == .began || pinchGestureRecognizer?.state == .changed { forgetZoomOrigin() }
-            pinching = true
-            pending = nil
-            anchoredChapterEnd = nil
+        override func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+            super.scrollViewWillBeginZooming(scrollView,with:view)
+            if !zoomTransition && (pinchGestureRecognizer?.state == .began || pinchGestureRecognizer?.state == .changed) { pinching = true }
         }
         override func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+            guard !zoomTransition else { return }
             super.scrollViewDidEndZooming(scrollView,with:view,atScale:scale)
             pinching = false
             if dirty && draggingChapter == nil { rebuild() }

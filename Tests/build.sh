@@ -26,23 +26,24 @@ git archive "$revision" JMReader JMReader.xcodeproj | tar -xf - -C "$tmp/old-$bu
 sed -i '' '/if library.journal.marks.isEmpty {/a\
                 UserDefaults.standard.set(1,forKey:"plus.appearance")
 ' "$tmp/old-$build/JMReader/JMReaderApp.swift"
-if [[ "$build" != 125 ]]; then
-    python3 Tests/seed.py "$tmp/old-$build/JMReader"
-fi
+python3 Tests/seed.py "$tmp/old-$build/JMReader" "$build"
 (cd "$tmp/old-$build"  && xcodebuild -quiet -project JMReader.xcodeproj -scheme JMReader -derivedDataPath "$tmp/legacy-$build" CODE_SIGNING_ALLOWED=NO -sdk iphonesimulator -configuration Debug -destination "platform=iOS Simulator,id=$udid" build)
 old="$tmp/legacy-$build/Build/Products/Debug-iphonesimulator/JMReader.app"
 test "$(plutil -extract CFBundleVersion raw "$old/Info.plist")" = "$build"
 new="$tmp/build/Build/Products/Debug-iphonesimulator/JMReader.app"
 xcrun simctl install "$udid" "$old"
-xcrun simctl launch "$udid" "$appID" --sweep-test
-sleep 10
+xcrun simctl launch --stderr="$PWD/artifacts/seed-$build.log" "$udid" "$appID" --sweep-test
+data=$(xcrun simctl get_app_container "$udid" "$appID" data)
+for i in {1..60}; do test -f "$data/Documents/seed-ready" && break; sleep 1; done
+grep -q OK "$data/Documents/seed-ready"
+sleep 3
 xcrun simctl terminate "$udid" "$appID"
 data=$(xcrun simctl get_app_container "$udid" "$appID" data)
 
 xcrun simctl install "$udid" "$new"
-xcrun simctl launch "$udid" "$appID" --verify-upgrade "from-$build"
+xcrun simctl launch --stderr="$PWD/artifacts/upgrade-$build.log" "$udid" "$appID" --verify-upgrade "from-$build"
 data=$(xcrun simctl get_app_container "$udid" "$appID" data)
-for i in {1..20}; do test -f "$data/Documents/upgrade-result" && break; sleep 1; done
+for i in {1..60}; do test -f "$data/Documents/upgrade-result" && break; sleep 1; done
 grep -q OK "$data/Documents/upgrade-result"
 echo "128 upgrade from $build with favorites, history, bookmarks and settings OK"
 xcrun simctl terminate "$udid" "$appID"

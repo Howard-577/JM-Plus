@@ -45,7 +45,7 @@ final class RotationTests:XCTestCase {
         let enlarged = line.value as? String
         print("128 enlarged",enlarged ?? "")
         XCTAssertTrue(enlarged?.contains("/2.0/") == true)
-        line.pinch(withScale:0.25,velocity:-2)
+        line.pinch(withScale:0.36,velocity:-2)
         Thread.sleep(forTimeInterval:0.45)
         let after = line.value as? String
         Thread.sleep(forTimeInterval:0.7)

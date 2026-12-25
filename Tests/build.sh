@@ -39,10 +39,25 @@ xcrun simctl launch --stderr="$PWD/artifacts/seed-$build.log" "$udid" "$appID" -
 data=$(xcrun simctl get_app_container "$udid" "$appID" data)
 for i in {1..60}; do test -f "$data/Documents/seed-ready" && break; sleep 1; done
 grep -q OK "$data/Documents/seed-ready"
-sleep 3
+python3 - "$data/Library/Preferences/$appID.plist" <<'PY'
+import sys,time,plistlib
+from pathlib import Path
+for step in range(60):
+    path=Path(sys.argv[1])
+    prefs=plistlib.loads(path.read_bytes()) if path.exists() else {}
+    if prefs.get("plus.appearance")==1 and all(any(k.startswith(prefix) and prefs[k] for k in prefs) for prefix in ("jm.progress.v1","jm.journal.")):
+        print("Legacy progress, journal and settings persisted")
+        break
+    time.sleep(1)
+else:
+    raise RuntimeError("Fixture preferences did not persist")
+PY
+sleep 10
 xcrun simctl terminate "$udid" "$appID"
 data=$(xcrun simctl get_app_container "$udid" "$appID" data)
 
+xcrun simctl shutdown "$udid"
+xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$new"
 xcrun simctl launch --stderr="$PWD/artifacts/upgrade-$build.log" "$udid" "$appID" --verify-upgrade "from-$build"
 data=$(xcrun simctl get_app_container "$udid" "$appID" data)

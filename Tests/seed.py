@@ -9,6 +9,7 @@ def inject(path, key, replacement):
 ready = 'if !library.isFavorite(id) { library.toggleFavorite(c) }'
 inject(root/'JMReaderApp.swift', ready,ready+"""
                 if i == 24 {
+                    _ = UserDefaults.standard.synchronize()
                     let flag = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("seed-ready")
                     try! Data("OK".utf8).write(to:flag)
                 }""")

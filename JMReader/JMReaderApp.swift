@@ -23,17 +23,19 @@ struct JMReaderApp: App {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--verify-upgrade") {
                 Text(AppBrand.name).task {
-                    precondition(AppBrand.build=="JM+ · 0.11.2 (128)")
-                    precondition(library.progressFor(albumId:"90011")?.page==11)
-                    precondition(library.isFavorite("90011") && library.journal.marks.count==500)
-                    precondition(UserDefaults.standard.integer(forKey:"plus.appearance")==1)
+                    var failures = [String]()
+                    if !(AppBrand.build=="JM+ · 0.11.2 (128)") { failures.append("version") }
+                    if !(library.progressFor(albumId:"90011")?.page==11) { failures.append("progress") }
+                    if !(library.isFavorite("90011") && library.journal.marks.count==500) { failures.append("favorites-marks") }
+                    if !(UserDefaults.standard.integer(forKey:"plus.appearance")==1) { failures.append("appearance") }
                     if ProcessInfo.processInfo.arguments.contains("from-126") || ProcessInfo.processInfo.arguments.contains("from-127") {
-                        precondition(library.favorites.first { $0.id == "90011" }?.categoryTitle == "fixture-category")
-                        precondition(library.journal.marks.allSatisfy { $0.note == "fixture-note" })
-                        precondition(OfflineLibrary.shared.rows.contains { $0.id == "90011" && $0.pages == ["a.png"] })
+                        if !(library.favorites.first { $0.id == "90011" }?.categoryTitle == "fixture-category") { failures.append("category") }
+                        if !(library.journal.marks.allSatisfy { $0.note == "fixture-note" }) { failures.append("note") }
+                        if !(OfflineLibrary.shared.rows.contains { $0.id == "90011" && $0.pages == ["a.png"] }) { failures.append("offline") }
                     }
                     let file=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("upgrade-result")
-                    try! Data("OK".utf8).write(to:file)
+                    let result = failures.isEmpty ? "OK" : failures.joined(separator:",")
+                    try! Data(result.utf8).write(to:file,options:.atomic)
                 }
             } else if ProcessInfo.processInfo.arguments.contains("--plus-smoke") {
                 Text(AppBrand.name).task { await SmokeCheck.run() }

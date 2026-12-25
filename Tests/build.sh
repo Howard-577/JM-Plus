@@ -15,6 +15,7 @@ udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;ds=[
 xcrun simctl bootstatus "$udid" -b
 xcodebuild "${args[@]}" -sdk iphonesimulator -configuration Debug -destination "platform=iOS Simulator,id=$udid" build
 appID=app.private.jmreaderplus
+primary=$udid
 for build in 125 126 127; do
 echo "::group::Upgrade $build → 128"
 revision=3782ab26cd2d319cebd95029c570d4bf135ef359
@@ -31,6 +32,8 @@ python3 Tests/seed.py "$tmp/old-$build/JMReader" "$build"
 old="$tmp/legacy-$build/Build/Products/Debug-iphonesimulator/JMReader.app"
 test "$(plutil -extract CFBundleVersion raw "$old/Info.plist")" = "$build"
 new="$tmp/build/Build/Products/Debug-iphonesimulator/JMReader.app"
+udid=$(xcrun simctl create "JM-Upgrade-$build" "$(xcrun simctl list devices -j | python3 -c 'import sys,json;print(next(d["deviceTypeIdentifier"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["udid"]==sys.argv[1]))' "$primary")" "$(xcrun simctl list devices -j | python3 -c 'import sys,json;print(next(k for k,ds in json.load(sys.stdin)["devices"].items() for d in ds if d["udid"]==sys.argv[1]))' "$primary")")
+xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$old"
 xcrun simctl launch --stderr="$PWD/artifacts/seed-$build.log" "$udid" "$appID" --sweep-test
 data=$(xcrun simctl get_app_container "$udid" "$appID" data)
@@ -44,10 +47,16 @@ xcrun simctl install "$udid" "$new"
 xcrun simctl launch --stderr="$PWD/artifacts/upgrade-$build.log" "$udid" "$appID" --verify-upgrade "from-$build"
 data=$(xcrun simctl get_app_container "$udid" "$appID" data)
 for i in {1..60}; do test -f "$data/Documents/upgrade-result" && break; sleep 1; done
-grep -q OK "$data/Documents/upgrade-result"
+if ! grep -qx OK "$data/Documents/upgrade-result"; then
+    cat "$data/Documents/upgrade-result" || true
+    xcrun simctl spawn "$udid" log show --last 90s --predicate 'process == "JMReader"' | tail -40 || true
+    exit 1
+fi
 echo "128 upgrade from $build with favorites, history, bookmarks and settings OK"
 xcrun simctl terminate "$udid" "$appID"
-xcrun simctl uninstall "$udid" "$appID"
+xcrun simctl shutdown "$udid"
+xcrun simctl delete "$udid"
+udid=$primary
 echo "::endgroup::"
 done
 echo "::group::Canvas and backup tests"

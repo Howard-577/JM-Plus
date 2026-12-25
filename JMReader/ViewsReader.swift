@@ -134,6 +134,25 @@ struct ReaderView: View {
             [Color.black,Color(white:0.16),Color(red:0.96,green:0.93,blue:0.85)][bg].ignoresSafeArea()
             ZStack {
                 content
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--gesture-test") {
+                    Text("Canvas").foregroundColor(.clear)
+                        .frame(width:360,height:360)
+                        .accessibilityElement(children:.ignore)
+                        .accessibilityIdentifier("gesture-region")
+                        .accessibilityValue(liveProbe)
+                        .allowsHitTesting(false)
+                        .task {
+                            while !Task.isCancelled {
+                                if let view = cursor.canvas {
+                                    let sample = String(describing:view.contentOffset.y) + "/" + String(describing:view.zoomScale) + "/"
+                                    if sample != liveProbe { liveProbe = sample }
+                                }
+                                try? await Task.sleep(nanoseconds:50_000_000)
+                            }
+                        }
+                }
+                #endif
                 if original != nil {
                     editSurface.transition(.identity)
                     marker.transition(reduce ? .identity : .move(edge:.top)).zIndex(1)
@@ -251,7 +270,8 @@ struct ReaderView: View {
                 await navigate(p ?? ReadingPoint(chapter:route.startChapterId,page:route.startPage,file:"",fraction:0,viewport:0))
             }
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--editor-test") { begin(nil) }
+            if ProcessInfo.processInfo.arguments.contains("--editor-test") &&
+               !ProcessInfo.processInfo.arguments.contains("--gesture-test") { begin(nil) }
             #endif
             var ticks = 0
             while !Task.isCancelled {

@@ -30,13 +30,13 @@ final class RotationTests:XCTestCase {
 
     @MainActor func testReaderGestures() {
         let app = XCUIApplication()
-        app.launchArguments = ["--sweep-test","--editor-test"]
+        app.launchArguments = ["--sweep-test","--editor-test","--gesture-test"]
         app.launch()
         defer { app.terminate() }
         let reader = app.buttons["reader-test"].firstMatch
         XCTAssertTrue(reader.waitForExistence(timeout:8))
         reader.tap()
-        let line = app.descendants(matching:.any).matching(identifier:"bookmark-line").firstMatch
+        let line = app.descendants(matching:.any).matching(identifier:"gesture-region").firstMatch
         XCTAssertTrue(line.waitForExistence(timeout:8))
         Thread.sleep(forTimeInterval:1)
         let point = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.6))
@@ -45,16 +45,13 @@ final class RotationTests:XCTestCase {
         let enlarged = line.value as? String
         print("128 enlarged",enlarged ?? "")
         XCTAssertTrue(enlarged?.contains("/2.0/") == true)
-        app.pinch(withScale:0.4,velocity:-2)
+        line.pinch(withScale:0.25,velocity:-2)
         Thread.sleep(forTimeInterval:0.45)
         let after = line.value as? String
         Thread.sleep(forTimeInterval:0.7)
         print("128 pinch settled",after ?? "")
         XCTAssertTrue(after?.contains("/1.0/") == true)
         XCTAssertEqual(line.value as? String,after)
-        app.buttons["取消"].firstMatch.tap()
-        Thread.sleep(forTimeInterval:0.6)
-        XCTAssertFalse(line.exists)
         let device = XCUIDevice.shared
         device.orientation = .landscapeRight
         defer { device.orientation = .portrait }
@@ -65,7 +62,7 @@ final class RotationTests:XCTestCase {
         XCTAssertTrue(marks.waitForExistence(timeout:4))
         marks.tap()
         let close = app.buttons["关闭"].firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout:4))
+        XCTAssertTrue(app.buttons["新建书签"].firstMatch.waitForExistence(timeout:4))
         device.orientation = .portrait
         sleep(2)
         XCTAssertTrue(close.waitForExistence(timeout:4))

@@ -71,6 +71,9 @@ struct ReaderView: View {
     @State private var wide = Set<Int>()
     private enum Panel { case info, directory, comments, settings, marks }
     @State private var panel:Panel?
+    @State private var lastPanel:Panel?
+    @State private var sheetReady = false
+    @State private var transferringPanel = false
     private var panelWidth:CGFloat { sidePanel ? max(310,size.width*0.32) : 0 }
     private func toggle(_ target:Panel) { panel = panel == target ? nil : target }
     @State private var restoring = false
@@ -96,7 +99,7 @@ struct ReaderView: View {
     private var tools:some View {
         NavigationStack {
             Group {
-                switch panel {
+                switch panel ?? lastPanel {
                 case .info:
                     DetailView(onRead:{ target in
                         panel = nil
@@ -132,7 +135,8 @@ struct ReaderView: View {
             ZStack {
                 content
                 if original != nil {
-                    editSurface.transition(reduce ? .identity : .move(edge:.bottom))
+                    editSurface.transition(.identity)
+                    marker.transition(reduce ? .identity : .move(edge:.top)).zIndex(1)
                 } else { chromeOverlay }
             }
             .frame(width:readingWidth)
@@ -141,7 +145,7 @@ struct ReaderView: View {
             .animation(reduce ? nil : .easeInOut(duration:0.25),value:showChrome)
             if sidePanel && panel != nil {
                 tools.environment(\.dockSpace,0).frame(width:panelWidth).frame(maxWidth:.infinity,alignment:.trailing)
-                    .transition(.move(edge:.trailing))
+                    .transition(reduce ? .identity : .move(edge:.trailing)).zIndex(2)
             }
 
             if pages.isEmpty && !showChrome {
@@ -172,7 +176,25 @@ struct ReaderView: View {
         })
         // The editor is pinned to the top. Keyboard insets must not resize the paper or ruler.
         .ignoresSafeArea(.keyboard, edges:.bottom)
-        .sheet(isPresented:Binding(get:{ panel != nil && !sidePanel },set:{ if !$0 && !sidePanel { panel = nil } })) {
+        .onChange(of:panel) { selection in
+            if let selection { lastPanel = selection }
+            else { sheetReady = false; transferringPanel = false }
+        }
+        .onChange(of:sidePanel) { wide in
+            sheetReady = false
+            transferringPanel = !wide && panel != nil
+        }
+        // Cancel stale requests when the window changes again during rotation.
+        .task(id:"\(size)/\(String(describing:panel))/\(transferringPanel)") {
+            guard !sidePanel, panel != nil, !sheetReady else { return }
+            if transferringPanel { try? await Task.sleep(nanoseconds:400_000_000) }
+            guard !Task.isCancelled else { return }
+            sheetReady = true
+            transferringPanel = false
+        }
+        .sheet(isPresented:Binding(get:{ sheetReady && panel != nil && !sidePanel },set:{
+            if !$0 && !sidePanel && sheetReady { sheetReady = false; panel = nil }
+        })) {
             tools.environment(\.dockSpace,0).presentationDetents([.large])
         }
         .alert("跳转至第 1–\(pages.count) 页",isPresented:$jump) {
@@ -295,7 +317,6 @@ struct ReaderView: View {
             } else if editFailed {
                 Button("章节加载失败，重试") { editToken += 1 }
             } else { ProgressView() }
-            marker
         }
         .task(id:editToken) {
             let token = editToken

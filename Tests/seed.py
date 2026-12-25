@@ -1,11 +1,11 @@
-# Only run in the temporary 126 fixture checkout.
+# Only run in the temporary 126 or 127 fixture checkout.
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
 def inject(path, key, replacement):
-    s = path.read_text()
+    s = path.read_text(encoding="utf-8")
     assert s.count(key) == 1, key
-    path.write_text(s.replace(key, replacement))
+    path.write_text(s.replace(key, replacement),encoding="utf-8")
 inject(root/'JMReaderApp.swift', 'point:point,offline:true)', 'point:point,note:"fixture-note",offline:true)')
 inject(root/'JMReaderApp.swift','author:"Example")','author:"Example",categoryTitle:"fixture-category")')
 inject(root/'JMReaderApp.swift','if library.journal.marks.isEmpty {','''if library.journal.marks.isEmpty {

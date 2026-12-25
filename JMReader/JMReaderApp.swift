@@ -23,11 +23,11 @@ struct JMReaderApp: App {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--verify-upgrade") {
                 Text(AppBrand.name).task {
-                    precondition(AppBrand.build=="JM+ · 0.11.1 (127)")
+                    precondition(AppBrand.build=="JM+ · 0.11.2 (128)")
                     precondition(library.progressFor(albumId:"90011")?.page==11)
                     precondition(library.isFavorite("90011") && library.journal.marks.count==500)
                     precondition(UserDefaults.standard.integer(forKey:"plus.appearance")==1)
-                    if ProcessInfo.processInfo.arguments.contains("from-126") {
+                    if ProcessInfo.processInfo.arguments.contains("from-126") || ProcessInfo.processInfo.arguments.contains("from-127") {
                         precondition(library.favorites.first { $0.id == "90011" }?.categoryTitle == "fixture-category")
                         precondition(library.journal.marks.allSatisfy { $0.note == "fixture-note" })
                         precondition(OfflineLibrary.shared.rows.contains { $0.id == "90011" && $0.pages == ["a.png"] })

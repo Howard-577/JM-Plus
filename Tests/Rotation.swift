@@ -28,6 +28,33 @@ final class RotationTests:XCTestCase {
         XCTAssertFalse(field.exists)
     }
 
+    @MainActor func testReaderGestures() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sweep-test","--editor-test"]
+        app.launch()
+        defer { app.terminate() }
+        let reader = app.buttons["reader-test"].firstMatch
+        XCTAssertTrue(reader.waitForExistence(timeout:8))
+        reader.tap()
+        let line = app.descendants(matching:.any).matching(identifier:"bookmark-line").firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout:8))
+        Thread.sleep(forTimeInterval:1)
+        let point = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.6))
+        point.doubleTap()
+        Thread.sleep(forTimeInterval:0.6)
+        print("128 enlarged",line.value ?? "")
+        app.pinch(withScale:0.4,velocity:-2)
+        Thread.sleep(forTimeInterval:0.45)
+        let after = line.value as? String
+        Thread.sleep(forTimeInterval:0.7)
+        print("128 pinch settled",after ?? "")
+        XCTAssertNotNil(after)
+        XCTAssertEqual(line.value as? String,after)
+        app.buttons["取消"].firstMatch.tap()
+        Thread.sleep(forTimeInterval:0.6)
+        XCTAssertFalse(line.exists)
+    }
+
     @MainActor func testDetailCoverPreview() {
         let app = XCUIApplication()
         app.launchArguments = ["--sweep-test"]

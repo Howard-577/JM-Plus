@@ -42,17 +42,42 @@ final class RotationTests:XCTestCase {
         let point = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.6))
         point.doubleTap()
         Thread.sleep(forTimeInterval:0.6)
-        print("128 enlarged",line.value ?? "")
+        let enlarged = line.value as? String
+        print("128 enlarged",enlarged ?? "")
+        XCTAssertTrue(enlarged?.contains("/2.0/") == true)
         app.pinch(withScale:0.4,velocity:-2)
         Thread.sleep(forTimeInterval:0.45)
         let after = line.value as? String
         Thread.sleep(forTimeInterval:0.7)
         print("128 pinch settled",after ?? "")
-        XCTAssertNotNil(after)
+        XCTAssertTrue(after?.contains("/1.0/") == true)
         XCTAssertEqual(line.value as? String,after)
         app.buttons["取消"].firstMatch.tap()
         Thread.sleep(forTimeInterval:0.6)
         XCTAssertFalse(line.exists)
+        let device = XCUIDevice.shared
+        device.orientation = .landscapeRight
+        defer { device.orientation = .portrait }
+        sleep(2)
+        let center = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        center.tap()
+        let marks = app.buttons["书签"].firstMatch
+        XCTAssertTrue(marks.waitForExistence(timeout:4))
+        marks.tap()
+        let close = app.buttons["关闭"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout:4))
+        device.orientation = .portrait
+        sleep(2)
+        XCTAssertTrue(close.waitForExistence(timeout:4))
+        let rotated = close.frame
+        close.tap()
+        sleep(1)
+        marks.tap()
+        sleep(1)
+        let direct = close.frame
+        print("128 panel",rotated,direct)
+        XCTAssertEqual(rotated.midX,direct.midX,accuracy:1)
+        XCTAssertEqual(rotated.midY,direct.midY,accuracy:1)
     }
 
     @MainActor func testDetailCoverPreview() {

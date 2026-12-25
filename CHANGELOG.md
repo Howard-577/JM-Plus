@@ -23,7 +23,7 @@
 | 0.5.1 · 111 | 稳定阅读区域，支持历史拖选和边缘滚动 | [发布](https://github.com/Howard-577/JM-Plus/releases/tag/v0.5.1) · [提交](https://github.com/Howard-577/JM-Plus/commit/7cfd01119d4f392826e30debdf7902d70228e808) · [构建](https://github.com/Howard-577/JM-Plus/actions/runs/50295443139) |
 | 0.5.0 · 110 | 书架、玻璃导航与阅读控件 | [发布](https://github.com/Howard-577/JM-Plus/releases/tag/v0.5.0) · [提交](https://github.com/Howard-577/JM-Plus/commit/c0f5988dcd74fc014f5ca5a4e89c4286fac026de) · [构建](https://github.com/Howard-577/JM-Plus/actions/runs/50250043237) |
 | 0.4.0 · 109 | 原图阅读与页面导航 | [发布](https://github.com/Howard-577/JM-Plus/releases/tag/v0.4.0) · [提交](https://github.com/Howard-577/JM-Plus/commit/64cd7e4da6571ebf4f94a1e366cfb49f72b85e9d) · [构建](https://github.com/Howard-577/JM-Plus/actions/runs/50243826265) |
-| 108 | 缺少可交叉验证的发布记录 | 暂不补发 |
+| 0.3.1 · 108 | 留存本地源码 ZIP，缺少可交叉验证的发布记录 | 暂不补发 |
 | 0.3.0 · 107 | 导入 iPad 开发快照 | [源码](https://github.com/Howard-577/JM-Plus/commit/1abecd7)，包来源未核实 |
 
 [校验表](Docs/versions.md) · [演进背景](Docs/History.md)

@@ -363,7 +363,15 @@ struct ReaderView: View {
                 .accessibilityElement(children:.ignore).accessibilityLabel("书签标线")
                 .accessibilityIdentifier("bookmark-line")
                 #if DEBUG
-                .accessibilityValue(editorProbe)
+                 .accessibilityValue(liveProbe)
+                .task {
+                    guard ProcessInfo.processInfo.arguments.contains("--editor-test") else { return }
+                    while !Task.isCancelled {
+                        let sample = editorProbe
+                        if sample != liveProbe { liveProbe = sample }
+                        try? await Task.sleep(nanoseconds:50_000_000)
+                    }
+                }
                 #endif
                 .position(x:geo.size.width/2,y:geo.size.height * line)
                 .gesture(DragGesture(coordinateSpace:.named("marker")).onChanged { value in
@@ -372,6 +380,7 @@ struct ReaderView: View {
         }.coordinateSpace(name:"marker")
     }
     #if DEBUG
+    @State private var liveProbe = "loading"
     private var editorProbe: String {
         guard let view = editCursor.canvas, let p = editCursor.sample?(line),
               editCursor.loaded.contains(p.chapter + "/" + p.file) else { return "loading" }

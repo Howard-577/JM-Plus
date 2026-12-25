@@ -1,10 +1,16 @@
-# JMReader Plus · 0.3.0 开发快照
+# JM+
 
-2026-12-17，Windows 本地整合。尚未通过 Xcode 编译或真机验收。保留原来的 JMReader target 和 scheme，独立包名为 app.private.jmreaderplus。
+面向 iPad 的原图漫画阅读器，兼容 iPhone。由 **Howard-577** 维护，最低系统版本为 iPadOS / iOS 16。
+
+[稳定版 0.11.0（126）](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.0) · [全部版本](CHANGELOG.md) · [演进历史](Docs/History.md) · [校验值](Docs/versions.md)
+
+**当前进展**　127 隔离了书签画布，仍收到缩放回滑反馈。develop 的 128 重点处理松手后的位置、顶部书签动画和横竖屏切换。候选版需经过真机验收。
+
+[架构](Docs/Architecture.md) · [构建](Docs/Development.md) · [验证](Docs/Validation.md) · [项目署名](COPYRIGHT.md)
 
 ## 使用入口与功能对照
 
-| 入口 | 本次改动 | 验证重点 |
+| 入口 | 功能 | 验证重点 |
 | --- | --- | --- |
 | 首页 | JM 双源、自动列数、轮播开关、标签、推荐查看更多 | 分类与推荐接口可能返回不同字段 |
 | JM 阅读页 | 竖屏卷轴、横屏单页、可选双页、方向与封面配对、缩放、重试 | 宽度不足 700pt 时双页回退，横向图片解码后重排 |
@@ -17,8 +23,8 @@
 
 ## Windows 构建与安装
 
-1. 获得上传许可后将工程根目录内容连同隐藏的 .github 目录放入自己的私有仓库默认分支。不要把 Apple ID、签名证书、漫画账号或真实备份放进仓库。先确认 Actions 的 macOS 用量、消费上限与计费设置。
-2. 在 Actions 选择 JMReader Plus，手动运行工作流。检查日志中的提交、Xcode 版本、布局与归档测试、模拟器标记和 Release 状态。失败时也可能有日志附件，仅成功并含 SHA256.txt 的构建可用于安装。
+1. 可从 Releases 下载对应版本的未签名 IPA 和 SHA256.txt。自行构建时保留完整 Git 历史。不要把 Apple ID、签名证书、漫画账号或真实备份放进仓库。先确认 Actions 的 macOS 用量、消费上限与计费设置。
+2. 在 Actions 选择 JM+，选择 develop 手动运行工作流。检查日志中的提交、Xcode 版本、布局与归档测试、模拟器标记和 Release 状态。失败时也可能有日志附件，仅成功并含 SHA256.txt 的构建可用于安装。
 3. 解压构建附件，在 PowerShell 运行 `Get-FileHash .\JMReader-Plus-unsigned.ipa -Algorithm SHA256`，与同次构建 SHA256.txt 对照。
 4. Windows 安装 Sideloadly 官方版本及其要求的 Apple 设备组件。USB 连接 iPad，解锁并信任电脑。选择设备、拖入 IPA，仅在签名工具中登录自己的 Apple 账号并执行签名安装。根据系统提示启用开发者模式及信任个人开发者。
 5. 记录使用的签名账号和最终 Bundle ID。个人免费签名通常需要每 7 天刷新。更新前先导出备份，同账号、同标识覆盖安装，确认可读后再整理旧包。原版与 Plus 数据独立。
@@ -31,6 +37,6 @@ JSON 不含登录令牌、书籍原件、下载图片或全部 Plus 偏好。手
 
 ## 变更与已知限制
 
-本次以 denia-dev/jmcomic-app 2.37 的 iOS 工程为基础，参考 liweimin39/JmViewer 1.0.5。移除作者统计、管理员备份、外部收藏夹删除同步及原版更新查询。设置中显示本地版本。保留原有源码归属及 Unrar 组件，附 JmViewer-LICENSE 和 JmViewer-NOTICE。未找到 JMReader 根目录许可证，公开再分发授权未核实。
+本次以 denia-dev/jmcomic-app 2.37 的 iOS 工程为基础，参考 liweimin39/JmViewer 1.0.5。移除作者统计、管理员备份、外部收藏夹删除同步及原版更新查询。设置中显示本地版本。保留原有源码归属及 Unrar 组件，附 [第三方声明](ThirdPartyNotices/)。未找到 JMReader 根目录许可证，公开再分发授权未核实。
 
-当前为合并开发快照，没有分别发布 0.1 至 1.0。第二源和本地书籍仍用各自阅读器。未完成所有请求取消策略、独立封面预算、自动更新服务、完整主题覆盖、双源统一抽象及所有设置的备份。新离线队列按页串行持久化，未实现强退后后台下载，CBZ 使用普通 ZIP 容量限制。账号响应和弱网失败行为待实测。
+第二源和本地书籍仍用各自阅读器。未完成所有请求取消策略、独立封面预算、自动更新服务、完整主题覆盖、双源统一抽象及所有设置的备份。新离线队列按页串行持久化，未实现强退后后台下载，CBZ 使用普通 ZIP 容量限制。账号响应和弱网失败行为待实测。

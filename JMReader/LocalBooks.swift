@@ -333,6 +333,16 @@ final class LocalBookStore: ObservableObject {
             do {
                 books = try JSONDecoder().decode([LocalBook].self, from: Data(contentsOf: indexURL))
             } catch CocoaError.fileReadNoSuchFile { books = [] }
+            guard Set(books.map(\.id)).count == books.count else { throw JMError.badResponse }
+            // A termination between rename and index commit leaves the old entry authoritative.
+            for book in books where UUID(uuidString: book.dirName) != nil {
+                let staged = root.appendingPathComponent(".delete-" + book.dirName)
+                let original = root.appendingPathComponent(book.dirName)
+                if FileManager.default.fileExists(atPath: staged.path),
+                   !FileManager.default.fileExists(atPath: original.path) {
+                    try FileManager.default.moveItem(at: staged, to: original)
+                }
+            }
             if UserDefaults.standard.object(forKey: progressKey) != nil {
                 guard let data = UserDefaults.standard.data(forKey: progressKey) else { throw JMError.badResponse }
                 progress = try JSONDecoder().decode([String: [String: Int]].self, from: data)

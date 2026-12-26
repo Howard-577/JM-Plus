@@ -1091,21 +1091,27 @@ struct CheckinCard: View {
         guard account.isLoggedIn, let uid = AccountStore.currentUserId else { return }
         loading = true
         defer { loading = false }
-        info = try? await JMClient.shared.dailyInfo(userId: uid)
+        let epoch = account.sessionID
+        let latest = try? await JMClient.shared.dailyInfo(userId: uid)
+        guard epoch == account.sessionID else { return }
+        info = latest
     }
 
     private func checkIn() async {
         guard let uid = AccountStore.currentUserId else { return }
         checking = true
         defer { checking = false }
+        let epoch = account.sessionID
         do {
-            let epoch = account.sessionID
             let reward = try await JMClient.shared.dailyCheck(userId: uid, dailyId: info?.dailyId ?? 0)
             guard epoch == account.sessionID else { return }
             account.applyCheckinReward(reward)
-            info = try? await JMClient.shared.dailyInfo(userId: uid)
+            let latest = try? await JMClient.shared.dailyInfo(userId: uid)
+            guard epoch == account.sessionID else { return }
+            info = latest
             notice = info?.todaySigned == true ? "签到成功\(reward.isEmpty ? "" : "：\(reward)")" : "已提交，请稍后刷新看看"
         } catch {
+            guard epoch == account.sessionID else { return }
             notice = "签到失败：\(error.localizedDescription)"
         }
     }

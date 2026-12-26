@@ -223,7 +223,7 @@ enum WebDAVConfig {
         if old == value { return true }
         return value.isEmpty ? Keychain.remove(passKey) : Keychain.set(passKey, value)
     }
-    private static func passwordOrEmpty() throws -> String { try Keychain.readValue(passKey) ?? "" }
+    static func passwordOrEmpty() throws -> String { try Keychain.readValue(passKey) ?? "" }
 
     /// The backup file's URL: the entered address is the server (or a
     /// folder on it); a pasted full file URL ending in .json is used
@@ -257,7 +257,8 @@ enum WebDAVClient {
         var req = URLRequest(url: try WebDAVConfig.fileURL())
         req.httpMethod = method
         req.timeoutInterval = 30
-        let creds = "\(WebDAVConfig.username):\(WebDAVConfig.password)"
+        let password = try WebDAVConfig.passwordOrEmpty()
+        let creds = "\(WebDAVConfig.username):\(password)"
         let b64 = Data(creds.utf8).base64EncodedString()
         req.setValue("Basic \(b64)", forHTTPHeaderField: "Authorization")
         return req

@@ -38,6 +38,7 @@ struct BackupRestoreView: View {
     @State private var davURL: String = WebDAVConfig.baseURLString
     @State private var davUser: String = WebDAVConfig.username
     @State private var davPass: String = WebDAVConfig.password
+    @State private var credentialReadable = (try? WebDAVConfig.passwordOrEmpty()) != nil
 
     var body: some View {
         DockScroll {
@@ -218,7 +219,7 @@ struct BackupRestoreView: View {
     // MARK: - WebDAV
 
     @discardableResult private func saveWebDAVSettings() -> Bool {
-        guard WebDAVConfig.savePassword(davPass) else { setError("钥匙串保存失败，已停止"); return false }
+        guard credentialReadable, WebDAVConfig.savePassword(davPass) else { setError("钥匙串不可用，请重新打开备份页面"); return false }
         WebDAVConfig.baseURLString = davURL
         WebDAVConfig.username = davUser
         setStatus("WebDAV 设置已保存")

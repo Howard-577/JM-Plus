@@ -217,13 +217,13 @@ enum WebDAVConfig {
         get { UserDefaults.standard.string(forKey: userKey) ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: userKey) }
     }
-    static var password: String {
-        get { Keychain.get(passKey) ?? "" }
-        set {
-            if newValue.isEmpty { Keychain.remove(passKey) }
-            else { Keychain.set(passKey, newValue) }
-        }
+    static var password: String { Keychain.get(passKey) ?? "" }
+    static func savePassword(_ value: String) -> Bool {
+        guard let old = try? passwordOrEmpty() else { return false }
+        if old == value { return true }
+        return value.isEmpty ? Keychain.remove(passKey) : Keychain.set(passKey, value)
     }
+    private static func passwordOrEmpty() throws -> String { try Keychain.readValue(passKey) ?? "" }
 
     /// The backup file's URL: the entered address is the server (or a
     /// folder on it); a pasted full file URL ending in .json is used
@@ -231,14 +231,27 @@ enum WebDAVConfig {
     static func fileURL() throws -> URL {
         let base = baseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !base.isEmpty, !username.isEmpty else { throw BackupError.webdavNotConfigured }
-        if base.hasSuffix(".json"), let u = URL(string: base), u.scheme != nil { return u }
-        let trimmed = base.hasSuffix("/") ? String(base.dropLast()) : base
-        guard let u = URL(string: trimmed + "/" + fileName),
-              u.scheme == "http" || u.scheme == "https" else { throw BackupError.webdavBadURL }
-        return u
+        guard let url = URL(string: base), let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), url.host?.isEmpty == false,
+              url.user == nil, url.password == nil else { throw BackupError.webdavBadURL }
+        return url.pathExtension.lowercased() == "json" ? url : url.appendingPathComponent(fileName)
     }
 }
 
+private final class DAVRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let origin = task.originalRequest?.url, let next = request.url,
+              origin.scheme?.lowercased() == next.scheme?.lowercased(),
+              origin.host?.lowercased() == next.host?.lowercased(),
+              origin.port == next.port, next.user == nil, next.password == nil,
+              request.httpMethod == task.originalRequest?.httpMethod
+        else { completionHandler(nil); return }
+        completionHandler(request)
+    }
+}
 enum WebDAVClient {
     private static func request(method: String) throws -> URLRequest {
         var req = URLRequest(url: try WebDAVConfig.fileURL())
@@ -277,7 +290,7 @@ enum WebDAVClient {
 
     private static func send(_ req: URLRequest) async throws -> (Data, URLResponse) {
         do {
-            return try await URLSession.shared.data(for: req)
+            return try await URLSession.shared.data(for: req, delegate: DAVRedirect())
         } catch {
             throw BackupError.network(error.localizedDescription)
         }

@@ -214,15 +214,16 @@ struct BackupRestoreView: View {
 
     // MARK: - WebDAV
 
-    private func saveWebDAVSettings() {
+    @discardableResult private func saveWebDAVSettings() -> Bool {
+        guard WebDAVConfig.savePassword(davPass) else { setError("钥匙串保存失败，已停止"); return false }
         WebDAVConfig.baseURLString = davURL
         WebDAVConfig.username = davUser
-        WebDAVConfig.password = davPass
         setStatus("WebDAV 设置已保存")
+        return true
     }
 
     private func uploadToWebDAV() async {
-        saveWebDAVSettings()
+        guard saveWebDAVSettings() else { return }
         busy = true
         defer { busy = false }
         do {
@@ -241,7 +242,7 @@ struct BackupRestoreView: View {
     }
 
     private func downloadFromWebDAV() async {
-        saveWebDAVSettings()
+        guard saveWebDAVSettings() else { return }
         captureTarget()
         let epoch = account.sessionID
         busy = true

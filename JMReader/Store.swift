@@ -3,6 +3,11 @@ import SwiftUI
 import Security
 import CryptoKit
 
+private enum CredentialError: LocalizedError {
+    case unavailable
+    var errorDescription: String? { "无法保存登录凭据，请检查钥匙串后重试" }
+}
+
 enum Keychain {
     private static let service = "com.denia.jmreader.auth"
 
@@ -200,7 +205,7 @@ final class AccountStore: ObservableObject {
         guard !jwt.isEmpty else { throw JMError.badResponse }
         let name = anyString(info["username"]).isEmpty ? username : anyString(info["username"])
         guard Keychain.replaceLogin(token: jwt, avs: anyString(info["s"]), name: name) else {
-            throw BackupError.network("无法保存登录凭据，请检查钥匙串后重试")
+            throw CredentialError.unavailable
         }
         resetSession()
         self.username = name

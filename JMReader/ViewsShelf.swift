@@ -225,8 +225,8 @@ struct BookshelfView: View {
     private func performBatchDelete() {
         for item in allItems where selection.contains(item.id) {
             switch item {
-            case .download(let r): downloads.store.delete(r)
-            case .local(let b): shelf.delete(b)
+            case .download(let r): if !downloads.store.delete(r) { note = "下载记录删除失败" }
+            case .local(let b): do { try shelf.delete(b) } catch { note = shelf.storageIssue ?? "删除失败，请检查书架" }
             }
         }
         selection.removeAll()
@@ -322,6 +322,10 @@ struct BookshelfView: View {
             .safeAreaInset(edge:.bottom,spacing:0) {
                 if selecting { batchBar }
             }
+            .onAppear {
+                if let issue = shelf.storageIssue { note = issue }
+                else if !downloads.store.readable { note = "下载记录无法读取，已暂停写入" }
+            }
             .alert("删除所选书籍？", isPresented: $showBatchConfirm) {
                 Button("取消", role: .cancel) { }
                 Button("删除", role: .destructive) { performBatchDelete() }
@@ -338,7 +342,7 @@ struct BookshelfView: View {
                     shelf.noteImport("选择器已取消")
                 }
             }
-            .alert("导入结果", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) {
+            .alert("书架提示", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) {
                 Button("好", role: .cancel) { note = nil }
             } message: {
                 Text(note ?? "")
@@ -349,7 +353,7 @@ struct BookshelfView: View {
                 titleVisibility: .visible
             ) {
                 Button("删除文件", role: .destructive) {
-                    if let b = pendingDelete { shelf.delete(b) }
+                    if let b = pendingDelete { do { try shelf.delete(b) } catch { note = shelf.storageIssue ?? "删除失败，请检查书架" } }
                     pendingDelete = nil
                 }
                 Button("取消", role: .cancel) { pendingDelete = nil }
@@ -470,7 +474,7 @@ struct BookshelfView: View {
                             if !selecting {
                                 switch item {
                                 case .download(let r):
-                                    Button("删除下载",role:.destructive) { downloads.store.delete(r) }
+                                    Button("删除下载",role:.destructive) { if !downloads.store.delete(r) { note = "下载记录删除失败" } }
                                 case .local(let b):
                                     Button("删除文件",role:.destructive) { pendingDelete=b }
                                 }

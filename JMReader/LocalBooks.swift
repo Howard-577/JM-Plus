@@ -322,20 +322,22 @@ final class LocalBookStore: ObservableObject {
     private let root: URL
     private let indexURL: URL
     private let progressKey = "jm.localProgress.v1"
+    @Published private(set) var storageIssue: String?
 
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         root = docs.appendingPathComponent("LocalBooks", isDirectory: true)
         indexURL = root.appendingPathComponent("index.json")
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        if let data = try? Data(contentsOf: indexURL),
-           let list = try? JSONDecoder().decode([LocalBook].self, from: data) {
-            books = list
-        }
-        if let data = UserDefaults.standard.data(forKey: progressKey),
-           let map = try? JSONDecoder().decode([String: [String: Int]].self, from: data) {
-            progress = map
-        }
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            do {
+                books = try JSONDecoder().decode([LocalBook].self, from: Data(contentsOf: indexURL))
+            } catch CocoaError.fileReadNoSuchFile { books = [] }
+            if UserDefaults.standard.object(forKey: progressKey) != nil {
+                guard let data = UserDefaults.standard.data(forKey: progressKey) else { throw JMError.badResponse }
+                progress = try JSONDecoder().decode([String: [String: Int]].self, from: data)
+            }
+        } catch { storageIssue = "书架或进度读取失败，已暂停写入，请重新打开应用" }
     }
 
     func dir(of book: LocalBook) -> URL { root.appendingPathComponent(book.dirName, isDirectory: true) }
@@ -352,7 +354,7 @@ final class LocalBookStore: ObservableObject {
     func lastNovelPage(_ book: LocalBook) -> Int { progress[book.id]?["npage"] ?? 0 }
 
     func saveProgress(bookId: String, page: Int? = nil, chapter: Int? = nil, novelPage: Int? = nil) {
-        guard !PrivateMode.enabled else { return }
+        guard !PrivateMode.enabled, storageIssue == nil, books.contains(where: { $0.id == bookId }) else { return }
         var entry = progress[bookId] ?? [:]
         if let page { entry["page"] = page }
         if let chapter {
@@ -373,6 +375,7 @@ final class LocalBookStore: ObservableObject {
     /// book the entry with the newer timestamp wins. Positions for books
     /// that are not imported on this device stay dormant and harmless.
     func restoreProgressMerged(_ incoming: [String: [String: Int]]) {
+        guard storageIssue == nil else { return }
         var changed = false
         for (id, entry) in incoming {
             if let cur = progress[id], (entry["ts"] ?? 0) < (cur["ts"] ?? 0) { continue }
@@ -389,17 +392,34 @@ final class LocalBookStore: ObservableObject {
         }
     }
 
-    private func persistIndex() {
-        if let data = try? JSONEncoder().encode(books) {
-            try? data.write(to: indexURL, options: .atomic)
-        }
+    private func persistIndex(_ candidate: [LocalBook]) throws {
+        guard storageIssue == nil else { throw JMError.badResponse }
+        try JSONEncoder().encode(candidate).write(to: indexURL, options: .atomic)
+        books = candidate
     }
 
-    func delete(_ book: LocalBook) {
-        try? FileManager.default.removeItem(at: dir(of: book))
-        books.removeAll { $0.id == book.id }
-        progress[book.id] = nil
-        persistIndex()
+    func delete(_ book: LocalBook) throws {
+        guard storageIssue == nil, UUID(uuidString: book.dirName) != nil,
+              books.filter({ $0.dirName == book.dirName }).count == 1,
+              books.contains(where: { $0.id == book.id && $0.dirName == book.dirName })
+        else { throw JMError.badResponse }
+        let fm = FileManager.default
+        let original = dir(of: book)
+        let staged = root.appendingPathComponent(".delete-" + book.dirName)
+        var remaining = progress
+        remaining[book.id] = nil
+        let data = try JSONEncoder().encode(remaining)
+        try fm.moveItem(at: original, to: staged)
+        do { try persistIndex(books.filter { $0.id != book.id }) }
+        catch {
+            do { try fm.moveItem(at: staged, to: original) }
+            catch { storageIssue = "书籍暂存在 \(staged.lastPathComponent)，请先恢复文件" }
+            throw error
+        }
+        progress = remaining
+        UserDefaults.standard.set(data, forKey: progressKey)
+        do { try fm.removeItem(at: staged) }
+        catch { storageIssue = "已移出书架，暂存文件未清理"; throw error }
     }
 
     // MARK: import
@@ -417,6 +437,7 @@ final class LocalBookStore: ObservableObject {
     /// text alone.
     func importFiles(_ urls: [URL]) async -> (added: [String], failed: [String]) {
         guard !urls.isEmpty else { return ([], []) }
+        guard storageIssue == nil, !isImporting else { return ([], [storageIssue ?? "正在导入"]) }
         isImporting = true
         defer { isImporting = false }
         noteImport("开始导入 \(urls.count) 个文件")
@@ -430,9 +451,12 @@ final class LocalBookStore: ObservableObject {
             // book title and stored source name from the filename.
             let copyDir = tmpRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
             let copyURL = copyDir.appendingPathComponent(url.lastPathComponent)
+            defer { try? FileManager.default.removeItem(at: copyDir) }
             do {
                 try FileManager.default.createDirectory(at: copyDir, withIntermediateDirectories: true)
-                try FileManager.default.copyItem(at: url, to: copyURL)
+                try await Task.detached(priority: .userInitiated) {
+                    try FileManager.default.copyItem(at: url, to: copyURL)
+                }.value
             } catch {
                 if scoped { url.stopAccessingSecurityScopedResource() }
                 noteImport("拷贝失败 \(url.lastPathComponent)：\(error.localizedDescription)")
@@ -445,15 +469,17 @@ final class LocalBookStore: ObservableObject {
                 let book = try await Task.detached(priority: .userInitiated) {
                     try Self.stageImport(from: copyURL, root: self.root)
                 }.value
-                books.insert(book, at: 0)
-                persistIndex()
+                do { try persistIndex([book] + books) }
+                catch {
+                    try? FileManager.default.removeItem(at: dir(of: book))
+                    throw error
+                }
                 added.append(book.title)
                 noteImport("导入成功：\(book.title)")
             } catch {
                 noteImport("解析失败 \(url.lastPathComponent)：\(error.localizedDescription)")
                 failed.append("\(url.lastPathComponent)：\(error.localizedDescription)")
             }
-            try? FileManager.default.removeItem(at: copyDir)
         }
         return (added, failed)
     }

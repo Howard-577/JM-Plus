@@ -118,12 +118,19 @@ final class OfflineLibrary:ObservableObject {
         }
         resumeAll()
     }
+    private func markInterrupted(_ row: OfflineChapter) {
+        guard let i = rows.firstIndex(where: { $0.key == row.key && $0.state == "下载中" }) else { return }
+        var item = rows[i]
+        item.state = "失败"
+        if !save(item) { rows[i] = item }
+    }
+
     func change(_ row:OfflineChapter,_ status:String) {
-        guard var item = rows.first(where:{$0.key == row.key}) else { return }
-        if active == row.key { runner?.cancel() }
+        guard var item = rows.first(where: { $0.key == row.key && $0.date == row.date && $0.state == row.state }) else { return }
         item.cleared = false
         item.state = status
-        save(item)
+        guard save(item) else { return }
+        if active == row.key { runner?.cancel() }
         resumeAll()
     }
     func clearRecord(_ row:OfflineChapter) {
@@ -132,9 +139,11 @@ final class OfflineLibrary:ObservableObject {
         save(item)
     }
     func remove(_ row:OfflineChapter) {
+        guard let db, rows.contains(where: { $0.key == row.key && $0.state == row.state && $0.date == row.date })
+        else { message = "任务已变化，请重新选择"; return }
+        guard sqlite3_exec(db,"DELETE FROM jobs WHERE k='\(row.key)'",nil,nil,nil) == SQLITE_OK,
+              sqlite3_changes(db) == 1 else { message = "删除失败"; return }
         if active == row.key { runner?.cancel() }
-        guard let db, rows.contains(where:{$0.key == row.key && $0.state == row.state}) else { return }
-        guard sqlite3_exec(db,"DELETE FROM jobs WHERE k='\(row.key)'",nil,nil,nil) == SQLITE_OK else { message = "删除失败"; return }
         rows.removeAll { $0.key == row.key }
         ReaderPageProvider.releaseDecodedPages()
         let dir = Self.root.appendingPathComponent(row.key)
@@ -178,7 +187,7 @@ final class OfflineLibrary:ObservableObject {
                         }
                         row.count += 1
                         row.bytes += Int64(try dest.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0)
-                        guard save(row) else { return }
+                    guard save(row) else { markInterrupted(row); return }
                         await Task.yield()
                     }
                     try Task.checkCancellation()
@@ -189,7 +198,7 @@ final class OfflineLibrary:ObservableObject {
                     if Task.isCancelled { return }
                     row.state = (error as? OfflineError)?.rawValue ?? "失败"
                 }
-                guard save(row) else { return }
+                guard save(row) else { markInterrupted(row); return }
             }
         }
     }
@@ -449,7 +458,7 @@ struct OfflineShelf:View {
             .fullScreenCover(item:$reader) { r in NavigationStack { ReaderView(route:r) } }
             .confirmationDialog("删除 \(deleting.count) 部作品的离线文件，共 \(diskLabel(deleting.reduce(0){$0+$1.bytes}))？",isPresented:Binding(get:{!deleting.isEmpty},set:{if !$0 { deleting = [] }}),titleVisibility:.visible,presenting:deleting) { list in
                 Button("删除本地文件",role:.destructive) {
-                    for b in list { for row in b.rows { store.remove(row) }; if let file = b.pdf { downloads.store.delete(file) } }
+                    for b in list { for row in b.rows { store.remove(row) }; if let file = b.pdf { if !downloads.store.delete(file) { store.message = "下载记录删除失败" } } }
                     chosen.removeAll(); picking = false
                 }
             }
@@ -503,7 +512,7 @@ private struct OfflineFiles:View {
         }.confirmationDialog("删除 \(chosen.count) 项离线文件，共 \(diskLabel(size))？",isPresented:$confirm,titleVisibility:.visible) {
             Button("删除本地文件",role:.destructive) {
                 for r in rows { store.remove(r) }
-                if chosen.contains("pdf"),let file = b.pdf { downloads.store.delete(file) }
+                if chosen.contains("pdf"),let file = b.pdf { if !downloads.store.delete(file) { store.message = "下载记录删除失败" } }
                 chosen.removeAll(); picking = false
             }
         }

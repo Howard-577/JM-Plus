@@ -4,7 +4,7 @@
 
 版本与构建 | 变化 | 证据
 ---|---|---
-| 0.12.0 · 129 | 交界原图保留、账号头像、退出外部导入、精简构建。沿用 128 小说排版与手势，保留 RAR 路径检查 | [开发分支](https://github.com/Howard-577/JM-Plus/tree/develop)，未构建 |
+| 0.12.0 · 129 | 交界原图保留、账号头像、退出外部导入、精简构建。补强本地续读、换号隔离、书架保存、离线任务与备份恢复。沿用 128 小说排版与手势，保留 RAR 路径检查 | [开发分支](https://github.com/Howard-577/JM-Plus/tree/develop)，未构建 |
 | 0.11.2 · 128 | 同步缩放和平移，调整书签进退与旋转面板。真机反馈回滑改善，上图偶有短闪 | [候选提交](https://github.com/Howard-577/JM-Plus/commit/cdd1ed9) · [构建](https://github.com/Howard-577/JM-Plus/actions/runs/51750895043) |
 | 0.11.1 · 127 | 调整图标层次、独立书签编辑、实测页高与缩放定位。仍有回缩滑动反馈 | [发布](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.1) · [提交](https://github.com/Howard-577/JM-Plus/commit/2e79b2730aa8ee0bd48e9d6c73a0209e557465a0) · [构建](https://github.com/Howard-577/JM-Plus/actions/runs/51646448659) |
 | 0.11.0 · 126 | 启用 JM+ 品牌，加入画布缩放、连续进度与详情封面预览 | [发布](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.0) · [提交](https://github.com/Howard-577/JM-Plus/commit/dc49ee09041850ee7b693b076e4336f038a120ab) · [构建](https://github.com/Howard-577/JM-Plus/actions/runs/51595334595) |

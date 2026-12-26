@@ -173,9 +173,37 @@ enum SmokeCheck {
         }
     }
 
+    @MainActor private static func checkSourceReplacements() {
+        let key = String(repeating: "0123456789abcdef", count: 2)
+        precondition(JMCrypto.md5Hex("abc") == "900150983cd24fb0d6963f7d28e17f72")
+        precondition(JMCrypto.aesECBDecrypt(base64: "D3ippLVT6ApnxwOpAOPIZw==", keyString: key) == Data("JM+ 129".utf8))
+        precondition(JMCrypto.aesECBDecrypt(base64: "AQ==", keyString: key) == nil)
+        precondition(JMCrypto.aesECBDecrypt(base64: "", keyString: key) == Data())
+        let pages = NovelPager.buildAll(chapters: [
+            NovelChapter(title: "甲", text: String(repeating: "正文📚\n", count: 60)),
+            NovelChapter(title: "乙", blocks: [NovelBlock(kind: "text", text: "末页")])
+        ], bookDir: FileManager.default.temporaryDirectory, fontSize: 18,
+           pageSize: CGSize(width: 320, height: 420))
+        let ranges = pages.layouts[0].ranges
+        precondition(ranges.count > 1 && pages.chapterStarts == [0, ranges.count])
+        var end = 0
+        for span in ranges {
+            precondition(span.location == end && span.length > 0)
+            end = NSMaxRange(span)
+        }
+        precondition(end == 2 + 60 * "正文📚\n".utf16.count + 1)
+        precondition(pages.pages.last?.chapter == 1)
+        let meter = NovelScrollMetrics()
+        meter.contentHeight = 901
+        meter.offset = 451
+        meter.update(viewport: 450)
+        precondition(meter.label == "2 / 3")
+    }
+
     @MainActor static func run() async {
         check126()
         await check128()
+        checkSourceReplacements()
         let unlabeled=Comic(id:"123",name:"Book",author:"Author")
         let labeled=Comic(id:"123",name:"Other",author:"",categoryTitle:"韩漫")
         let other=Comic(id:"124",name:"Book",author:"")

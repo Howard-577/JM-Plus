@@ -185,7 +185,7 @@ struct HomeView: View {
             Button {
                 appState.selectedTab = 3
             } label: {
-                Image("AvatarArt")
+                Image(systemName: account.isLoggedIn ? "person.circle.fill" : "person.circle")
                     .resizable().aspectRatio(contentMode: .fill)
                     .frame(width: 44, height: 44)
                     .clipShape(Circle())

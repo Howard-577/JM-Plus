@@ -133,6 +133,20 @@ enum SmokeCheck {
         let canvas = Strip.Canvas(frame:CGRect(x:0,y:0,width:400,height:600))
         canvas.configure(Strip(chapters:[chapter],width:100,gap:8,offline:true,zoom:true,
             target:nil,token:1,cursor:cursor,edge:["",""],retry:{},tap:{},moved:{ _ in }))
+        // At 2x the upper page is outside normal prefetch. Verify the existing
+        // view survives, including every frame of the return trip.
+        canvas.contentOffset.y = 380
+        let upper = canvas.tileIdentity(0)
+        precondition(upper != nil)
+        canvas.toggleZoom(at:CGPoint(x:200,y:930),animated:false)
+        precondition(canvas.tileIdentity(0) == upper)
+        canvas.frameProbe = { [weak canvas] in
+            precondition(canvas?.tileIdentity(0) == upper)
+        }
+        canvas.toggleZoom(at:.zero,animated:true)
+        for _ in 0..<200 where canvas.zoomTransition { try? await Task.sleep(nanoseconds:10_000_000) }
+        canvas.frameProbe = nil
+        precondition(canvas.zoomScale == 1 && canvas.tileIdentity(0) == upper)
         canvas.contentOffset.y = 125000
         for pan in [false,true] {
             canvas.toggleZoom(at:CGPoint(x:200,y:125100),animated:false)

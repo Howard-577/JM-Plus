@@ -38,6 +38,20 @@ struct Strip: UIViewRepresentable {
         private var dragValue = 0.0
         private var anchoredChapterEnd: String?
         private var pinching = false
+        private var trimNeighbors = false
+
+        override func didWriteZoomFrame() { displayRows() }
+
+        func trimOffscreenPages() {
+            trimNeighbors = true
+            displayRows()
+        }
+
+        #if DEBUG
+        func tileIdentity(_ row: Int) -> ObjectIdentifier? {
+            tiles[row].map { ObjectIdentifier($0) }
+        }
+        #endif
 
         private var zoomOrigin: ReadingPoint?
         override func rememberZoomOrigin() {
@@ -66,6 +80,7 @@ struct Strip: UIViewRepresentable {
             next.cursor.canvas = self
             next.cursor.sample = { [weak self] in self?.point($0) }
             if jump {
+                trimNeighbors = false
                 cancelZoomTransition()
                 pinching = false
                 pending = next.target
@@ -81,7 +96,7 @@ struct Strip: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            guard !busy else { return }
+            guard !busy, !writingZoomFrame else { return }
             if oldSize != bounds.size || (dirty && !isZooming) { rebuild() }
             else { displayRows() }
         }
@@ -232,6 +247,7 @@ struct Strip: UIViewRepresentable {
         }
         @objc func scrollViewDidZoom(_ scrollView: UIScrollView) { displayRows() }
         @objc func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            if !busy && isDragging && !pinching && !isZooming { trimNeighbors = false }
             if !busy && (isDragging || isDecelerating) {
                 spec?.cursor.lastMotion = Date()
                 if draggingChapter == nil { anchoredChapterEnd = nil }
@@ -253,10 +269,15 @@ struct Strip: UIViewRepresentable {
             setNeedsLayout()
         }
         private func displayRows() {
-            guard !busy, let spec, oldSize == bounds.size, !rows.isEmpty else { return }
-            let margin = draggingChapter == nil ? bounds.height * 0.65 : 0
+            guard !busy, !writingZoomFrame, let spec, oldSize == bounds.size, !rows.isEmpty else { return }
+            let margin = draggingChapter == nil && !trimNeighbors ? bounds.height * 0.65 : 0
             let visible = index((bounds.minY-margin)/scale)...index((bounds.maxY+margin)/scale)
-            for i in Array(tiles.keys) where !visible.contains(i) {
+            // Allow an existing boundary tile to survive a transient pinch offset.
+            // Never fetch extra pages solely to fill the retention band.
+            let hold = !trimNeighbors && draggingChapter == nil &&
+                (pinching || isZooming || zoomTransition || scale > 1.001)
+            let retained = ReaderLayout.retainedRows(visible, count:rows.count, zoomed:hold)
+            for i in Array(tiles.keys) where !retained.contains(i) {
                 if let tile = tiles.removeValue(forKey:i) { recycle(tile) }
             }
             for i in visible where tiles[i] == nil {
@@ -270,11 +291,14 @@ struct Strip: UIViewRepresentable {
                           delaying:draggingChapter != nil) { [weak self, weak tile] ratio in
                     guard let self, let tile, self.tiles.values.contains(where:{ $0 === tile }),
                           ratio.isFinite, ratio > 0 else { return }
-                    tile.imageView.isHidden = self.spec?.cursor.ratios[row.key] != ratio
+                    // A reflow is deferred during a gesture. Keep the original visible
+                    // with scaleAspectFit until the measured frame can be applied.
+                    let deferred = self.zoomTransition || self.pinching || self.isZooming
+                    tile.imageView.isHidden = !deferred && self.spec?.cursor.ratios[row.key] != ratio
                     self.measured(ratio,key:row.key)
                 }
             }
-            guard !pinching, !zoomTransition, let p = pending ?? point(0.25) else { return }
+            guard !pinching, !isZooming, !zoomTransition, let p = pending ?? point(0.25) else { return }
             spec.cursor.point = p
             if draggingChapter != nil {
                 let key = p.chapter + "/" + p.file

@@ -80,3 +80,8 @@ precondition(ReaderLayout.unzoom(offset:3000, scale:2, viewport:600, length:5000
 precondition(ReaderLayout.unzoom(offset:0, scale:2, viewport:600, length:5000) == 0)
 precondition(ReaderLayout.unzoom(offset:9400, scale:2, viewport:600, length:5000) == 4400)
 precondition(ReaderLayout.unzoom(offset:50, scale:5, viewport:600, length:300) == 0)
+
+// Crossing a seam can temporarily move the fetch window down by one row.
+precondition(ReaderLayout.retainedRows(1...2,count:4,zoomed:true) == 0...3)
+precondition(ReaderLayout.retainedRows(1...2,count:4,zoomed:false) == 1...2)
+precondition(ReaderLayout.retainedRows(0...0,count:1,zoomed:true) == 0...0)

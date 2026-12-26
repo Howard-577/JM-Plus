@@ -243,6 +243,8 @@ struct ReaderView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) { _ in
             preloadTask?.cancel()
+            cursor.canvas?.trimOffscreenPages()
+            editCursor.canvas?.trimOffscreenPages()
             ReaderPageProvider.releaseDecodedPages()
             let keep = Set(stripData.map(\.id)).union([original?.chapter ?? "", editChapter])
             chapterCache = chapterCache.filter { keep.contains($0.key) }

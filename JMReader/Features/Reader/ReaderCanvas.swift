@@ -24,6 +24,8 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
     private var startTime: CFTimeInterval?
     private var pinchPan = false
     func zoomStarted() {}
+    private(set) var writingZoomFrame = false
+    func didWriteZoomFrame() {}
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -150,9 +152,13 @@ class ReaderCanvas: UIScrollView, UIScrollViewDelegate {
             guard let self else { return }
             let t = progress * progress * (3 - 2 * progress)
             UIView.performWithoutAnimation {
+                // UIKit may call both delegates synchronously between these writes.
+                self.writingZoomFrame = true
                 self.setZoomScale(from + (target-from)*t,animated:false)
                 self.setContentOffset(CGPoint(x:origin.x+(end.x-origin.x)*t,
                                               y:origin.y+(end.y-origin.y)*t),animated:false)
+                self.writingZoomFrame = false
+                self.didWriteZoomFrame()
             }
         }
         if animated {

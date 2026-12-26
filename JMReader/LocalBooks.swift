@@ -355,7 +355,10 @@ final class LocalBookStore: ObservableObject {
         guard !PrivateMode.enabled else { return }
         var entry = progress[bookId] ?? [:]
         if let page { entry["page"] = page }
-        if let chapter { entry["chapter"] = chapter }
+        if let chapter {
+            if entry["chapter"] != chapter { entry["npage"] = 0 }
+            entry["chapter"] = chapter
+        }
         if let novelPage { entry["npage"] = novelPage }
         entry["ts"] = Int(Date().timeIntervalSince1970)
         progress[bookId] = entry

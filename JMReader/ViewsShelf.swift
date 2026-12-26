@@ -637,7 +637,6 @@ struct LocalComicReaderView: View {
     let book: LocalBook
     @EnvironmentObject var shelf: LocalBookStore
     @State private var current = 0
-    @State private var restored = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -645,19 +644,14 @@ struct LocalComicReaderView: View {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(book.pageFiles.enumerated()), id: \.offset) { idx, name in
                         LocalPageView(url: shelf.fileURL(book, "pages/\(name)"))
-                            .id(idx)
-                            .onAppear {
-                                current = idx
-                                shelf.saveProgress(bookId: book.id, page: idx)
-                                if !restored {
-                                    restored = true
-                                    let target = shelf.lastPage(book)
-                                    if target > 0 { proxy.scrollTo(target, anchor: .top) }
-                                }
-                            }
+                            .readingRow(idx).id(idx)
                     }
                 }
             }
+            .modifier(ReadingViewport(proxy: proxy, count: book.pageFiles.count,
+                saved: shelf.lastPage(book), current: $current) { page in
+                shelf.saveProgress(bookId: book.id, page: page)
+            })
             .overlay(alignment: .bottom) {
                 if !book.pageFiles.isEmpty {
                     Text("\(current + 1) / \(book.pageFiles.count)")
@@ -672,6 +666,64 @@ struct LocalComicReaderView: View {
         .navigationTitle(book.title)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { shelf.noteReaderClosed() }
+    }
+}
+
+private struct ReadingRows: PreferenceKey {
+    static var defaultValue: [Int: Anchor<CGRect>] { [:] }
+    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+private extension View {
+    func readingRow(_ index: Int) -> some View {
+        anchorPreference(key: ReadingRows.self, value: .bounds) { [index: $0] }
+    }
+}
+
+private struct ReadingViewport: ViewModifier {
+    let proxy: ScrollViewProxy
+    let count: Int
+    let saved: Int
+    @Binding var current: Int
+    let save: (Int) -> Void
+    @State private var positioned = false
+    @State private var pending: Int?
+
+    func body(content: Content) -> some View {
+        content.overlayPreferenceValue(ReadingRows.self) { rows in
+            GeometryReader { geo in
+                let viewport = CGRect(origin: .zero, size: geo.size)
+                let visible = rows.compactMap { index, anchor -> Int? in
+                    geo[anchor].intersects(viewport) ? index : nil
+                }.sorted()
+                Color.clear
+                    .onChange(of: pending) { _ in observe(visible) }
+                    .onChange(of: visible) { observe($0) }
+            }.allowsHitTesting(false)
+        }
+        .task(id: count) {
+            pending = nil
+            positioned = false
+            guard count > 0 else { return }
+            current = min(max(saved, 0), count - 1)
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            proxy.scrollTo(current, anchor: .top)
+            pending = current
+        }
+    }
+
+    // Lazy stacks create offscreen rows. Keep the restored row until it actually leaves.
+    private func observe(_ visible: [Int]) {
+        if let pending, visible.contains(pending) {
+            self.pending = nil
+            positioned = true
+        }
+        guard positioned, let first = visible.first, !visible.contains(current) else { return }
+        current = first
+        save(first)
     }
 }
 
@@ -818,7 +870,7 @@ struct NovelReaderView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(chapters.indices, id: \.self) { ci in
-                            chapterSection(ci).id(ci)
+                            chapterSection(ci).readingRow(ci).id(ci)
                         }
                         Color.clear.frame(height: 48)
                     }
@@ -833,6 +885,10 @@ struct NovelReaderView: View {
                         }
                     }
                 }
+                .modifier(ReadingViewport(proxy: proxy, count: chapters.count,
+                    saved: shelf.lastChapter(book), current: $scrollChapter) { chapter in
+                    shelf.saveProgress(bookId: book.id, chapter: chapter)
+                })
                 NovelScrollIndicator(metrics: metrics)
                     .padding(.trailing, 14)
                     .padding(.bottom, 12)
@@ -840,14 +896,12 @@ struct NovelReaderView: View {
             .onTapGesture { toggleChrome() }
             .onAppear {
                 if chapters.isEmpty { chapters = shelf.novelChapters(book) }
-                scrollChapter = min(shelf.lastChapter(book), max(0, chapters.count - 1))
-                let target = scrollChapter
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                    proxy.scrollTo(target, anchor: .top)
-                }
             }
             .onChange(of: jumpNonce) { _ in
-                if let t = jumpChapter { proxy.scrollTo(t, anchor: .top) }
+                guard let t = jumpChapter, chapters.indices.contains(t) else { return }
+                scrollChapter = t
+                proxy.scrollTo(t, anchor: .top)
+                shelf.saveProgress(bookId: book.id, chapter: t)
             }
         }
     }
@@ -862,10 +916,6 @@ struct NovelReaderView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear {
-            scrollChapter = ci
-            shelf.saveProgress(bookId: book.id, chapter: ci)
-        }
     }
 
     @ViewBuilder
@@ -940,7 +990,7 @@ struct NovelReaderView: View {
         let initial = layouts.isEmpty
         var targetChapter = shelf.lastChapter(book)
         var targetOffset: Int? = nil
-        var targetPage = shelf.lastNovelPage(book)
+        let targetPage = max(0, shelf.lastNovelPage(book))
         if !initial, pages.indices.contains(current) {
             targetChapter = pages[current].chapter
             let lay = layouts[targetChapter]
@@ -971,7 +1021,7 @@ struct NovelReaderView: View {
                     flat += min(targetPage, ranges.count - 1)
                 }
             }
-            current = flat
+        current = min(flat, max(0, pages.count - 1))
             generation += 1
         }
     }

@@ -22,6 +22,16 @@ struct BackupRestoreView: View {
     @State private var shareURL: URL?
     @State private var showShare = false
     @State private var showPicker = false
+    @EnvironmentObject var account: AccountStore
+    @State private var targetProfile = ""
+    @State private var targetSession: UUID?
+    private func captureTarget() {
+        targetProfile = Profile.current
+        targetSession = account.sessionID
+    }
+    private var targetValid: Bool {
+        targetProfile == Profile.current && targetProfile == library.activeProfile && targetSession == account.sessionID
+    }
     @State private var pendingRestore: UserBackupFile?
     @State private var showRestoreConfirm = false
 
@@ -37,6 +47,7 @@ struct BackupRestoreView: View {
                     do {
                         let url = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
                             .appendingPathComponent("Snapshots").appendingPathComponent(Profile.current+".json")
+                    captureTarget()
                         pendingRestore = try UserDataBackup.decode(Data(contentsOf:url))
                         showRestoreConfirm = true
                     } catch { setStatus("当前身份没有可用快照") }
@@ -89,6 +100,7 @@ struct BackupRestoreView: View {
             Divider().padding(.leading, 52)
             actionRow(icon: "square.and.arrow.down", title: "导入备份文件",
                       subtitle: "选择之前导出的备份文件并恢复") {
+            captureTarget()
                 showPicker = true
             }
         }
@@ -190,6 +202,7 @@ struct BackupRestoreView: View {
         do {
             let data = try Data(contentsOf: url)
             let backup = try UserDataBackup.decode(data)
+            guard targetValid else { setError("身份已变化，请重新选择"); return }
             pendingRestore = backup
             showRestoreConfirm = true
         } catch let e as BackupError {
@@ -229,11 +242,14 @@ struct BackupRestoreView: View {
 
     private func downloadFromWebDAV() async {
         saveWebDAVSettings()
+        captureTarget()
+        let epoch = account.sessionID
         busy = true
         defer { busy = false }
         do {
             let data = try await WebDAVClient.download()
             let backup = try UserDataBackup.decode(data)
+            guard targetValid, epoch == account.sessionID else { setError("身份已变化，请重新下载"); return }
             pendingRestore = backup
             showRestoreConfirm = true
         } catch let e as BackupError {
@@ -246,18 +262,29 @@ struct BackupRestoreView: View {
     // MARK: - restore
 
     private func applyBackup(_ b: UserBackupFile) {
+        guard targetValid, localBooks.storageIssue == nil else {
+            setError("身份已变化或书架不可读，已停止导入"); return
+        }
         do {
             let dir = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Snapshots")
             try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
             let snapshot = UserDataBackup.collect(library:library,history:history,blockStore:blockStore,readingStats:readingStats,localBooks:localBooks,appState:appState)
-            try UserDataBackup.encode(snapshot).write(to:dir.appendingPathComponent(Profile.current+".json"),options:.atomic)
+            let file = dir.appendingPathComponent(Profile.current + ".json")
+            let data = try UserDataBackup.encode(snapshot)
+            _ = try UserDataBackup.decode(data)
+            if let old = try? Data(contentsOf: file), (try? UserDataBackup.decode(old)) != nil {
+                try old.write(to: file.appendingPathExtension("previous"), options: .atomic)
+            }
+            try data.write(to: file, options: .atomic)
         } catch { setStatus("无法保存恢复快照，已停止导入"); return }
         let before = library.favorites.count
         let old = library.progress
-        UserDataBackup.apply(b, library: library, history: history,
+        do {
+            try UserDataBackup.apply(b, library: library, history: history,
                              blockStore: blockStore,
                              readingStats: readingStats, localBooks: localBooks,
-                             appState: appState)
+                                    appState: appState)
+        } catch { setError("收藏保存失败，已停止合并。请检查存储空间和原记录"); return }
         let added = library.favorites.count - before
         let changed = b.progress.filter { (old[$0.key]?.updatedAt ?? -1) < $0.value.updatedAt }.count
         setStatus("新增收藏 \(added)，更新进度 \(changed)，重复或较旧 \(b.favorites.count + b.progress.count - added - changed)")
@@ -268,7 +295,8 @@ struct BackupRestoreView: View {
         f.dateStyle = .medium
         f.timeStyle = .short
         let when = b.createdAt > 0 ? f.string(from: Date(timeIntervalSince1970: b.createdAt)) : "未知时间"
-        return "备份时间：\(when)\n收藏 \(b.favorites.count) 本 · 阅读进度 \(b.progress.count) 条\n收藏取并集，阅读进度取较新记录。恢复会覆盖设置、搜索历史等数据。"
+        let identity = b.owner.map { $0 == Profile.current ? "来源与当前身份相同" : "来源与当前身份不同，将合并到当前身份" } ?? "旧备份未标明来源身份"
+        return "\(identity)\n备份时间：\(when)\n收藏 \(b.favorites.count) 本 · 阅读进度 \(b.progress.count) 条\n收藏合并，阅读进度保留较新记录。设置、搜索历史、屏蔽与统计会被覆盖。快照只能合并恢复，无法完全撤销。"
     }
 
     private func setStatus(_ s: String) {

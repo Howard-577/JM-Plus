@@ -1489,23 +1489,24 @@ final class LibraryStore: ObservableObject {
     /// progress keeps the newer entry per album. Persists everything and
     /// bumps progressTick so open pages refresh immediately.
     func restoreFromBackup(favorites incoming: [Comic], favDates incomingDates: [String: Double],
-                           progress incomingProgress: [String: ProgressEntry]) {
-        var existingIds = Set(favorites.map(\.id))
-        for comic in incoming where existingIds.insert(comic.id).inserted {
-            favorites.append(comic)
-        }
-        for (id, date) in incomingDates where date > (favDates[id] ?? 0) {
-            favDates[id] = date
-        }
-        favorites.sort { favDate(for: $0) > favDate(for: $1) }
+                           progress incomingProgress: [String: ProgressEntry]) throws {
+        guard activeProfile == Profile.current else { throw BackupError.badFile }
+        do { _ = try JSONDecoder().decode([Comic].self, from: Data(contentsOf: favURL)) }
+        catch CocoaError.fileReadNoSuchFile { }
+        var merged = favorites
+        var dates = favDates
+        var existingIds = Set(merged.map(\.id))
+        for comic in incoming where existingIds.insert(comic.id).inserted { merged.append(comic) }
+        for (id, date) in incomingDates where date > (dates[id] ?? 0) { dates[id] = date }
+        merged.sort { (dates[$0.id] ?? 0) > (dates[$1.id] ?? 0) }
+        try JSONEncoder().encode(merged).write(to: favURL, options: .atomic)
+        favorites = merged
+        favDates = dates
         for (id, entry) in incomingProgress {
             if let cur = progress[id], cur.updatedAt >= entry.updatedAt { continue }
             progress[id] = entry
         }
         saveFavDates()
-        if let data = try? JSONEncoder().encode(favorites) {
-            try? data.write(to: favURL, options: .atomic)
-        }
         persistProgress()
         noteProgressChanged()
     }

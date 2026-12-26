@@ -126,7 +126,12 @@ enum UserDataBackup {
 
     static func decode(_ data: Data) throws -> UserBackupFile {
         guard let b = try? JSONDecoder().decode(UserBackupFile.self, from: data),
-              b.format == 1 || (b.format == 2 && b.app == "JMReader Plus") else {
+              (b.format == 1 && b.app == nil || (1...2).contains(b.format) && b.app == "JMReader Plus"),
+              b.createdAt >= 0, b.settings.novelFontSize > 0, b.settings.novelFontSize <= 128,
+              b.progress.values.allSatisfy({ $0.page >= 0 && $0.updatedAt >= 0 }),
+              b.localBookProgress.values.allSatisfy({ entry in
+                  ["page", "chapter", "npage", "ts"].allSatisfy { (entry[$0] ?? 0) >= 0 }
+              }) else {
             throw BackupError.badFile
         }
         return b
@@ -139,7 +144,9 @@ enum UserDataBackup {
     static func apply(_ b: UserBackupFile, library: LibraryStore, history: SearchHistory,
                       blockStore: BlockTagStore,
                       readingStats: ReadingStatsStore, localBooks: LocalBookStore,
-                      appState: AppState) {
+                      appState: AppState) throws {
+        guard localBooks.storageIssue == nil else { throw BackupError.badFile }
+        try library.restoreFromBackup(favorites: b.favorites, favDates: b.favDates, progress: b.progress)
         if let incoming = b.journal {
             library.updateJournal { j in
                 var seen = Set(j.marks.map(\.id))
@@ -149,7 +156,6 @@ enum UserDataBackup {
                 j.activity.merge(incoming.activity) { $0.last >= $1.last ? $0 : $1 }
             }
         }
-        library.restoreFromBackup(favorites: b.favorites, favDates: b.favDates, progress: b.progress)
         if b.owner == Profile.current, let user = Keychain.get("username"), let deleted = b.deleted {
             let key = "jm.deletedFolders.v2." + user
             var old = UserDefaults.standard.dictionary(forKey:key) as? [String:Double] ?? [:]

@@ -6,7 +6,7 @@ git rev-parse HEAD > artifacts/commit.txt
 [[ "$(cat artifacts/commit.txt)" == "$EXPECTED_SHA" ]]
 python3 - <<'PY'
 import json, os, pathlib, re
-project = pathlib.Path("JMReader.xcodeproj/project.pbxproj").read_text()
+project = pathlib.Path("JMReader.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
 meta = {k: os.environ[k] for k in ("EXPECTED_SHA", "REQUEST_ID", "VERSION", "BUILD_NUMBER")}
 if not meta["REQUEST_ID"].strip():
     raise SystemExit("Missing request ID")

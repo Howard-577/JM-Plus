@@ -181,6 +181,9 @@ struct BackupRestoreView: View {
     // MARK: - local file export / import
 
     private func exportToFile() {
+        guard library.activeProfile == Profile.current, localBooks.storageIssue == nil else {
+            setError("身份尚未就绪或书架不可读，已停止备份"); return
+        }
         do {
             let backup = UserDataBackup.collect(library: library, history: history,
                                                  blockStore: blockStore,
@@ -223,6 +226,9 @@ struct BackupRestoreView: View {
     }
 
     private func uploadToWebDAV() async {
+        guard library.activeProfile == Profile.current, localBooks.storageIssue == nil else {
+            setError("身份尚未就绪或书架不可读，已停止备份"); return
+        }
         guard saveWebDAVSettings() else { return }
         busy = true
         defer { busy = false }

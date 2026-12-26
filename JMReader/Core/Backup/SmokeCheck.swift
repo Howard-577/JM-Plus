@@ -136,6 +136,17 @@ enum SmokeCheck {
         // At 2x the upper page is outside normal prefetch. Verify the existing
         // view survives, including every frame of the return trip.
         canvas.contentOffset.y = 380
+        func sample(_ color: UIColor, height: CGFloat) -> UIImage {
+            UIGraphicsImageRenderer(size: CGSize(width: 2, height: height)).image { ctx in
+                color.setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: 2, height: height))
+            }
+        }
+        let red = sample(.red, height: 2)
+        let blue = sample(.blue, height: 1000)
+        canvas.trimOffscreenPages()
+        canvas.seedRow(0, image: red)
+        canvas.seedRow(1, image: blue)
         let upper = canvas.tileIdentity(0)
         precondition(upper != nil)
         canvas.toggleZoom(at:CGPoint(x:200,y:930),animated:false)
@@ -147,6 +158,25 @@ enum SmokeCheck {
         for _ in 0..<200 where canvas.zoomTransition { try? await Task.sleep(nanoseconds:10_000_000) }
         canvas.frameProbe = nil
         precondition(canvas.zoomScale == 1 && canvas.tileIdentity(0) == upper)
+        for _ in 0..<2 {
+            precondition(canvas.displays(0, key: "128/a", image: red))
+            precondition(canvas.displays(1, key: "128/b", image: blue))
+            precondition(abs(canvas.contentOffset.y - 380) < 1)
+            await Task.yield()
+            canvas.setNeedsLayout()
+            canvas.layoutIfNeeded()
+        }
+        // Exercise the native end callback separately from display-link animation.
+        canvas.zoomStarted()
+        canvas.setZoomScale(1.5, animated: false)
+        canvas.contentOffset.y = 570
+        canvas.setZoomScale(1, animated: false)
+        canvas.contentOffset.y = 380
+        canvas.scrollViewDidEndZooming(canvas, with: canvas.paper, atScale: 1)
+        canvas.setNeedsLayout()
+        canvas.layoutIfNeeded()
+        precondition(canvas.displays(0, key: "128/a", image: red))
+        precondition(canvas.displays(1, key: "128/b", image: blue))
         canvas.contentOffset.y = 125000
         for pan in [false,true] {
             canvas.toggleZoom(at:CGPoint(x:200,y:125100),animated:false)

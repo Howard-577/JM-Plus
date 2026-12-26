@@ -84,7 +84,7 @@ enum Keychain {
 /// logs 2026-11-03 16:16 & 16:55).
 @MainActor
 final class AccountStore: ObservableObject {
-    private(set) var sessionID = UUID()
+    @Published private(set) var sessionID = UUID()
 
     private func resetSession() {
         sessionID = UUID()

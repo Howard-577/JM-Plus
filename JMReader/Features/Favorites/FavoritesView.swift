@@ -53,9 +53,11 @@ struct FavoritesView: View {
     var body: some View {
         NavigationStack {
             pageActions
-            .task(id: account.username) {
+            .task(id: account.sessionID) {
                 guard !profile else { return }
+                let epoch = account.sessionID
                 await account.ensureCloudCache()
+                guard epoch == account.sessionID, !Task.isCancelled else { return }
                 if !sortNewest || sortUpdate { await account.loadAllCloud() }
             }
             .task(id:orderKey) { await loadOrder() }
@@ -65,8 +67,8 @@ struct FavoritesView: View {
                 frozenLocal=active ? shownLocal:nil
                 frozenIDs=active ? batchIds:nil
             }
-            .onChange(of:account.username) { _ in
-                selecting=false; selectedIds.removeAll(); metadata = .init()
+            .onChange(of:account.sessionID) { _ in
+                processing = false; selecting=false; selectedIds.removeAll(); metadata = .init()
                 frozenCloud=nil; frozenLocal=nil; frozenIDs=nil
             }
             .onChange(of:favQuery) { _ in selectedIds.removeAll() }
@@ -229,6 +231,7 @@ struct FavoritesView: View {
         guard !orderKey.isEmpty else { serverOrder = .init(); return }
         let key=orderKey
         let owner=scope
+        let epoch = account.sessionID
         let folder=account.cloudFolderId
         if let (date,order)=folders.orders[key],Date().timeIntervalSince(date)<300 {
             serverOrder=order
@@ -241,9 +244,9 @@ struct FavoritesView: View {
                 let result=try await JMClient.shared.favorites(page:page,folderId:folder,preferSingleHost:true,order:.updated)
                 return (result.total,result.items)
             }
-            if !Task.isCancelled && orderKey==key { folders.orders[key]=(Date(),order); serverOrder=order }
+            if epoch == account.sessionID && !Task.isCancelled && orderKey==key { folders.orders[key]=(Date(),order); serverOrder=order }
         } catch {
-            if !Task.isCancelled && orderKey==key { serverOrder=FavoriteUpdateOrder(scope:owner,failed:true) }
+            if epoch == account.sessionID && !Task.isCancelled && orderKey==key { serverOrder=FavoriteUpdateOrder(scope:owner,failed:true) }
         }
     }
 
@@ -372,10 +375,11 @@ struct FavoritesView: View {
     private func updateFavorites(_ folder:String?) async {
         guard !processing else { return }
         processing = true
-        defer { processing = false }
+        let epoch = account.sessionID
+        defer { if epoch == account.sessionID { processing = false } }
         let user = account.username
         for (key,comic) in batchItems where selectedIds.contains(key) {
-            guard user == account.username else { break }
+            guard epoch == account.sessionID, user == account.username else { return }
             do {
                 if key.hasPrefix("cloud/") {
                     if let folder {
@@ -388,9 +392,11 @@ struct FavoritesView: View {
                     guard folder == nil, library.isFavorite(comic.id) else { continue }
                     library.toggleFavorite(comic)
                 }
+                guard epoch == account.sessionID else { return }
                 selectedIds.remove(key)
             } catch { continue }
         }
+        guard epoch == account.sessionID else { return }
         frozenCloud=nil; frozenLocal=nil; frozenIDs=nil
         if selectedIds.isEmpty { selecting = false }
         else { batchNote = "未处理 \(selectedIds.count) 本，已保留选择。仅账号收藏可移动，请检查网络或收藏状态。" }

@@ -864,6 +864,12 @@ struct NovelReaderView: View {
             .onChange(of: chapters.count) { _ in scheduleRebuild(pageSize: pageSize) }
         }
         .onChange(of: current) { _ in saveProgress() }
+        .onDisappear {
+            rebuildTask?.cancel()
+            layouts = []
+            pages = []
+            chapterStarts = []
+        }
     }
 
     // MARK: scroll mode (continuous, whole book)
@@ -995,7 +1001,7 @@ struct NovelReaderView: View {
         var targetChapter = shelf.lastChapter(book)
         var targetOffset: Int? = nil
         let targetPage = max(0, shelf.lastNovelPage(book))
-        if !initial, pages.indices.contains(current) {
+        if !initial, pages.indices.contains(current), layouts.indices.contains(pages[current].chapter) {
             targetChapter = pages[current].chapter
             let lay = layouts[targetChapter]
             let pic = pages[current].page
@@ -1011,6 +1017,7 @@ struct NovelReaderView: View {
                 NovelPager.buildAll(chapters: chs, bookDir: dir, fontSize: fs, pageSize: pageSize)
             }.value
             if Task.isCancelled { return }
+            guard !built.pages.isEmpty else { return }
             layouts = built.layouts
             pages = built.pages
             chapterStarts = built.chapterStarts

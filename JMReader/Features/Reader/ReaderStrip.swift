@@ -43,6 +43,8 @@ struct Strip: UIViewRepresentable {
         override func didWriteZoomFrame() { displayRows() }
 
         func trimOffscreenPages() {
+            // Drop the prefetch margin immediately, but retain the two edges of an
+            // active gesture until its last layout. Never allocate extra rows here.
             trimNeighbors = true
             displayRows()
         }
@@ -50,6 +52,15 @@ struct Strip: UIViewRepresentable {
         #if DEBUG
         func tileIdentity(_ row: Int) -> ObjectIdentifier? {
             tiles[row].map { ObjectIdentifier($0) }
+        }
+        func seedRow(_ index: Int, image: UIImage) {
+            tiles[index]?.seed(image)
+        }
+        func displays(_ index: Int, key: String, image: UIImage) -> Bool {
+            guard rows.indices.contains(index), rows[index].key == key, let tile = tiles[index] else { return false }
+            return tile.superview === paper && tile.imageView.image === image &&
+                !tile.isHidden && !tile.imageView.isHidden && tile.alpha > 0 && tile.imageView.alpha > 0 &&
+                tile.frame == rows[index].frame && tile.frame.intersects(paper.convert(bounds, from: self))
         }
         #endif
 
@@ -231,6 +242,11 @@ struct Strip: UIViewRepresentable {
         }
 
         override func zoomStarted() {
+            // A memory warning trims immediately. The next gesture resumes normal retention.
+            if trimNeighbors {
+                trimNeighbors = false
+                displayRows()
+            }
             pending = nil
             anchoredChapterEnd = nil
         }
@@ -274,8 +290,8 @@ struct Strip: UIViewRepresentable {
             let visible = index((bounds.minY-margin)/scale)...index((bounds.maxY+margin)/scale)
             // Allow an existing boundary tile to survive a transient pinch offset.
             // Never fetch extra pages solely to fill the retention band.
-            let hold = !trimNeighbors && draggingChapter == nil &&
-                (pinching || isZooming || zoomTransition || scale > 1.001)
+            let hold = draggingChapter == nil &&
+                (pinching || isZooming || zoomTransition || (!trimNeighbors && scale > 1.001))
             let retained = ReaderLayout.retainedRows(visible, count:rows.count, zoomed:hold)
             for i in Array(tiles.keys) where !retained.contains(i) {
                 if let tile = tiles.removeValue(forKey:i) { recycle(tile) }

@@ -231,6 +231,15 @@ final class ReaderTile: UIView {
         spinner.center = CGPoint(x:bounds.midX,y:bounds.midY)
         retry.frame = CGRect(x:0,y:bounds.midY-24,width:bounds.width,height:48)
     }
+    #if DEBUG
+    func seed(_ image: UIImage) {
+        generation &+= 1
+        task?.cancel()
+        spinner.stopAnimating()
+        retry.isHidden = true
+        imageView.image = image
+    }
+    #endif
     func recycle() {
         generation &+= 1
         task?.cancel()

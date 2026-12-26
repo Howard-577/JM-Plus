@@ -197,13 +197,51 @@ enum SmokeCheck {
         meter.contentHeight = 901
         meter.offset = 451
         meter.update(viewport: 450)
-        precondition(meter.label == "2 / 3")
+        precondition(meter.page == 2 && meter.total == 3)
+    }
+
+    // In-memory fixtures only. Never apply synthetic data to a user's library.
+    @MainActor private static func check129Compatibility() throws {
+        let oldStats = Data(#"{"exp":7,"nextLevelExp":40,"level":1,"coin":2,"favoritesCount":8,"favoritesMax":20}"#.utf8)
+        let member = try JSONDecoder().decode(AccountStore.MemberStats.self, from: oldStats)
+        precondition(member.favoritesCount == 8 && member.portraitFile == nil && member.portraitOwner == nil)
+        precondition(MemberPortrait.resource("avatar-7.jpg") == "/media/users/avatar-7.jpg")
+        for file in ["", "null", "../7.jpg", "https://example.invalid/7.jpg"] {
+            precondition(MemberPortrait.resource(file) == nil)
+        }
+
+        var example = UserBackupFile()
+        example.owner = "fixture-a"
+        example.favorites = [Comic(id: "42", name: "样本", author: "本地")]
+        example.progress["42"] = .init(chapterId: "7", chapterName: "甲", page: 8, updatedAt: 100)
+        example.localBookProgress["fiction"] = ["chapter": 4, "npage": 5, "ts": 120]
+        example.settings.plus = ["zoom": 1, "width": 93]
+        example.searchHistory = ["中文📚"]
+        let encoded = try UserDataBackup.encode(example)
+        let restored = try UserDataBackup.decode(encoded)
+        let again = try UserDataBackup.decode(UserDataBackup.encode(restored))
+        precondition(again.owner == "fixture-a" && again.favorites.map(\.id) == ["42"])
+        precondition(again.progress["42"]?.page == 8 && again.localBookProgress == example.localBookProgress)
+        precondition(again.settings.plus == example.settings.plus && again.searchHistory == example.searchHistory)
+
+        guard var fields = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] else {
+            preconditionFailure("Expected a JM+ backup object")
+        }
+        fields.removeValue(forKey: "format")
+        let missing = try JSONSerialization.data(withJSONObject: fields)
+        fields["format"] = 3
+        let unknown = try JSONSerialization.data(withJSONObject: fields)
+        for invalid in [missing, unknown, Data(encoded.dropLast())] {
+            precondition((try? UserDataBackup.decode(invalid)) == nil)
+        }
     }
 
     @MainActor static func run() async {
         check126()
         await check128()
         checkSourceReplacements()
+        do { try check129Compatibility() }
+        catch { fatalError("129 compatibility fixture: \(error)") }
         let unlabeled=Comic(id:"123",name:"Book",author:"Author")
         let labeled=Comic(id:"123",name:"Other",author:"",categoryTitle:"韩漫")
         let other=Comic(id:"124",name:"Book",author:"")

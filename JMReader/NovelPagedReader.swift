@@ -2,331 +2,466 @@ import SwiftUI
 import UIKit
 import ImageIO
 
-private enum Illustration {
-    static let decoded = NSCache<NSString, UIImage>()
+/// Downscaled image loading for illustrations. The EPUB originals
+/// are multi-megapixel files; decoding them at full size on every
+/// page turn is what made the paged reader stutter (build 67
+/// feedback). Thumbnails are decoded once via ImageIO and cached.
+enum NovelImageCache {
+    private static let cache = NSCache<NSString, UIImage>()
 
-    static func load(_ file: URL, pixels: CGFloat) -> UIImage? {
-        let limit = max(1, Int(pixels.rounded(.up)))
-        let id = "\(limit):\(file.absoluteString)" as NSString
-        if let ready = decoded.object(forKey: id) { return ready }
-        let options: [CFString: Any] = [
-            kCGImageSourceThumbnailMaxPixelSize: limit,
+    static func image(at url: URL, maxPixel: CGFloat) -> UIImage? {
+        let key = (url.path + "#\(Int(maxPixel))") as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceCreateThumbnailFromImageAlways: true
         ]
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
-              let bitmap = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
         else { return nil }
-        let value = UIImage(cgImage: bitmap)
-        decoded.setObject(value, forKey: id, cost: bitmap.bytesPerRow * bitmap.height)
-        return value
+        let img = UIImage(cgImage: cg)
+        cache.setObject(img, forKey: key)
+        return img
     }
 }
 
-struct NovelBlockImage: View {
-    let url: URL
-    @State private var picture: UIImage?
-
-    var body: some View {
-        Group {
-            if let picture {
-                Image(uiImage: picture).resizable().aspectRatio(contentMode: .fit)
-            } else {
-                Color.secondary.opacity(0.08).aspectRatio(1.4, contentMode: .fit)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .task(id: url) {
-            let file = url
-            picture = nil
-            let value = await Task.detached(priority: .userInitiated) {
-                Illustration.load(file, pixels: 1242)
-            }.value
-            if !Task.isCancelled { picture = value }
-        }
-    }
-}
-
+/// Live page position for the scrolling reader (build 69: the
+/// bottom control bar was replaced by a small page indicator).
+/// Pages are viewport-height slices of the (realized) content, so
+/// totals grow as more of the book is laid out — they are live
+/// estimates in scroll mode, exact in paged mode. Published values
+/// change only when the page number does, keeping scrolling smooth.
 final class NovelScrollMetrics: ObservableObject {
     var offset: CGFloat = 0
     var contentHeight: CGFloat = 0
-    @Published private(set) var label = "1 / 1"
+    @Published var page = 1
+    @Published var total = 1
 
     func update(viewport: CGFloat) {
         guard viewport > 0, contentHeight > 0 else { return }
-        let count = Int((contentHeight / viewport).rounded(.up))
-        let position = min(count, 1 + Int(max(0, offset) / viewport))
-        let value = "\(position) / \(count)"
-        if value != label { label = value }
+        let t = max(1, Int(ceil(contentHeight / viewport)))
+        let p = min(max(Int(offset / viewport) + 1, 1), t)
+        if t != total { total = t }
+        if p != page { page = p }
     }
 }
 
+// Direct UIScrollView tracking (KVO on contentOffset/contentSize).
+// The PreferenceKey route never delivered values out of the lazy stack.
+struct ScrollViewTracker: UIViewRepresentable {
+    /// Optional drag-state feed (comic reader's pull-to-next-chapter);
+    /// the novel reader leaves it nil. Declared before onChange so the
+    /// trailing-closure call sites keep binding to onChange.
+    var onDragging: ((Bool) -> Void)? = nil
+    var onChange: (_ offset: CGFloat, _ contentHeight: CGFloat, _ viewport: CGFloat) -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.isUserInteractionEnabled = false
+        DispatchQueue.main.async { context.coordinator.attach(from: v) }
+        return v
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onChange = onChange
+        context.coordinator.onDragging = onDragging
+        if context.coordinator.scrollView == nil {
+            DispatchQueue.main.async { context.coordinator.attach(from: uiView) }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onChange: onChange) }
+
+    final class Coordinator {
+        var onChange: (_ offset: CGFloat, _ contentHeight: CGFloat, _ viewport: CGFloat) -> Void
+        var onDragging: ((Bool) -> Void)?
+        weak var scrollView: UIScrollView?
+        private var offsetObs: NSKeyValueObservation?
+        private var sizeObs: NSKeyValueObservation?
+        private var lastDragging: Bool?
+
+        init(onChange: @escaping (_ offset: CGFloat, _ contentHeight: CGFloat, _ viewport: CGFloat) -> Void) {
+            self.onChange = onChange
+        }
+
+        func attach(from view: UIView) {
+            guard scrollView == nil else { return }
+            var p = view.superview
+            while let cur = p {
+                if let sv = cur as? UIScrollView { bind(sv); return }
+                p = cur.superview
+            }
+        }
+
+        private func bind(_ sv: UIScrollView) {
+            scrollView = sv
+            offsetObs = sv.observe(\.contentOffset, options: [.new]) { [weak self] sv, _ in
+                self?.report(sv)
+            }
+            sizeObs = sv.observe(\.contentSize, options: [.new]) { [weak self] sv, _ in
+                self?.report(sv)
+            }
+            report(sv)
+        }
+
+        private func report(_ sv: UIScrollView) {
+            onChange(sv.contentOffset.y, sv.contentSize.height, sv.bounds.height)
+            let d = sv.isDragging
+            if d != lastDragging {
+                lastDragging = d
+                onDragging?(d)
+            }
+        }
+    }
+}
+
+/// The small live page indicator shown instead of a control bar.
 struct NovelPageBadge: View {
     let text: String
+
     var body: some View {
-        Text(text).foregroundStyle(.secondary).font(.caption2)
-            .padding(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
+        Text(text)
+            .font(.caption2)
+            .foregroundColor(.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .background(.ultraThinMaterial, in: Capsule())
     }
 }
 
 struct NovelScrollIndicator: View {
     @ObservedObject var metrics: NovelScrollMetrics
-    var body: some View { NovelPageBadge(text: metrics.label) }
-}
 
-struct ScrollViewTracker: UIViewRepresentable {
-    let report: (CGFloat, CGFloat, CGFloat) -> Void
-
-    final class Sensor: UIView {
-        var report: ((CGFloat, CGFloat, CGFloat) -> Void)?
-        private weak var owner: UIScrollView?
-        private var subscriptions: [NSKeyValueObservation] = []
-        private var scheduled = false
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            connect()
-        }
-
-        func connect() {
-            var node = superview
-            while let current = node, !(current is UIScrollView) { node = current.superview }
-            let scroll: UIScrollView? = window == nil ? nil : (node as? UIScrollView)
-            guard owner !== scroll else { return }
-            subscriptions.removeAll()
-            owner = scroll
-            guard let scroll else { return }
-            subscriptions = [
-                scroll.observe(\.bounds) { [weak self] _, _ in self?.schedule() },
-                scroll.observe(\.contentOffset) { [weak self] _, _ in self?.schedule() },
-                scroll.observe(\.contentSize) { [weak self] _, _ in self?.schedule() }
-            ]
-            schedule()
-        }
-
-        private func schedule() {
-            guard !scheduled else { return }
-            scheduled = true
-            DispatchQueue.main.async { [weak self] in
-                self?.scheduled = false
-                guard let view = self?.owner else { return }
-                self?.report?(view.contentOffset.y, view.contentSize.height, view.bounds.height)
-            }
-        }
-    }
-
-    func makeUIView(context: Context) -> Sensor {
-        let sensor = Sensor(frame: .zero)
-        sensor.isUserInteractionEnabled = false
-        return sensor
-    }
-
-    func updateUIView(_ sensor: Sensor, context: Context) {
-        sensor.report = report
-        sensor.connect()
+    var body: some View {
+        NovelPageBadge(text: "\(metrics.page) / \(metrics.total)")
     }
 }
 
-// Keep the same paragraph boundaries and attachment positions for UTF-16 anchors.
-private struct Typesetting {
-    let size: CGFloat
-    let sheet: CGSize
-    let root: URL
+/// An illustration block in the scrolling reader: loads its
+/// downscaled image off the main thread, aspect-fit.
+struct NovelBlockImage: View {
+    let url: URL
+    @State private var loaded: (url: URL, image: UIImage)?
 
-    func compose(_ chapter: NovelChapter) -> NSAttributedString {
-        let contents = NSMutableAttributedString(string: "")
-        let regular = UIFont.systemFont(ofSize: size)
-        let heading = NSMutableParagraphStyle()
-        heading.paragraphSpacing = 0.9 * size
-        heading.lineSpacing = 4
-        let body = NSMutableParagraphStyle()
-        body.firstLineHeadIndent = 2 * size
-        body.paragraphSpacing = 0.3 * size
-        body.lineSpacing = 0.45 * size
-
-        func line(_ string: String, _ font: UIFont, _ style: NSParagraphStyle?) {
-            var attributes: [NSAttributedString.Key: Any] = [.font: font]
-            if let style {
-                attributes[.paragraphStyle] = style
-                attributes[.foregroundColor] = UIColor.label
-            }
-            contents.append(NSAttributedString(string: string + "\n", attributes: attributes))
-        }
-
-        line(chapter.title, .boldSystemFont(ofSize: 5 + size), heading)
-        for part in chapter.contentBlocks {
-            if part.kind == "image", let path = part.file {
-                if let attachment = illustration(path) { contents.append(attachment) }
-            } else if let text = part.text {
-                for paragraph in text.components(separatedBy: "\n") {
-                    let trimmed = paragraph.trimmingCharacters(in: .whitespaces)
-                    line(trimmed, regular, trimmed.isEmpty ? nil : body)
-                }
+    var body: some View {
+        Group {
+            if let loaded, loaded.url == url {
+                Image(uiImage: loaded.image)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Rectangle()
+                    .fill(Color.secondary.opacity(0.08))
+                    .aspectRatio(1.4, contentMode: .fit)
             }
         }
-        return contents
-    }
-
-    private func illustration(_ relative: String) -> NSAttributedString? {
-        let file = root.appendingPathComponent(relative)
-        guard let bitmap = Illustration.load(file, pixels: 2 * sheet.width) else { return nil }
-        let fit = min(1, sheet.width / bitmap.size.width, 0.92 * sheet.height / bitmap.size.height)
-        let object = NSTextAttachment()
-        object.bounds = CGRect(origin: .zero, size: CGSize(width: fit * bitmap.size.width,
-                                                           height: fit * bitmap.size.height))
-        object.image = bitmap
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-        style.paragraphSpacing = 0.4 * size
-        style.paragraphSpacingBefore = style.paragraphSpacing
-        let separator = NSAttributedString(string: "\n", attributes: [
-            .paragraphStyle: style, .font: UIFont.systemFont(ofSize: size)
-        ])
-        let fragment = NSMutableAttributedString(attributedString: separator)
-        fragment.append(NSAttributedString(attachment: object))
-        fragment.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 1, length: 1))
-        fragment.append(separator)
-        return fragment
+        .frame(maxWidth: .infinity)
+        .task(id: url) {
+            let u = url
+            guard loaded?.url != u else { return }
+            loaded = nil
+            let decoded = await Task.detached(priority: .userInitiated) {
+                NovelImageCache.image(at: u, maxPixel: 1242)
+            }.value
+            guard !Task.isCancelled, let decoded else { return }
+            loaded = (u, decoded)
+        }
     }
 }
+
+// MARK: - paged novel layout (TextKit)
+//
+// The novel reader is paged (build 67): each chapter is laid out once
+// into a stack of fixed-size text containers, one per page, and pages
+// are shown with a UIPageViewController. Because every page view
+// renders its container straight from the shared layout manager,
+// line breaks, first-line indents and illustration placement are
+// exactly the paginated ones — no re-layout surprises.
 
 final class NovelChapterLayout {
-    private let text: NSTextStorage
-    private let engine = NSLayoutManager()
-    private(set) var ranges: [NSRange] = []
-
-    init(_ content: NSAttributedString, sheet: CGSize) {
-        text = NSTextStorage(attributedString: content)
-        text.addLayoutManager(engine)
-        var next = 0
-        repeat {
-            let page = NSTextContainer(size: sheet)
-            page.lineFragmentPadding = 0
-            engine.addTextContainer(page)
-            func span() -> NSRange {
-                engine.ensureLayout(for: page)
-                return engine.characterRange(forGlyphRange: engine.glyphRange(for: page), actualGlyphRange: nil)
-            }
-            var range = span()
-            if NSMaxRange(range) <= next {
-                page.size = CGSize(width: sheet.width, height: max(200_000, sheet.height))
-                range = span()
-            }
-            ranges.append(range)
-            guard NSMaxRange(range) > next else { break }
-            next = NSMaxRange(range)
-        } while next < text.length
+    let storage: NSTextStorage
+    let layoutManager: NSLayoutManager
+    let containers: [NSTextContainer]
+    let ranges: [NSRange]
+    init(storage: NSTextStorage, layoutManager: NSLayoutManager,
+         containers: [NSTextContainer], ranges: [NSRange]) {
+        self.storage = storage
+        self.layoutManager = layoutManager
+        self.containers = containers
+        self.ranges = ranges
     }
-
-    func container(_ index: Int) -> NSTextContainer { engine.textContainers[index] }
 }
 
 enum NovelPager {
-    static func buildAll(chapters: [NovelChapter], bookDir: URL, fontSize: CGFloat, pageSize: CGSize)
-        -> (layouts: [NovelChapterLayout], pages: [(chapter: Int, page: Int)], chapterStarts: [Int]) {
-        let format = Typesetting(size: fontSize, sheet: pageSize, root: bookDir)
-        let book = chapters.map { NovelChapterLayout(format.compose($0), sheet: pageSize) }
-        var index: [(Int, Int)] = []
-        let starts = book.indices.map { chapter -> Int in
-            let first = index.count
-            index.append(contentsOf: book[chapter].ranges.indices.map { (chapter, $0) })
-            return first
+    /// Chapter content as an attributed string: bold title, body
+    /// paragraphs with a two-character first-line indent (printed
+    /// novel style), illustrations as centered attachments fitted to
+    /// the page.
+    static func attributedString(chapter: NovelChapter, bookDir: URL,
+                                 fontSize: CGFloat, imageMaxWidth: CGFloat,
+                                 imageMaxHeight: CGFloat) -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        let bodyFont = UIFont.systemFont(ofSize: fontSize)
+        let titleStyle = NSMutableParagraphStyle()
+        titleStyle.lineSpacing = 4
+        titleStyle.paragraphSpacing = fontSize * 0.9
+        out.append(NSAttributedString(string: chapter.title + "\n", attributes: [
+            .font: UIFont.boldSystemFont(ofSize: fontSize + 5),
+            .foregroundColor: UIColor.label,
+            .paragraphStyle: titleStyle,
+        ]))
+        for block in chapter.contentBlocks {
+            if block.kind == "image", let rel = block.file {
+                let url = bookDir.appendingPathComponent(rel)
+                guard let img = NovelImageCache.image(at: url, maxPixel: imageMaxWidth * 2)
+                else { continue }
+                let att = NSTextAttachment()
+                att.image = img
+                var w = min(imageMaxWidth, img.size.width)
+                var h = img.size.width > 0 ? img.size.height * w / img.size.width : 0
+                if h > imageMaxHeight {
+                    h = imageMaxHeight
+                    w = img.size.height > 0 ? img.size.width * h / img.size.height : w
+                }
+                att.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+                let style = NSMutableParagraphStyle()
+                style.alignment = .center
+                style.paragraphSpacingBefore = fontSize * 0.4
+                style.paragraphSpacing = fontSize * 0.4
+                out.append(NSAttributedString(string: "\n", attributes: [
+                    .font: bodyFont, .paragraphStyle: style,
+                ]))
+                let para = NSMutableAttributedString(attachment: att)
+                para.addAttributes([.paragraphStyle: style],
+                                   range: NSRange(location: 0, length: para.length))
+                out.append(para)
+                out.append(NSAttributedString(string: "\n", attributes: [
+                    .font: bodyFont, .paragraphStyle: style,
+                ]))
+                continue
+            }
+            guard let text = block.text else { continue }
+            for line in text.components(separatedBy: "\n") {
+                let p = line.trimmingCharacters(in: .whitespaces)
+                if p.isEmpty {
+                    out.append(NSAttributedString(string: "\n", attributes: [.font: bodyFont]))
+                    continue
+                }
+                let style = NSMutableParagraphStyle()
+                style.lineSpacing = fontSize * 0.45
+                style.paragraphSpacing = fontSize * 0.3
+                style.firstLineHeadIndent = fontSize * 2
+                out.append(NSAttributedString(string: p + "\n", attributes: [
+                    .font: bodyFont,
+                    .foregroundColor: UIColor.label,
+                    .paragraphStyle: style,
+                ]))
+            }
         }
-        return (book, index, starts)
+        return out
+    }
+
+    static func build(chapter: NovelChapter, bookDir: URL,
+                      fontSize: CGFloat, pageSize: CGSize) -> NovelChapterLayout {
+        let attr = attributedString(chapter: chapter, bookDir: bookDir, fontSize: fontSize,
+                                    imageMaxWidth: pageSize.width,
+                                    imageMaxHeight: pageSize.height * 0.92)
+        let storage = NSTextStorage(attributedString: attr)
+        let layout = NSLayoutManager()
+        layout.allowsNonContiguousLayout = false
+        storage.addLayoutManager(layout)
+        var containers: [NSTextContainer] = []
+        var ranges: [NSRange] = []
+        var start = 0
+        while start < attr.length {
+            let c = NSTextContainer(size: pageSize)
+            c.lineFragmentPadding = 0
+            layout.addTextContainer(c)
+            layout.ensureLayout(for: c)
+            let cr = layout.characterRange(forGlyphRange: layout.glyphRange(for: c),
+                                           actualGlyphRange: nil)
+            if cr.length == 0 || NSMaxRange(cr) <= start { break }
+            containers.append(c)
+            ranges.append(cr)
+            start = cr.location + cr.length
+        }
+        if start < attr.length {
+            // A glyph taller than a page (or any other layout stall):
+            // give the remainder one tall container so no text is
+            // ever unreachable.
+            let c = NSTextContainer(size: CGSize(width: pageSize.width, height: 200_000))
+            c.lineFragmentPadding = 0
+            layout.addTextContainer(c)
+            layout.ensureLayout(for: c)
+            let cr = layout.characterRange(forGlyphRange: layout.glyphRange(for: c),
+                                           actualGlyphRange: nil)
+            if cr.length > 0 {
+                containers.append(c)
+                ranges.append(cr)
+            }
+        }
+        if containers.isEmpty {
+            let c = NSTextContainer(size: pageSize)
+            c.lineFragmentPadding = 0
+            layout.addTextContainer(c)
+            containers.append(c)
+            ranges.append(NSRange(location: 0, length: attr.length))
+        }
+        return NovelChapterLayout(storage: storage, layoutManager: layout,
+                                  containers: containers, ranges: ranges)
+    }
+
+    static func buildAll(chapters: [NovelChapter], bookDir: URL,
+                         fontSize: CGFloat, pageSize: CGSize)
+        -> (layouts: [NovelChapterLayout], pages: [(chapter: Int, page: Int)], chapterStarts: [Int]) {
+        var layouts: [NovelChapterLayout] = []
+        var pages: [(chapter: Int, page: Int)] = []
+        var starts: [Int] = []
+        for (ci, ch) in chapters.enumerated() {
+            let lay = build(chapter: ch, bookDir: bookDir, fontSize: fontSize, pageSize: pageSize)
+            layouts.append(lay)
+            starts.append(pages.count)
+            for pi in lay.ranges.indices { pages.append((ci, pi)) }
+        }
+        return (layouts, pages, starts)
     }
 }
 
+// MARK: - one page
+
+final class NovelPageVC: UIViewController {
+    let pageIndex: Int
+    let generation: Int
+    // An outgoing page can outlive its chapter during a rotation.
+    private let layout: NovelChapterLayout
+    private let textContainer: NSTextContainer
+
+    init(pageIndex: Int, generation: Int, layout: NovelChapterLayout, page: Int) {
+        self.layout = layout
+        self.generation = generation
+        self.pageIndex = pageIndex
+        self.textContainer = layout.containers[page]
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func loadView() {
+        let tv = UITextView(frame: .zero, textContainer: textContainer)
+        tv.isEditable = false
+        tv.isSelectable = false
+        tv.isScrollEnabled = false
+        tv.backgroundColor = .clear
+        tv.textContainerInset = .zero
+        tv.contentInset = .zero
+        view = tv
+    }
+}
+
+// MARK: - page host (UIPageViewController)
+
+/// Swipe left/right to turn pages; the page after a chapter's last
+/// page is the next chapter's first page, so reading flows across
+/// chapters. Tapping the left/right third of the page turns it too.
 struct NovelPageHost: UIViewControllerRepresentable {
     let layouts: [NovelChapterLayout]
     let pages: [(chapter: Int, page: Int)]
     let generation: Int
     @Binding var current: Int
-    let onCenterTap: () -> Void
+    var onCenterTap: () -> Void = {}
 
-    func makeCoordinator() -> Navigator { Navigator(self) }
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIViewController(context: Context) -> UIPageViewController {
-        let reader = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal, options: nil)
-        let control = context.coordinator
-        reader.delegate = control
-        reader.dataSource = control
-        let gesture = UITapGestureRecognizer(target: control, action: #selector(Navigator.tap(_:)))
-        gesture.cancelsTouchesInView = false
-        reader.view.addGestureRecognizer(gesture)
-        control.sync(self, reader)
-        return reader
+        let pvc = UIPageViewController(transitionStyle: .scroll,
+                                       navigationOrientation: .horizontal,
+                                       options: nil)
+        pvc.dataSource = context.coordinator
+        pvc.delegate = context.coordinator
+        pvc.view.backgroundColor = .clear
+        context.coordinator.parent = self
+        context.coordinator.host = pvc
+        let tap = UITapGestureRecognizer(target: context.coordinator,
+                                         action: #selector(Coordinator.handleTap(_:)))
+        tap.cancelsTouchesInView = false
+        pvc.view.addGestureRecognizer(tap)
+        context.coordinator.generation = generation
+        context.coordinator.show(at: current, in: pvc, animated: false)
+        return pvc
     }
 
-    func updateUIViewController(_ reader: UIPageViewController, context: Context) {
-        context.coordinator.sync(self, reader)
+    func updateUIViewController(_ pvc: UIPageViewController, context: Context) {
+        let co = context.coordinator
+        co.parent = self
+        if co.generation != generation {
+            co.generation = generation
+            co.show(at: current, in: pvc, animated: false)
+        } else if co.shown != current {
+            co.show(at: current, in: pvc, animated: true)
+        }
     }
 
-    final class Leaf: UIViewController {
-        var number = 0
-        var edition = 0
-        var chapter: NovelChapterLayout?
-    }
+    final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
+        var parent: NovelPageHost?
+        weak var host: UIPageViewController?
+        var shown = -1
+        var generation = -1
 
-    final class Navigator: NSObject, UIPageViewControllerDelegate, UIPageViewControllerDataSource {
-        private var model: NovelPageHost
-        init(_ value: NovelPageHost) { model = value }
-
-        func sync(_ value: NovelPageHost, _ reader: UIPageViewController) {
-            model = value
-            let visible = reader.viewControllers?.first as? Leaf
-            let same = visible?.edition == model.generation
-            if same && visible?.number == model.current { return }
-            guard let leaf = page(model.current) else { return }
-            let forward = (visible?.number ?? -1) < model.current
-            reader.setViewControllers([leaf], direction: forward ? .forward : .reverse, animated: same)
+        func makePage(at index: Int) -> NovelPageVC? {
+            guard let parent, index >= 0, index < parent.pages.count else { return nil }
+            let item = parent.pages[index]
+            guard parent.layouts.indices.contains(item.chapter) else { return nil }
+            let layout = parent.layouts[item.chapter]
+            guard item.page >= 0, item.page < layout.containers.count else { return nil }
+            return NovelPageVC(pageIndex: index, generation: generation, layout: layout, page: item.page)
         }
 
-        private func page(_ position: Int) -> Leaf? {
-            guard model.pages.indices.contains(position) else { return nil }
-            let entry = model.pages[position]
-            let chapter = model.layouts[entry.chapter]
-            let leaf = Leaf()
-            leaf.number = position
-            leaf.edition = model.generation
-            leaf.chapter = chapter
-            let surface = UITextView(frame: .zero, textContainer: chapter.container(entry.page))
-            surface.textContainerInset = .zero
-            surface.backgroundColor = .clear
-            surface.isEditable = false
-            surface.isSelectable = false
-            surface.isScrollEnabled = false
-            leaf.view = surface
-            return leaf
+        func show(at index: Int, in pvc: UIPageViewController, animated: Bool) {
+            guard let vc = makePage(at: index) else { return }
+            let dir: UIPageViewController.NavigationDirection = index >= shown ? .forward : .reverse
+            shown = index
+            pvc.setViewControllers([vc], direction: dir, animated: animated)
         }
 
-        @objc func tap(_ event: UITapGestureRecognizer) {
-            guard let host = event.view, host.bounds.width > 0 else { return }
-            let fraction = event.location(in: host).x / host.bounds.width
-            if fraction >= 0.32 && fraction <= 0.68 {
-                model.onCenterTap()
-                return
+        func pageViewController(_ pvc: UIPageViewController,
+                                viewControllerBefore vc: UIViewController) -> UIViewController? {
+            guard let i = (vc as? NovelPageVC)?.pageIndex else { return nil }
+            return makePage(at: i - 1)
+        }
+
+        func pageViewController(_ pvc: UIPageViewController,
+                                viewControllerAfter vc: UIViewController) -> UIViewController? {
+            guard let i = (vc as? NovelPageVC)?.pageIndex else { return nil }
+            return makePage(at: i + 1)
+        }
+
+        func pageViewController(_ pvc: UIPageViewController, didFinishAnimating finished: Bool,
+                                previousViewControllers: [UIViewController],
+                                transitionCompleted completed: Bool) {
+            if completed, let vc = pvc.viewControllers?.first as? NovelPageVC, vc.generation == generation {
+                shown = vc.pageIndex
+                parent?.current = vc.pageIndex
             }
-            let next = model.current + (fraction < 0.32 ? -1 : 1)
-            if model.pages.indices.contains(next) { model.current = next }
         }
 
-        func pageViewController(_ reader: UIPageViewController, viewControllerBefore current: UIViewController) -> UIViewController? {
-            guard let leaf = current as? Leaf else { return nil }
-            return page(leaf.number - 1)
+        @objc func handleTap(_ g: UITapGestureRecognizer) {
+            guard let view = host?.view else { return }
+            let x = g.location(in: view).x
+            let w = view.bounds.width
+            if x < w * 0.32 { step(-1) }
+            else if x > w * 0.68 { step(1) }
+            else { parent?.onCenterTap() }
         }
 
-        func pageViewController(_ reader: UIPageViewController, viewControllerAfter current: UIViewController) -> UIViewController? {
-            guard let leaf = current as? Leaf else { return nil }
-            return page(leaf.number + 1)
-        }
-
-        func pageViewController(_ reader: UIPageViewController, didFinishAnimating finished: Bool,
-                                previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
-            if completed, let leaf = reader.viewControllers?.first as? Leaf, leaf.edition == model.generation {
-                model.current = leaf.number
-            }
+        private func step(_ delta: Int) {
+            guard let host, shown >= 0 else { return }
+            let target = shown + delta
+            guard target >= 0, let parent, target < parent.pages.count else { return }
+            show(at: target, in: host, animated: true)
+            parent.current = target
         }
     }
 }

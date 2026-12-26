@@ -1,32 +1,35 @@
-import PDFKit
 import SwiftUI
+import PDFKit
 
+/// In-app viewer for downloaded PDF files (system PDFKit, vertical continuous scroll).
 struct LocalPdfView: View {
     let url: URL
     let title: String
 
     var body: some View {
-        DocumentSurface(source: url)
-            .ignoresSafeArea(.container, edges: .bottom)
+        PdfKitView(url: url)
+            .ignoresSafeArea(edges: .bottom)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
     }
+}
 
-    private struct DocumentSurface: UIViewRepresentable {
-        let source: URL
+private struct PdfKitView: UIViewRepresentable {
+    let url: URL
 
-        func makeUIView(context: Context) -> PDFView {
-            let reader = PDFView(frame: .zero)
-            reader.backgroundColor = .black
-            reader.displayDirection = .vertical
-            reader.displayMode = .singlePageContinuous
-            reader.autoScales = true
-            return reader
-        }
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.displayDirection = .vertical
+        view.backgroundColor = .black
+        view.document = PDFDocument(url: url)
+        return view
+    }
 
-        func updateUIView(_ reader: PDFView, context: Context) {
-            guard reader.document?.documentURL?.standardizedFileURL != source.standardizedFileURL else { return }
-            reader.document = PDFDocument(url: source)
-        }
+    func updateUIView(_ uiView: PDFView, context: Context) {
+        // Preserve the page and zoom during ordinary SwiftUI updates.
+        guard uiView.document?.documentURL?.standardizedFileURL != url.standardizedFileURL else { return }
+        uiView.document = PDFDocument(url: url)
     }
 }

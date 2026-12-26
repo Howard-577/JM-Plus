@@ -1,56 +1,65 @@
 import SwiftUI
-import UIKit
 
-private struct BackNavigationProbe: UIViewControllerRepresentable {
-    final class Listener: UIViewController {
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            guard let edge = navigationController?.interactivePopGestureRecognizer else { return }
-            edge.delegate = nil
-            edge.isEnabled = true
+extension View {
+    /// Liquid Glass surface on iOS 26 (CI builds with Xcode 26.3, verified
+    /// 2026-11-02), frosted-material imitation on older systems.
+    /// Apply AFTER padding — the glass fills the shape behind the content.
+    @ViewBuilder
+    func glassSurface<S: Shape>(_ shape: S, interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(interactive ? Glass.regular.interactive() : Glass.regular, in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+                .overlay(shape.stroke(Color.white.opacity(0.15), lineWidth: 1))
+                .shadow(color: .black.opacity(0.22), radius: 10, x: 0, y: 4)
         }
     }
 
-    func makeUIViewController(context: Context) -> Listener { Listener() }
-    func updateUIViewController(_ controller: Listener, context: Context) {}
+    /// iOS 26 tab bars can shrink away while scrolling down.
+    @ViewBuilder
+    func tabMinimizeOnScroll() -> some View {
+        if #available(iOS 26.0, *) {
+            self.tabBarMinimizeBehavior(.never)
+        } else {
+            self
+        }
+    }
 }
 
-private struct Surface<Outline: Shape>: ViewModifier {
-    let outline: Outline
-    let responds: Bool
+// MARK: - swipe back
 
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            let material: Glass = responds ? .regular.interactive() : .regular
-            content.glassEffect(material, in: outline)
-        } else {
-            content.background(.ultraThinMaterial, in: outline)
-                .overlay { outline.stroke(.white.opacity(0.15), lineWidth: 1) }
-                .shadow(color: Color.black.opacity(0.22), radius: 10, y: 4)
+/// When the navigation bar is hidden (reader), UIKit disables the system's
+/// interactive pop gesture. This restores it on the enclosing nav controller.
+struct PopGestureRestorer: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UIViewController { RestorerVC() }
+    func updateUIViewController(_ vc: UIViewController, context: Context) {}
+
+    final class RestorerVC: UIViewController {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            if let nav = navigationController {
+                nav.interactivePopGestureRecognizer?.isEnabled = true
+                nav.interactivePopGestureRecognizer?.delegate = nil
+            }
         }
     }
 }
 
 extension View {
-    func glassSurface<S: Shape>(_ shape: S, interactive: Bool = false) -> some View {
-        modifier(Surface(outline: shape, responds: interactive))
-    }
+    func restoreSwipeBack() -> some View { background(PopGestureRestorer()) }
 
-    @ViewBuilder func tabMinimizeOnScroll() -> some View {
-        if #available(iOS 26, *) { tabBarMinimizeBehavior(.never) }
-        else { self }
-    }
-
-    func restoreSwipeBack() -> some View {
-        background { BackNavigationProbe() }
-    }
-
+    /// Swipe rightwards from anywhere on screen (not just the edge) to go
+    /// back. Only fires on clearly horizontal drags, so vertical scrolling
+    /// is untouched.
     func swipeAnywhereBack(enabled: Bool = true, action: @escaping () -> Void) -> some View {
-        let back = DragGesture(minimumDistance: 30).onEnded { gesture in
-            let distance = gesture.translation
-            guard enabled, abs(distance.height) < 70, distance.width > 90 else { return }
-            action()
-        }
-        return simultaneousGesture(back)
+        simultaneousGesture(
+            DragGesture(minimumDistance: 30, coordinateSpace: .local)
+                .onEnded { v in
+                    guard enabled else { return }
+                    if v.translation.width > 90, abs(v.translation.height) < 70 {
+                        action()
+                    }
+                }
+        )
     }
 }

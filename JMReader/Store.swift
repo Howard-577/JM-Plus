@@ -60,6 +60,8 @@ final class AccountStore: ObservableObject {
         var coin: Int = 0
         var favoritesCount: Int = 0
         var favoritesMax: Int = 0
+        var portraitOwner: String?
+        var portraitFile: String?
     }
 
     private let statsKey = "jm.memberStats.v1"
@@ -75,6 +77,11 @@ final class AccountStore: ObservableObject {
     }
 
     var isLoggedIn: Bool { username != nil }
+
+    var portrait: String? {
+        guard let username, stats?.portraitOwner == username else { return nil }
+        return stats?.portraitFile
+    }
 
     /// The member id, decoded from the stored login token (SESSION.uid).
     nonisolated static var currentUserId: Int? {
@@ -147,6 +154,8 @@ final class AccountStore: ObservableObject {
         st.coin = anyInt(info["coin"])
         st.favoritesCount = anyInt(info["album_favorites"])
         st.favoritesMax = anyInt(info["album_favorites_max"])
+        st.portraitOwner = name
+        st.portraitFile = info["photo"] as? String
         stats = st
         saveStats()
     }

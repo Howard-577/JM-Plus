@@ -943,13 +943,16 @@ enum AutoCheckIn {
         let enabled = d.object(forKey: "settings.autoCheckIn") as? Bool ?? true
         guard enabled, account.isLoggedIn, let uid = AccountStore.currentUserId else { return }
         guard d.string(forKey: "autoCheckin.day") != todayKey else { return }
+        let epoch = account.sessionID
         guard let info = try? await JMClient.shared.dailyInfo(userId: uid) else { return }
+        guard epoch == account.sessionID else { return }
         if info.todaySigned {
             d.set(todayKey, forKey: "autoCheckin.day")
             return
         }
         do {
             let reward = try await JMClient.shared.dailyCheck(userId: uid, dailyId: info.dailyId)
+            guard epoch == account.sessionID else { return }
             account.applyCheckinReward(reward)
             d.set(todayKey, forKey: "autoCheckin.day")
             d.set("今日已自动签到\(reward.isEmpty ? "" : "：\(reward)")", forKey: "autoCheckin.notice")
@@ -1096,7 +1099,9 @@ struct CheckinCard: View {
         checking = true
         defer { checking = false }
         do {
+            let epoch = account.sessionID
             let reward = try await JMClient.shared.dailyCheck(userId: uid, dailyId: info?.dailyId ?? 0)
+            guard epoch == account.sessionID else { return }
             account.applyCheckinReward(reward)
             info = try? await JMClient.shared.dailyInfo(userId: uid)
             notice = info?.todaySigned == true ? "签到成功\(reward.isEmpty ? "" : "：\(reward)")" : "已提交，请稍后刷新看看"

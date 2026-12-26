@@ -6,36 +6,65 @@ import CryptoKit
 enum Keychain {
     private static let service = "com.denia.jmreader.auth"
 
-    static func set(_ key: String, _ value: String) {
+    @discardableResult static func set(_ key: String, _ value: String) -> Bool {
         let data = Data(value.utf8)
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service,
                                     kSecAttrAccount as String: key]
         let attrs: [String: Any] = [kSecValueData as String: data]
-        if SecItemUpdate(query as CFDictionary, attrs as CFDictionary) != errSecSuccess {
+        let status = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
+        if status == errSecItemNotFound {
             var add = query
             add[kSecValueData as String] = data
-            SecItemAdd(add as CFDictionary, nil)
+            return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
         }
+        return status == errSecSuccess
     }
 
-    static func get(_ key: String) -> String? {
+    static func get(_ key: String) -> String? { try? readValue(key) }
+
+    static func readValue(_ key: String) throws -> String? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service,
                                     kSecAttrAccount as String: key,
                                     kSecReturnData as String: true,
                                     kSecMatchLimit as String: kSecMatchLimitOne]
         var out: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
-              let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(query as CFDictionary, &out)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = out as? Data,
+              let value = String(data: data, encoding: .utf8) else { throw JMError.badResponse }
+        return value
     }
 
-    static func remove(_ key: String) {
+    @discardableResult static func remove(_ key: String) -> Bool {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service,
                                     kSecAttrAccount as String: key]
-        SecItemDelete(query as CFDictionary)
+        let status = SecItemDelete(query as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
+    }
+
+    static func replaceLogin(token: String?, avs: String?, name: String?) -> Bool {
+        let updates = [("jwttoken", token), ("avs", avs), ("username", name)]
+        var previous: [(String, String?)] = []
+        func write(_ key: String, _ value: String?) -> Bool {
+            if let value { return set(key, value) }
+            return remove(key)
+        }
+        for (key, value) in updates {
+            let old: String?
+            do { old = try readValue(key) } catch {
+                for (k, v) in previous.reversed() { _ = write(k, v) }
+                return false
+            }
+            guard write(key, value) else {
+                for (k, v) in previous.reversed() { _ = write(k, v) }
+                return false
+            }
+            previous.append((key, old))
+        }
+        return true
     }
 }
 
@@ -169,10 +198,10 @@ final class AccountStore: ObservableObject {
         guard epoch == sessionID else { throw CancellationError() }
         let jwt = anyString(info["jwttoken"])
         guard !jwt.isEmpty else { throw JMError.badResponse }
-        Keychain.set("jwttoken", jwt)
-        Keychain.set("avs", anyString(info["s"]))
         let name = anyString(info["username"]).isEmpty ? username : anyString(info["username"])
-        Keychain.set("username", name)
+        guard Keychain.replaceLogin(token: jwt, avs: anyString(info["s"]), name: name) else {
+            throw BackupError.network("无法保存登录凭据，请检查钥匙串后重试")
+        }
         resetSession()
         self.username = name
         loadTombstones(for: name)
@@ -1250,10 +1279,11 @@ final class AccountStore: ObservableObject {
 
     func signOut() {
         let outgoing = username
+        guard Keychain.replaceLogin(token: nil, avs: nil, name: nil) else {
+            folderNotice = "钥匙串未能清除，注销未完成，请重试"
+            return
+        }
         resetSession()
-        Keychain.remove("jwttoken")
-        Keychain.remove("avs")
-        Keychain.remove("username")
         username = nil
         stats = nil
         cloudFavorites = []; cloudTotal = 0; cloudPage = 0; cloudPageSize = 0; cloudOwner = nil; lastCloudCheck = .distantPast; cloudAllFetched = false; folderBulkDone = []

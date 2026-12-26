@@ -253,16 +253,9 @@ enum SmokeCheck {
         precondition(HistoryProgress.relative(Date().timeIntervalSince1970) == "刚刚")
         log("118 legacy PDF + chapter, cleared, paused, sweep and history checks OK")
         do {
-            for version in [1,2] {
-                let sample:[String:Any] = [
-                    "version":version, "app":"JmViewer",
-                    "favorites":[["comicId":"42","name":"Sample"],["comicId":""]],
-                    "history":[["comicId":"42","lastChapterId":"67","lastReadAt":"2026-12-17T00:00:00.000Z"]]
-                ]
-                let file = try UserDataBackup.decode(JSONSerialization.data(withJSONObject:sample))
-                precondition(file.progress["42"]?.chapterId == "67" && file.progress["42"]?.page == 0)
-                precondition(file.favorites.count == 1 && file.skipped == 1)
-            }
+            let unsupported = Data(#"{"version":2,"favorites":[],"history":[]}"#.utf8)
+            precondition((try? UserDataBackup.decode(unsupported)) == nil)
+            precondition((try? UserDataBackup.decode(Data([0xff]))) == nil)
             let tracks = try JMClient.serviceRows(["item":[["album_id":"123","name":"sample"]]],kind:"album_tracking")
             precondition(tracks.first?.id == "123")
             let mail = try JMClient.serviceRows(["data":[["notificationId":"7","is_read":1,"content":[["comicTitle":"sample","updateDate":"2026"]]]]],kind:"notifications")

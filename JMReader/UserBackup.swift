@@ -17,7 +17,6 @@ struct UserBackupFile: Codable {
     var app:String? = "JMReader Plus"
     var deleted:[String:Double]?
     var owner:String?
-    var skipped:Int?
     var appVersion: String = ""
     var createdAt: Double = 0
     var favorites: [Comic] = []
@@ -126,9 +125,6 @@ enum UserDataBackup {
     }
 
     static func decode(_ data: Data) throws -> UserBackupFile {
-        if let obj = try? JSONSerialization.jsonObject(with:data) as? [String:Any], obj["format"] == nil {
-            return try BackupService.viewer(obj)
-        }
         guard let b = try? JSONDecoder().decode(UserBackupFile.self, from: data),
               b.format == 1 || (b.format == 2 && b.app == "JMReader Plus") else {
             throw BackupError.badFile
@@ -154,7 +150,6 @@ enum UserDataBackup {
             }
         }
         library.restoreFromBackup(favorites: b.favorites, favDates: b.favDates, progress: b.progress)
-        if b.app == "JmViewer" { return }
         if b.owner == Profile.current, let user = Keychain.get("username"), let deleted = b.deleted {
             let key = "jm.deletedFolders.v2." + user
             var old = UserDefaults.standard.dictionary(forKey:key) as? [String:Double] ?? [:]

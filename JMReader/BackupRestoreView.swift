@@ -260,7 +260,7 @@ struct BackupRestoreView: View {
                              appState: appState)
         let added = library.favorites.count - before
         let changed = b.progress.filter { (old[$0.key]?.updatedAt ?? -1) < $0.value.updatedAt }.count
-        setStatus("新增收藏 \(added)，更新进度 \(changed)，重复或较旧 \(b.favorites.count + b.progress.count - added - changed)，无效 \(b.skipped ?? 0)")
+        setStatus("新增收藏 \(added)，更新进度 \(changed)，重复或较旧 \(b.favorites.count + b.progress.count - added - changed)")
     }
 
     private func restoreSummary(_ b: UserBackupFile) -> String {
@@ -268,7 +268,7 @@ struct BackupRestoreView: View {
         f.dateStyle = .medium
         f.timeStyle = .short
         let when = b.createdAt > 0 ? f.string(from: Date(timeIntervalSince1970: b.createdAt)) : "未知时间"
-        return "备份时间：\(when)\n收藏 \(b.favorites.count) 本 · 阅读进度 \(b.progress.count) 条\n收藏取并集、进度取较新的一份，JmViewer 仅合并收藏和历史。其他备份还会覆盖设置等数据。"
+        return "备份时间：\(when)\n收藏 \(b.favorites.count) 本 · 阅读进度 \(b.progress.count) 条\n收藏取并集，阅读进度取较新记录。恢复会覆盖设置、搜索历史等数据。"
     }
 
     private func setStatus(_ s: String) {

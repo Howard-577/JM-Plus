@@ -24,7 +24,7 @@ struct JMReaderApp: App {
             if ProcessInfo.processInfo.arguments.contains("--verify-upgrade") {
                 Text(AppBrand.name).task {
                     var failures = [String]()
-                    if !(AppBrand.build=="JM+ · 0.11.2 (128)") { failures.append("version") }
+                    if !(AppBrand.build=="JM+ · 0.12.0 (129)") { failures.append("version") }
                     if !(library.progressFor(albumId:"90011")?.page==11) { failures.append("progress") }
                     if !(library.isFavorite("90011") && library.journal.marks.count==500) { failures.append("favorites-marks") }
                     if !(UserDefaults.standard.integer(forKey:"plus.appearance")==1) { failures.append("appearance") }

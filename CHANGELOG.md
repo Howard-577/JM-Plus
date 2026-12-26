@@ -1,9 +1,11 @@
 # JM+ 版本沿革
 
-128 开发中，聚焦双击与双指回缩、书签过渡及旋转面板。127 为候选，126 为稳定基线。
+129 为未构建源码，128 为候选。127 为候选，126 为稳定基线。
 
 版本与构建 | 变化 | 证据
 ---|---|---
+| 0.12.0 · 129 | 交界原图保留、缩放更新合并、退出外部导入、精简构建 | [开发分支](https://github.com/Howard-577/JM-Plus/tree/develop)，未构建 |
+| 0.11.2 · 128 | 同步缩放和平移，调整书签进退与旋转面板。真机反馈回滑改善，上图偶有短闪 | [候选提交](https://github.com/Howard-577/JM-Plus/commit/cdd1ed9) · [构建](https://github.com/Howard-577/JM-Plus/actions/runs/51750895043) |
 | 0.11.1 · 127 | 调整图标层次、独立书签编辑、实测页高与缩放定位。仍有回缩滑动反馈 | [发布](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.1) · [提交](https://github.com/Howard-577/JM-Plus/commit/2e79b2730aa8ee0bd48e9d6c73a0209e557465a0) · [构建](https://github.com/Howard-577/JM-Plus/actions/runs/51646448659) |
 | 0.11.0 · 126 | 启用 JM+ 品牌，加入画布缩放、连续进度与详情封面预览 | [发布](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.0) · [提交](https://github.com/Howard-577/JM-Plus/commit/dc49ee09041850ee7b693b076e4336f038a120ab) · [构建](https://github.com/Howard-577/JM-Plus/actions/runs/51595334595) |
 | 0.10.3 · 125 | 按系列解析分话身份，兼容旧进度 | [发布](https://github.com/Howard-577/JM-Plus/releases/tag/v0.10.3) · [提交](https://github.com/Howard-577/JM-Plus/commit/3782ab26cd2d319cebd95029c570d4bf135ef359) · [构建](https://github.com/Howard-577/JM-Plus/actions/runs/50751463170) |
@@ -23,7 +25,7 @@
 | 0.5.1 · 111 | 稳定阅读区域，支持历史拖选和边缘滚动 | [发布](https://github.com/Howard-577/JM-Plus/releases/tag/v0.5.1) · [提交](https://github.com/Howard-577/JM-Plus/commit/7cfd01119d4f392826e30debdf7902d70228e808) · [构建](https://github.com/Howard-577/JM-Plus/actions/runs/50295443139) |
 | 0.5.0 · 110 | 书架、玻璃导航与阅读控件 | [发布](https://github.com/Howard-577/JM-Plus/releases/tag/v0.5.0) · [提交](https://github.com/Howard-577/JM-Plus/commit/c0f5988dcd74fc014f5ca5a4e89c4286fac026de) · [构建](https://github.com/Howard-577/JM-Plus/actions/runs/50250043237) |
 | 0.4.0 · 109 | 原图阅读与页面导航 | [发布](https://github.com/Howard-577/JM-Plus/releases/tag/v0.4.0) · [提交](https://github.com/Howard-577/JM-Plus/commit/64cd7e4da6571ebf4f94a1e366cfb49f72b85e9d) · [构建](https://github.com/Howard-577/JM-Plus/actions/runs/50243826265) |
-| 108 | 缺少可交叉验证的发布记录 | 暂不补发 |
+| 0.3.1 · 108 | 留存本地源码 ZIP，缺少可交叉验证的发布记录 | 暂不补发 |
 | 0.3.0 · 107 | 导入 iPad 开发快照 | [源码](https://github.com/Howard-577/JM-Plus/commit/1abecd7)，包来源未核实 |
 
 [校验表](Docs/versions.md) · [演进背景](Docs/History.md)

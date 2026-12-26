@@ -1,7 +1,9 @@
 # 开发与归档
 
-完整克隆仓库，用 Xcode 26 打开 JMReader.xcodeproj，选择 JMReader 和 iPad 模拟器。测试脚本从历史提交提取升级样本，浅克隆会缺失对象。用临时检出与专用模拟器运行 bash Tests/build.sh。
+main 维护稳定版，develop 集中开发。任何提交都不触发构建。
 
-在 Actions 手动选择 develop。核对 commit.txt、build.log 和 SHA256.txt，解压核查 Info.plist 和签名状态。真机复核后才能将候选转成稳定版。禁止提交账号、漫画、备份或证书。
+授权后先检查工作区和唯一账本，确认待打包分支头、版本、预算和目标仓库。候选流程只接受手动请求，填写完整 SHA、授权编号、版本号和构建号。单作业上限 15 分钟。不重试、不启动模拟器。派发后只读跟踪，核对同次 IPA、SHA256.txt、commit.txt 及日志。工作流输入只提供追踪与防误操作，不能代替真实授权。
 
-设计参考 [Apple 动效](https://developer.apple.com/design/human-interface-guidelines/motion)、[侧栏](https://developer.apple.com/design/human-interface-guidelines/sidebars)、[UIScrollView](https://developer.apple.com/documentation/uikit/uiscrollview) 和 [CADisplayLink](https://developer.apple.com/documentation/quartzcore/cadisplaylink)。
+Tests/build.sh 保留为历史综合回归工具，依赖旧提交、完整 Git 历史和专用模拟器。它不属于候选发布流程，不能用来自动追加验证。Apple 参考库和授权账本留在仓库外。
+
+参考 [UIScrollViewDelegate](https://developer.apple.com/documentation/uikit/uiscrollviewdelegate)、[CADisplayLink](https://developer.apple.com/documentation/quartzcore/cadisplaylink) 和 [动效](https://developer.apple.com/design/human-interface-guidelines/motion)。

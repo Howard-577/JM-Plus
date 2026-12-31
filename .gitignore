@@ -29,3 +29,7 @@ JMReader-backup*.json
 JMReader Plus-backup-*.json
 /PrivateBackups/
 /DeviceDiagnostics/
+
+# Local agent instructions
+AGENTS.md
+AGENT.md

@@ -1,31 +1,79 @@
-# JM+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/images/icon-dark.png">
+    <img src="Docs/images/icon-light.png" width="108" alt="JM+ 蓝色漫画书图标">
+  </picture>
+</p>
 
-面向 iPad 的原图漫画阅读器，由 Howard-577 维护。支持 iPhone，最低系统为 iPadOS / iOS 16。
+<h1 align="center">JM+</h1>
 
-[稳定版 0.11.0（126）](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.0) · [版本沿革](CHANGELOG.md) · [校验值](Docs/versions.md) · [验证范围](Docs/Validation.md)
+<p align="center">iPad 与 iPhone 原图漫画阅读器<br>长条连续滚动，跨页双页并排。<br>漫画、小说和 PDF 共用一个书架。</p>
 
-## 阅读与管理
+<p align="center">
+  <code>iOS 16+</code> · <code>Swift</code> · <a href="COPYRIGHT.md"><code>AGPL-3.0-only</code></a>
+</p>
 
-| 入口 | 可以做什么 |
-|---|---|
-| 首页和搜索 | 浏览双源、分类、推荐及每周更新 |
-| 阅读器 | 原图连续阅读、单页与双页、缩放、跨章定位、书签与进度 |
-| 收藏与历史 | 本地收藏、云端收藏、搜索、拖选和分话进度 |
-| 离线库与书架 | 按章节保存、暂停续传、导出，阅读本地漫画、小说及 PDF |
-| 个人设置 | 管理账号、隐私、阅读偏好、备份与 WebDAV |
+<p align="center">
+  <a href="https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.0"><strong>下载 0.11.0</strong></a> ·
+  <a href="#安装与更新">安装指南</a> ·
+  <a href="CHANGELOG.md">更新记录</a> ·
+  <a href="CONTRIBUTING.md">贡献</a>
+</p>
 
-## 选择版本
+## 开始阅读
 
-main 保留 126 稳定应用代码。127 为预发布。128 是有真机反馈的候选版。develop 中的 129 正在处理相邻原图回缩时的闪烁，目前只有源码。未发布版本不作为升级推荐。
+- **读在线漫画**　从首页推荐、分类或搜索进入作品详情，选择章节。长图可以连续滚动，分镜漫画可切换单页或双页，放大查看原图细节。
+- **接着上次读**　从历史记录返回读过的章节。想反复看的页面可以加书签，想追更的作品可以加入收藏。
+- **出门前下载**　按章节保存到离线库，支持暂停和续传。断网前先打开目标章节，确认图片已经保存完整。
+- **导入自己的书**　在书架里导入 ZIP、CBZ、RAR 漫画包、PDF 文档或 EPUB、TXT 小说。可按来源筛选。
 
-## 安装与数据保护
+## 安装与更新
 
-从对应 Release 获取未签名 IPA 和 SHA256.txt。Windows 可用 Get-FileHash 核对 SHA-256。安装前另存当前备份、书籍原件和下载内容。使用原签名身份和实际安装标识覆盖更新，先核对数据再整理旧包。不要先卸载。
+[稳定版 0.11.0（126）](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.0) 适合日常使用。[0.11.1（127）](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.1) 是预发布版。128 为候选版，129 仍在开发中。私有仓库的下载链接需要相应的 GitHub 访问权限。
 
-JM+ 兼容自身 format 1 和 2。129 退出旧外部导入，已导入的收藏和历史继续使用。恢复时合并收藏与进度，部分设置会被覆盖。JSON 不含凭据、书籍文件和所有偏好，需单独保护。避免使用真实资料做降级实验。
+1. 在同一版本的 **Assets** 中下载未签名的 IPA 和 `SHA256.txt`。签名前核对文件摘要，亦可查阅[历版校验值](Docs/versions.md)。
+2. 如果正在升级，先导出 JM+ 备份，单独保存书籍原件和下载内容。**请勿先卸载旧版。**
+3. 使用自己的签名工具签名并安装 IPA。覆盖更新时沿用原签名身份和设备上实际使用的 Bundle ID。打开应用核对收藏、阅读位置和书架，再清理旧文件。
 
-## 开发
+<details>
+<summary>如何校验下载的 IPA？</summary>
 
-[工程结构](Docs/Architecture.md) · [工作流](Docs/Development.md) · [历史阶段](Docs/History.md) · [项目署名](COPYRIGHT.md)
+在下载目录运行对应命令，将输出的 64 位十六进制摘要与同版 SHA256.txt 逐位比对。文件名有变化时替换为实际名称。摘要不符请停止安装。
 
-仓库保持私有。只在已授权的版本任务下手动打包。未经确认不得公开源码或上传个人资料。
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\JM+-0.11.0.ipa'
+```
+
+```sh
+shasum -a 256 'JM+-0.11.0.ipa'
+```
+
+</details>
+
+## 常见问题
+
+**为什么安装后出现了两个 JM+？**
+
+先保留两个应用。检查签名工具是否改写了 Bundle ID，回到仍有数据的旧应用导出备份，确认备份可用后再处理重复安装。
+
+**换设备时，一份 JSON 备份够吗？**
+
+请另外保留书籍和下载文件，并准备重新登录。JM+ 自身的格式 1 和 2 备份可用于恢复收藏和进度，部分设置会被覆盖。恢复前也要备份目标设备上的数据。
+
+**怎样反馈阅读位置或缩放问题？**
+
+请注明版本、设备方向、阅读模式和触发手势，例如“横屏双页，跨章后双击缩小”。[反馈指南](CONTRIBUTING.md)列出了复现所需的信息和隐私注意事项。
+
+## 从源码构建
+
+在 macOS 上使用 Xcode 26.x 打开 `JMReader.xcodeproj`，选择 `JMReader` 方案。工程内包含 UnRAR 源码，真机安装需要自己的签名配置。维护者请先查阅[开发流程](Docs/Development.md)和[验证范围](Docs/Validation.md)。
+
+`main` 保留稳定版应用代码，`develop` 用于下一版开发。可从[工程结构](Docs/Architecture.md)了解阅读器与数据存储的关系。
+
+## 许可与致谢
+
+JM+ 由 Howard-577 维护。有权授权的原创代码采用 [GNU AGPL 第 3 版](LICENSE)（`AGPL-3.0-only`），允许商业使用。整包再分发仍有待核实的授权，详见[版权声明](COPYRIGHT.md)和[来源清单](Docs/Provenance.md)。
+
+感谢 denia-dev 的 jmcomic-app、liweimin39 的 JmViewer、zhangronghua 的 Jmcomic-webUI，以及 Alexander Roshal 的 UnRAR。各项目的署名与许可分别保留。
+
+JM+ 是独立阅读工具，与第三方内容服务无隶属关系。作品版权归各自权利人所有，请仅使用有权访问和保存的内容。

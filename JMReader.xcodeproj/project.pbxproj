@@ -6,6 +6,15 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		C20000000000000000000001 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000001 /* LICENSE */; };
+		C20000000000000000000002 /* LICENSE-EXCEPTION.md in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000002 /* LICENSE-EXCEPTION.md */; };
+		C20000000000000000000003 /* COPYRIGHT.md in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000003 /* COPYRIGHT.md */; };
+		C20000000000000000000004 /* UnRAR-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000004 /* UnRAR-LICENSE.txt */; };
+		C20000000000000000000005 /* JmViewer-LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000005 /* JmViewer-LICENSE */; };
+		C20000000000000000000006 /* JmViewer-NOTICE in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000006 /* JmViewer-NOTICE */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		B10000000000000000000001 /* Exceptions for "JMReader" folder in "JMReader" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -69,11 +78,25 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		C30000000000000000000001 /* Licenses */ = {
+			isa = PBXGroup;
+			children = (
+				C10000000000000000000001 /* LICENSE */,
+				C10000000000000000000002 /* LICENSE-EXCEPTION.md */,
+				C10000000000000000000003 /* COPYRIGHT.md */,
+				C10000000000000000000004 /* UnRAR-LICENSE.txt */,
+				C10000000000000000000005 /* JmViewer-LICENSE */,
+				C10000000000000000000006 /* JmViewer-NOTICE */,
+			);
+			name = Licenses;
+			sourceTree = "<group>";
+		};
 		A10000000000000000000003 = {
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000001 /* JMReader */,
 				A10000000000000000000004 /* Products */,
+				C30000000000000000000001 /* Licenses */,
 			);
 			sourceTree = "<group>";
 		};
@@ -142,6 +165,12 @@
 /* End PBXProject section */
 
 /* Begin PBXFileReference section */
+		C10000000000000000000001 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE"; sourceTree = SOURCE_ROOT; };
+		C10000000000000000000002 /* LICENSE-EXCEPTION.md */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-EXCEPTION.md"; sourceTree = SOURCE_ROOT; };
+		C10000000000000000000003 /* COPYRIGHT.md */ = {isa = PBXFileReference; lastKnownFileType = text; path = "COPYRIGHT.md"; sourceTree = SOURCE_ROOT; };
+		C10000000000000000000004 /* UnRAR-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "ThirdPartyNotices/UnRAR-LICENSE.txt"; sourceTree = SOURCE_ROOT; };
+		C10000000000000000000005 /* JmViewer-LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = "ThirdPartyNotices/JmViewer-LICENSE"; sourceTree = SOURCE_ROOT; };
+		C10000000000000000000006 /* JmViewer-NOTICE */ = {isa = PBXFileReference; lastKnownFileType = text; path = "ThirdPartyNotices/JmViewer-NOTICE"; sourceTree = SOURCE_ROOT; };
 		A10000000000000000000005 /* JMReader.app */ = {
 			isa = PBXFileReference;
 			explicitFileType = wrapper.application;
@@ -156,6 +185,12 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C20000000000000000000001 /* LICENSE in Resources */,
+				C20000000000000000000002 /* LICENSE-EXCEPTION.md in Resources */,
+				C20000000000000000000003 /* COPYRIGHT.md in Resources */,
+				C20000000000000000000004 /* UnRAR-LICENSE.txt in Resources */,
+				C20000000000000000000005 /* JmViewer-LICENSE in Resources */,
+				C20000000000000000000006 /* JmViewer-NOTICE in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

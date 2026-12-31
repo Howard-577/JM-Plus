@@ -1,6 +1,22 @@
+# JM+ portions only, where authorized: AGPL-3.0-only with the UnRAR
+# exception in LICENSE-EXCEPTION.md. See COPYRIGHT.md for scope.
 import plistlib
 from pathlib import Path
 app=Path("Payload/JMReader.app")
+for source in (
+    "LICENSE",
+    "LICENSE-EXCEPTION.md",
+    "COPYRIGHT.md",
+    "ThirdPartyNotices/UnRAR-LICENSE.txt",
+    "ThirdPartyNotices/JmViewer-LICENSE",
+    "ThirdPartyNotices/JmViewer-NOTICE",
+    "JMReader/Unrar/acknow.txt",
+):
+    original = Path(source)
+    bundled = app / original.name
+    if not bundled.is_file() or bundled.read_bytes() != original.read_bytes():
+        raise SystemExit(f"Missing or mismatched license resource: {source}")
+
 info=plistlib.loads((app/"Info.plist").read_bytes())
 assert info["CFBundleShortVersionString"]=="0.12.0" and info["CFBundleVersion"]=="129"
 assert sorted(info["UIDeviceFamily"]) == [1,2]

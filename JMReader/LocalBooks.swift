@@ -3,6 +3,7 @@
 import Foundation
 import PDFKit
 import ImageIO
+import Compression
 
 enum ImportLimit: LocalizedError {
     case resources, unsafePath, damaged
@@ -37,156 +38,46 @@ enum ImportLimit: LocalizedError {
     }
 }
 
-// MARK: - Inflate (RFC 1951 raw deflate, zero-dependency)
-//
-// Pure-Swift decompressor needed because CBZ/EPUB are ZIP files and the
-// project ships no third-party ZIP library. The block/table flow mirrors a
-// reference implementation that was verified byte-for-byte against zlib
-// output (fixed + dynamic Huffman, stored blocks) before transcription.
-
-enum InflateError: Error { case badBlockType, badCode, overrun, badLength }
-
-private final class BitReader {
-    let bytes: [UInt8]
-    var pos = 0          // byte index
-    var bit = 0          // bit index within byte (LSB first)
-    init(_ data: Data) { bytes = [UInt8](data) }
-    func read(_ n: Int) throws -> Int {
-        var v = 0
-        for i in 0..<n {
-            guard pos < bytes.count else { throw InflateError.overrun }
-            v |= Int((bytes[pos] >> bit) & 1) << i
-            bit += 1
-            if bit == 8 { bit = 0; pos += 1 }
-        }
-        return v
-    }
-    func alignByte() { if bit != 0 { bit = 0; pos += 1 } }
-}
-
-private struct Huffman {
-    var counts = [Int](repeating: 0, count: 16)   // number of codes per length
-    var symbols: [Int] = []                        // symbols in code order
-    var maxBits = 0
-
-    init(lengths: [Int]) {
-        for l in lengths where l > 0 { counts[l] += 1; if l > maxBits { maxBits = l } }
-        var offsets = [Int](repeating: 0, count: 17)
-        for b in 1..<16 { offsets[b + 1] = offsets[b] + counts[b] }
-        symbols = [Int](repeating: 0, count: lengths.filter { $0 > 0 }.count)
-        var next = offsets
-        for (sym, l) in lengths.enumerated() where l > 0 {
-            symbols[next[l]] = sym
-            next[l] += 1
-        }
-    }
-
-    /// puff-style canonical decode.
-    func decode(_ br: BitReader) throws -> Int {
-        var code = 0, first = 0, index = 0
-        if maxBits == 0 { throw InflateError.badCode }
-        for len in 1...maxBits {
-            code |= try br.read(1)
-            let count = counts[len]
-            if code - count < first { return symbols[index + (code - first)] }
-            index += count
-            first += count
-            first <<= 1
-            code <<= 1
-        }
-        throw InflateError.badCode
-    }
-}
-
+// ZIP method 8 contains raw DEFLATE, the format Apple calls COMPRESSION_ZLIB.
+// Keep the declared output bound even if the archive's metadata is incorrect.
 enum Inflate {
-    private static let lenBase = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
-    private static let lenExt = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
-    private static let distBase = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
-    private static let distExt = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
-    private static let clenOrder = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
-
     static func decompress(_ data: Data, limit: Int) throws -> Data {
-        let br = BitReader(data)
-        var out: [UInt8] = []
-        while true {
-            try Task.checkCancellation()
-            let bfinal = try br.read(1)
-            let btype = try br.read(2)
-            switch btype {
-            case 0:
-                br.alignByte()
-                guard br.pos + 4 <= br.bytes.count else { throw InflateError.overrun }
-                let len = Int(br.bytes[br.pos]) | (Int(br.bytes[br.pos + 1]) << 8)
-                let check = Int(br.bytes[br.pos + 2]) | (Int(br.bytes[br.pos + 3]) << 8)
-                guard len ^ check == 0xffff, len <= limit - out.count else { throw InflateError.badLength }
-                br.pos += 4
-                guard br.pos + len <= br.bytes.count else { throw InflateError.overrun }
-                out.append(contentsOf: br.bytes[br.pos..<(br.pos + len)])
-                br.pos += len
-            case 1, 2:
-                let lit: Huffman, dist: Huffman
-                if btype == 1 {
-                    var ll = [Int](repeating: 8, count: 144)
-                    ll += [Int](repeating: 9, count: 112)
-                    ll += [Int](repeating: 7, count: 24)
-                    ll += [Int](repeating: 8, count: 8)
-                    lit = Huffman(lengths: ll)
-                    dist = Huffman(lengths: [Int](repeating: 5, count: 32))
-                } else {
-                    let hlit = try br.read(5) + 257
-                    let hdist = try br.read(5) + 1
-                    let hclen = try br.read(4) + 4
-                    var cl = [Int](repeating: 0, count: 19)
-                    for i in 0..<hclen { cl[clenOrder[i]] = try br.read(3) }
-                    let ch = Huffman(lengths: cl)
-                    var lengths: [Int] = []
-                    let total = hlit + hdist
-                    while lengths.count < total {
-                        let sym = try ch.decode(br)
-                        if sym < 16 {
-                            lengths.append(sym)
-                        } else if sym == 16 {
-                            guard let prev = lengths.last else { throw InflateError.badLength }
-                            let rep = 3 + (try br.read(2))
-                            lengths.append(contentsOf: [Int](repeating: prev, count: rep))
-                        } else if sym == 17 {
-                            let rep = 3 + (try br.read(3))
-                            lengths.append(contentsOf: [Int](repeating: 0, count: rep))
-                        } else {
-                            let rep = 11 + (try br.read(7))
-                            lengths.append(contentsOf: [Int](repeating: 0, count: rep))
-                        }
-                    }
-                    guard lengths.count == total else { throw InflateError.badLength }
-                    lit = Huffman(lengths: Array(lengths[..<hlit]))
-                    dist = Huffman(lengths: Array(lengths[hlit...]))
+        try Task.checkCancellation()
+        guard (0...ImportLimit.entry).contains(limit) else { throw ImportLimit.resources }
+        guard !data.isEmpty else { throw ImportLimit.damaged }
+        return try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Data in
+            guard let input = bytes.bindMemory(to: UInt8.self).baseAddress else { throw ImportLimit.damaged }
+            let capacity = 64 * 1024
+            let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: capacity)
+            defer { buffer.deallocate() }
+            let stream = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
+            defer { stream.deallocate() }
+            guard compression_stream_init(stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK
+            else { throw ImportLimit.damaged }
+            defer { compression_stream_destroy(stream) }
+            stream.pointee.src_ptr = input
+            stream.pointee.src_size = bytes.count
+            let flags = Int32(COMPRESSION_STREAM_FINALIZE.rawValue)
+            var output = Data()
+            while true {
+                try Task.checkCancellation()
+                let before = stream.pointee.src_size
+                // One extra byte distinguishes an exact fit from an oversized entry.
+                let room = min(capacity, limit - output.count + 1)
+                stream.pointee.dst_ptr = buffer
+                stream.pointee.dst_size = room
+                let status = compression_stream_process(stream, flags)
+                let produced = room - stream.pointee.dst_size
+                guard status == COMPRESSION_STATUS_OK || status == COMPRESSION_STATUS_END,
+                      (0...(limit - output.count)).contains(produced) else { throw ImportLimit.damaged }
+                output.append(buffer, count: produced)
+                if status == COMPRESSION_STATUS_END {
+                    guard stream.pointee.src_size == 0 else { throw ImportLimit.damaged }
+                    return output
                 }
-                while true {
-                    if out.count & 4095 == 0 { try Task.checkCancellation() }
-                    let sym = try lit.decode(br)
-                    if sym < 256 {
-                        guard out.count < limit else { throw InflateError.badLength }
-                        out.append(UInt8(sym))
-                    } else if sym == 256 {
-                        break
-                    } else {
-                        let li = sym - 257
-                        guard li < lenBase.count else { throw InflateError.badLength }
-                        let length = lenBase[li] + (try br.read(lenExt[li]))
-                        let dsym = try dist.decode(br)
-                        guard dsym < distBase.count else { throw InflateError.badLength }
-                        let d = distBase[dsym] + (try br.read(distExt[dsym]))
-                        guard length <= limit - out.count, d <= out.count, d > 0 else { throw InflateError.badLength }
-                        var start = out.count - d
-                        for _ in 0..<length { out.append(out[start]); start += 1 }
-                    }
-                }
-            default:
-                throw InflateError.badBlockType
+                guard produced > 0 || stream.pointee.src_size < before else { throw ImportLimit.damaged }
             }
-            if bfinal == 1 { break }
         }
-        return Data(out)
     }
 }
 

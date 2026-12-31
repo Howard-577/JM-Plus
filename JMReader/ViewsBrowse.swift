@@ -187,10 +187,9 @@ struct HomeView: View {
             Button {
                 appState.selectedTab = 3
             } label: {
-                Image("AvatarArt")
-                    .resizable().aspectRatio(contentMode: .fill)
-                    .frame(width: 44, height: 44)
-                    .clipShape(Circle())
+                MemberPortrait(filename: account.portrait,
+                               fallback: account.isLoggedIn ? "person.circle.fill" : "person.circle",
+                               diameter: 44)
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
             }
             .buttonStyle(.plain)
@@ -1237,3 +1236,35 @@ private struct PromoGrid:View {
     }
 }
 
+struct MemberPortrait: View {
+    let filename: String?
+    let fallback: String
+    let diameter: CGFloat
+    @State private var loaded: (path: String, value: UIImage)?
+
+    static func resource(_ filename: String?) -> String? {
+        guard let name = filename, name.count <= 255, !name.isEmpty, !name.hasPrefix("."),
+              name.lowercased() != "null", !name.contains(".."),
+              name.allSatisfy({ $0.isLetter || $0.isNumber || "_-.".contains($0) }) else { return nil }
+        return "/media/users/" + name
+    }
+
+    var body: some View {
+        let path = Self.resource(filename)
+        ZStack {
+            if let loaded, loaded.path == path {
+                Image(uiImage: loaded.value).renderingMode(.original).resizable().scaledToFill()
+            } else {
+                Image(systemName: fallback).resizable().scaledToFit()
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .clipShape(Circle())
+        .task(id: path) {
+            loaded = nil
+            guard let path, let bitmap = await ImagePipe.shared.load(path: path, targetWidth: 132),
+                  !Task.isCancelled else { return }
+            loaded = (path, bitmap)
+        }
+    }
+}

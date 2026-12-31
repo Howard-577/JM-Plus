@@ -359,11 +359,25 @@ enum SmokeCheck {
             for invalidURL in ["file:///tmp/a","https://user@example.org","https://example.org/#fragment"] {
                 precondition((try? WebDAVConfig.endpoint(invalidURL,user:"test")) == nil)
             }
+            let oldMember = try JSONDecoder().decode(AccountStore.MemberStats.self,
+                from: Data(#"{"exp":0,"nextLevelExp":0,"level":0,"coin":0,"favoritesCount":8,"favoritesMax":20}"#.utf8))
+            precondition(oldMember.portraitFile == nil && oldMember.portraitOwner == nil)
+            precondition(MemberPortrait.resource("avatar-7.jpg") == "/media/users/avatar-7.jpg")
+            precondition(MemberPortrait.resource("../7.jpg") == nil)
             let storedBlock = Data([1,1,0,254,255,65])
             let plain = try Inflate.decompress(storedBlock,limit:1)
             let crc = try CBZ.checksum(plain)
             precondition(plain == Data([65]) && crc == 0xd3d99e8b)
             precondition((try? Inflate.decompress(storedBlock,limit:0)) == nil)
+            // Generated from repeated ASCII A with raw DEFLATE. Exercise two full buffers and a tail.
+            let emptyBlock = try Inflate.decompress(Data([3,0]),limit:0)
+            let fixedBlock = try Inflate.decompress(Data([115,116,4,2,0]),limit:5)
+            let dynamicBlock = Data(base64Encoded:"7cExAQAAAMKgbOtfyscYQAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADcAA==")!
+            let expanded = try Inflate.decompress(dynamicBlock,limit:131073)
+            precondition(emptyBlock.isEmpty && fixedBlock == Data(repeating:65,count:5))
+            precondition(expanded == Data(repeating:65,count:131073))
+            precondition((try? Inflate.decompress(dynamicBlock,limit:131072)) == nil)
+            precondition((try? Inflate.decompress(Data(dynamicBlock.dropLast()),limit:131073)) == nil)
             var damaged = UserBackupFile()
             damaged.readingStats.seconds = -1
             precondition((try? UserDataBackup.decode(UserDataBackup.encode(damaged))) == nil)

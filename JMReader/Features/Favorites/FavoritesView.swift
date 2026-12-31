@@ -479,8 +479,10 @@ struct FavoritesView: View {
     private var accountHeader: some View {
         HStack(spacing: 10) {
             NavigationLink { AccountTools() } label: {
-            Image(systemName: account.isLoggedIn ? "person.circle.fill" : "person.circle")
-                .font(.title2).foregroundColor(account.isLoggedIn ? appAccent : .secondary)
+                MemberPortrait(filename: account.portrait,
+                               fallback: account.isLoggedIn ? "person.circle.fill" : "person.circle",
+                               diameter: 22)
+                    .foregroundColor(account.isLoggedIn ? appAccent : .secondary)
             }.accessibilityLabel("账号信息")
             if account.isLoggedIn {
                 Text(account.username ?? "").font(.headline)

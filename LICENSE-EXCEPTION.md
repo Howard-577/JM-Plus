@@ -10,7 +10,7 @@ file does not grant permission for anyone else's material.
 
 You may combine the covered portions, including modified versions to
 the extent this permission applies, with Alexander Roshal's UnRAR
-7.30 beta 2 as included in JMReader/Unrar in this distribution.
+7.30 beta 2 as included in JMPlus/Unrar in this distribution.
 This includes compiling the sources together, linking statically or
 dynamically, and conveying the resulting combination in source or
 executable form, including in an iOS application package.

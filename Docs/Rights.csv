@@ -22,217 +22,217 @@ Docs/Validation.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐�
 Docs/images/icon-dark.png,ART,不纳入代码许可,F4 设计资源，沿用现有图标
 Docs/images/icon-light.png,ART,不纳入代码许可,F4 设计资源，沿用现有图标
 Docs/versions.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader.xcodeproj/project.pbxproj,TOOL / IOS,工程模板与自定义部分分别核对,待核来源
-JMReader.xcodeproj/xcshareddata/xcschemes/JMReader.xcscheme,TOOL / IOS,工程模板与自定义部分分别核对,待核来源
-JMReader/APIClient.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/AppIcon.icon/Assets/Cover.svg,ART,不纳入代码许可,F4 设计资源，沿用现有图标
-JMReader/AppIcon.icon/Assets/Page0.svg,ART,不纳入代码许可,F4 设计资源，沿用现有图标
-JMReader/AppIcon.icon/Assets/Page1.svg,ART,不纳入代码许可,F4 设计资源，沿用现有图标
-JMReader/AppIcon.icon/Assets/Panel0.svg,ART,不纳入代码许可,F4 设计资源，沿用现有图标
-JMReader/AppIcon.icon/Assets/Panel1.svg,ART,不纳入代码许可,F4 设计资源，沿用现有图标
-JMReader/AppIcon.icon/Assets/Panel2.svg,ART,不纳入代码许可,F4 设计资源，沿用现有图标
-JMReader/AppIcon.icon/icon.json,ART,不纳入代码许可,F4 设计资源，沿用现有图标
-JMReader/Assets.xcassets/AccentColor.colorset/Contents.json,TOOL / IOS,工程模板与自定义部分分别核对,待核来源
-JMReader/Assets.xcassets/Contents.json,TOOL / IOS,工程模板与自定义部分分别核对,待核来源
-JMReader/BackupRestoreView.swift,IOS / JM / VIEW,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目，核备份兼容来源
-JMReader/Comments.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/Components/Cards/ComicGrid.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/Components/Collection/ReaderCollection.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Components/Collection/ReaderList.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Components/Selection/SelectionController.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Components/Shelf/ShelfSearch.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Core/Backup/BackupService.swift,JM / VIEW,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源，核备份兼容来源
-JMReader/Core/Backup/SmokeCheck.swift,JM / VIEW,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源，核备份兼容来源
-JMReader/Core/Network/LineManager.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Core/Privacy/PrivacyManager.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Core/Storage/CBZ.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Core/Storage/SourceMigration.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Crypto.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/DesignSystem/LayoutMetrics.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Downloads.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/Features/Account/AccountTools.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Features/Detail/DetailCover.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Features/Detail/DetailView.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/Features/Downloads/OfflineLibrary.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Features/Favorites/ComicMetadataService.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Features/Favorites/FavoritesView.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/Features/History/HistoryView.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/Features/Home/HomeFeeds.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Features/Reader/ChapterDirectory.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Features/Reader/Episode.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Features/Reader/ReaderCanvas.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Features/Reader/ReaderControls.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Features/Reader/ReaderLayout.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Features/Reader/ReaderStrip.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Features/Search/QueryField.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Features/Search/SearchView.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/Features/Settings/PlusSettings.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMReader/Features/Settings/SettingsView.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/ForYou.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/Glass.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/ImagePipe.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/JMReader-Bridging-Header.h,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/JMReaderApp.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/LineStore.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/LocalBooks.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目；当前 ZIP 解压采用系统 Compression
-JMReader/Models.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/NovelPagedReader.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/PdfViewer.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/Store.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/Unrar/acknow.txt,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/arccmt.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/archive.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/archive.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/arcread.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/blake2s.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/blake2s.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/blake2s_sse.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/blake2sp.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/cmddata.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/cmddata.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/cmdfilter.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/cmdmix.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/coder.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/coder.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/compress.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/consio.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/consio.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/crc.cpp,RAR,UnRAR 及原致谢条款 / Intel BSD,须保留声明并核组合权
-JMReader/Unrar/crc.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/crypt.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/crypt.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/crypt1.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/crypt2.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/crypt3.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/crypt5.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/dll.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/dll.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/encname.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/encname.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/errhnd.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/errhnd.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/extinfo.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/extinfo.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/extract.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/extract.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/filcreat.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/filcreat.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/file.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/file.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/filefn.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/filefn.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/filestr.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/filestr.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/find.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/find.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/getbits.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/getbits.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/global.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/global.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/hardlinks.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/hash.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/hash.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/headers.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/headers.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/headers5.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/isnt.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/largepage.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/largepage.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/list.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/list.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/loclang.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/log.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/log.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/match.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/match.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/model.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/model.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/motw.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/options.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/options.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/os.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/pathfn.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/pathfn.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/qopen.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/qopen.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rar.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rar.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rardefs.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rarlang.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/raros.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rartypes.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rarvm.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rarvm.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rawint.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rawread.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rawread.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rdwrfn.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rdwrfn.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/recvol.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/recvol.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/recvol3.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/recvol5.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/resource.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/resource.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rijndael.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rijndael.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rs.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rs.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rs16.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/rs16.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/scantree.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/scantree.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/secpassword.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/secpassword.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/sha1.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/sha1.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/sha256.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/sha256.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/smallfn.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/smallfn.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/strfn.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/strfn.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/strlist.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/strlist.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/suballoc.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/suballoc.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/system.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/system.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/threadmisc.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/threadpool.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/threadpool.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/timefn.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/timefn.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/ui.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/ui.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/uicommon.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/uiconsole.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/uisilent.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/ulinks.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/unicode.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/unicode.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/unpack.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/unpack.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/unpack15.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/unpack20.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/unpack30.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/unpack50.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/unpack50frag.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/unpack50mt.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/unpackinline.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/uowners.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/version.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/volume.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/volume.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/win32acl.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/win32lnk.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/Unrar/win32stm.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMReader/UnrarBridge.h,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/UnrarBridge.mm,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/UserBackup.swift,IOS / JM / VIEW,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目，核备份兼容来源
-JMReader/ViewsBrowse.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/ViewsReader.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMReader/ViewsShelf.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus.xcodeproj/project.pbxproj,TOOL / IOS,工程模板与自定义部分分别核对,待核来源
+JMPlus.xcodeproj/xcshareddata/xcschemes/JMPlus.xcscheme,TOOL / IOS,工程模板与自定义部分分别核对,待核来源
+JMPlus/APIClient.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/AppIcon.icon/Assets/Cover.svg,ART,不纳入代码许可,F4 设计资源，沿用现有图标
+JMPlus/AppIcon.icon/Assets/Page0.svg,ART,不纳入代码许可,F4 设计资源，沿用现有图标
+JMPlus/AppIcon.icon/Assets/Page1.svg,ART,不纳入代码许可,F4 设计资源，沿用现有图标
+JMPlus/AppIcon.icon/Assets/Panel0.svg,ART,不纳入代码许可,F4 设计资源，沿用现有图标
+JMPlus/AppIcon.icon/Assets/Panel1.svg,ART,不纳入代码许可,F4 设计资源，沿用现有图标
+JMPlus/AppIcon.icon/Assets/Panel2.svg,ART,不纳入代码许可,F4 设计资源，沿用现有图标
+JMPlus/AppIcon.icon/icon.json,ART,不纳入代码许可,F4 设计资源，沿用现有图标
+JMPlus/Assets.xcassets/AccentColor.colorset/Contents.json,TOOL / IOS,工程模板与自定义部分分别核对,待核来源
+JMPlus/Assets.xcassets/Contents.json,TOOL / IOS,工程模板与自定义部分分别核对,待核来源
+JMPlus/BackupRestoreView.swift,IOS / JM / VIEW,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目，核备份兼容来源
+JMPlus/Comments.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/Components/Cards/ComicGrid.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/Components/Collection/ReaderCollection.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Components/Collection/ReaderList.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Components/Selection/SelectionController.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Components/Shelf/ShelfSearch.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Core/Backup/BackupService.swift,JM / VIEW,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源，核备份兼容来源
+JMPlus/Core/Backup/SmokeCheck.swift,JM / VIEW,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源，核备份兼容来源
+JMPlus/Core/Network/LineManager.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Core/Privacy/PrivacyManager.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Core/Storage/CBZ.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Core/Storage/SourceMigration.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Crypto.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/DesignSystem/LayoutMetrics.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Downloads.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/Features/Account/AccountTools.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Features/Detail/DetailCover.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Features/Detail/DetailView.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/Features/Downloads/OfflineLibrary.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Features/Favorites/ComicMetadataService.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Features/Favorites/FavoritesView.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/Features/History/HistoryView.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/Features/Home/HomeFeeds.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Features/Reader/ChapterDirectory.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Features/Reader/Episode.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Features/Reader/ReaderCanvas.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Features/Reader/ReaderControls.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Features/Reader/ReaderLayout.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Features/Reader/ReaderStrip.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Features/Search/QueryField.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Features/Search/SearchView.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/Features/Settings/PlusSettings.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Features/Settings/SettingsView.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/ForYou.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/Glass.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/ImagePipe.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/JMPlus-Bridging-Header.h,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/JMPlusApp.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/LineStore.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/LocalBooks.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目；当前 ZIP 解压采用系统 Compression
+JMPlus/Models.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/NovelPagedReader.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/PdfViewer.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/Store.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/Unrar/acknow.txt,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/arccmt.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/archive.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/archive.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/arcread.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/blake2s.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/blake2s.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/blake2s_sse.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/blake2sp.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/cmddata.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/cmddata.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/cmdfilter.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/cmdmix.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/coder.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/coder.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/compress.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/consio.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/consio.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/crc.cpp,RAR,UnRAR 及原致谢条款 / Intel BSD,须保留声明并核组合权
+JMPlus/Unrar/crc.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/crypt.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/crypt.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/crypt1.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/crypt2.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/crypt3.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/crypt5.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/dll.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/dll.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/encname.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/encname.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/errhnd.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/errhnd.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/extinfo.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/extinfo.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/extract.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/extract.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/filcreat.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/filcreat.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/file.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/file.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/filefn.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/filefn.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/filestr.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/filestr.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/find.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/find.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/getbits.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/getbits.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/global.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/global.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/hardlinks.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/hash.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/hash.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/headers.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/headers.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/headers5.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/isnt.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/largepage.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/largepage.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/list.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/list.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/loclang.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/log.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/log.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/match.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/match.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/model.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/model.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/motw.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/options.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/options.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/os.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/pathfn.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/pathfn.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/qopen.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/qopen.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rar.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rar.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rardefs.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rarlang.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/raros.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rartypes.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rarvm.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rarvm.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rawint.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rawread.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rawread.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rdwrfn.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rdwrfn.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/recvol.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/recvol.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/recvol3.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/recvol5.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/resource.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/resource.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rijndael.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rijndael.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rs.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rs.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rs16.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/rs16.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/scantree.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/scantree.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/secpassword.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/secpassword.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/sha1.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/sha1.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/sha256.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/sha256.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/smallfn.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/smallfn.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/strfn.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/strfn.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/strlist.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/strlist.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/suballoc.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/suballoc.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/system.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/system.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/threadmisc.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/threadpool.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/threadpool.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/timefn.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/timefn.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/ui.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/ui.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/uicommon.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/uiconsole.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/uisilent.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/ulinks.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/unicode.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/unicode.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/unpack.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/unpack.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/unpack15.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/unpack20.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/unpack30.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/unpack50.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/unpack50frag.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/unpack50mt.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/unpackinline.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/uowners.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/version.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/volume.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/volume.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/win32acl.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/win32lnk.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/Unrar/win32stm.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
+JMPlus/UnrarBridge.h,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/UnrarBridge.mm,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/UserBackup.swift,IOS / JM / VIEW,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目，核备份兼容来源
+JMPlus/ViewsBrowse.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/ViewsReader.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/ViewsShelf.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
 LICENSE,JM,GNU AGPL v3 许可文本,保留原文
 LICENSE-EXCEPTION.md,JM,AGPL 第 7 条附加许可,限定适用范围
 README.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源

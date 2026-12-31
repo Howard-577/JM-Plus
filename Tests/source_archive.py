@@ -16,7 +16,7 @@ def export_source(commit, output):
     if git("rev-parse", "HEAD").decode().strip() != commit:
         raise ValueError("Unexpected source revision")
     roots = (
-        "JMReader", "JMReader.xcodeproj", "Tests", "ThirdPartyNotices",
+        "JMPlus", "JMPlus.xcodeproj", "Tests", "ThirdPartyNotices",
         "LICENSE", "LICENSE-EXCEPTION.md", "COPYRIGHT.md", "Docs",
         "Docs/Privacy.md", "Docs/SecurityReporting.md", "README.md", "CONTRIBUTING.md",
         "CHANGELOG.md", ".github/workflows/build.yml", ".gitattributes", ".gitignore",

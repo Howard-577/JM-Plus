@@ -448,7 +448,7 @@ final class JMClient {
     private func postOnce(host: String, path: String, fields: [String: String]) async throws -> Any {
         var (req, token) = signedRequest(host: host, path: path, params: [:])
         req.httpMethod = "POST"
-        let boundary = "----JMReaderBoundary7d1a9"
+        let boundary = "----JMPlusBoundary7d1a9"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         var body = Data()
         for (k, v) in fields {

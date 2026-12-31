@@ -18,7 +18,7 @@ def export_source(commit, output):
     roots = (
         "JMReader", "JMReader.xcodeproj", "Tests", "ThirdPartyNotices",
         "LICENSE", "LICENSE-EXCEPTION.md", "COPYRIGHT.md", "Docs",
-        "PRIVACY.md", "SECURITY.md", "README.md", "CONTRIBUTING.md",
+        "Docs/Privacy.md", "Docs/SecurityReporting.md", "README.md", "CONTRIBUTING.md",
         "CHANGELOG.md", ".github/workflows/build.yml", ".gitattributes", ".gitignore",
     )
     if git("status", "--porcelain", "--untracked-files=all", "--", *roots):

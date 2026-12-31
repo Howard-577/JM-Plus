@@ -12,9 +12,11 @@ Docs/Architecture.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐
 Docs/Development.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Docs/Distribution.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Docs/History.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+Docs/Privacy.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Docs/Provenance.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Docs/Rights.csv,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Docs/Rights.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+Docs/SecurityReporting.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Docs/Services.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Docs/Validation.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Docs/images/icon-dark.png,ART,单独核权,设计资源，待确认
@@ -235,9 +237,7 @@ JMReader/ViewsReader.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授�
 JMReader/ViewsShelf.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，待授权
 LICENSE,JM,GNU AGPL v3 许可文本,保留原文
 LICENSE-EXCEPTION.md,JM,AGPL 第 7 条附加许可,限定适用范围
-PRIVACY.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 README.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-SECURITY.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Tests/Rotation.swift,TOOL / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Tests/build.sh,TOOL / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Tests/check.py,TOOL / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源

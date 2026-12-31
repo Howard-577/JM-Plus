@@ -46,7 +46,7 @@ jobs:
           name: JM-Plus-${{ github.sha }}-${{ github.run_id }}
           if-no-files-found: error
           path: |
-            artifacts/JMReader-Plus-unsigned.ipa
+            artifacts/JM-Plus-unsigned.ipa
             artifacts/JM-Plus-source.zip
             artifacts/SHA256.txt
             artifacts/commit.txt

@@ -8,7 +8,7 @@ git rev-parse HEAD > artifacts/commit.txt
 [[ "$(cat artifacts/commit.txt)" == "$EXPECTED_SHA" ]]
 python3 - <<'PY'
 import json, os, pathlib, re
-project = pathlib.Path("JMReader.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
+project = pathlib.Path("JMPlus.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
 meta = {k: os.environ[k] for k in ("EXPECTED_SHA", "REQUEST_ID", "VERSION", "BUILD_NUMBER")}
 if not meta["REQUEST_ID"].strip():
     raise SystemExit("Missing request ID")
@@ -24,16 +24,16 @@ xc=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort -V | tail -1)
 export DEVELOPER_DIR="$xc/Contents/Developer"
 xcodebuild -version | tee artifacts/xcode.txt
 tmp=$(mktemp -d)
-xcodebuild -project JMReader.xcodeproj -scheme JMReader -derivedDataPath "$tmp/build" \
+xcodebuild -project JMPlus.xcodeproj -scheme JMPlus -derivedDataPath "$tmp/build" \
   -sdk iphoneos -configuration Release -destination 'generic/platform=iOS' \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
 mkdir Payload
-cp -R "$tmp/build/Build/Products/Release-iphoneos/JMReader.app" Payload/
-xcrun lipo -verify_arch arm64 Payload/JMReader.app/JMReader
-xcrun assetutil --info Payload/JMReader.app/Assets.car > artifacts/assets.json
+cp -R "$tmp/build/Build/Products/Release-iphoneos/JMPlus.app" Payload/
+xcrun lipo -verify_arch arm64 Payload/JMPlus.app/JMPlus
+xcrun assetutil --info Payload/JMPlus.app/Assets.car > artifacts/assets.json
 python3 Tests/check.py
-ditto -c -k --keepParent Payload artifacts/JMReader-Plus-unsigned.ipa
+ditto -c -k --keepParent Payload artifacts/JM-Plus-unsigned.ipa
 cd artifacts
-unzip -tq JMReader-Plus-unsigned.ipa
-shasum -a 256 JMReader-Plus-unsigned.ipa JM-Plus-source.zip commit.txt xcode.txt > SHA256.txt
+unzip -tq JM-Plus-unsigned.ipa
+shasum -a 256 JM-Plus-unsigned.ipa JM-Plus-source.zip commit.txt xcode.txt > SHA256.txt
 shasum -a 256 -c SHA256.txt

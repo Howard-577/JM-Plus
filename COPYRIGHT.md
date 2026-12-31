@@ -23,7 +23,7 @@ Howard-577 将其在本项目中拥有并有权许可的原创代码按 [GNU Aff
 - denia-dev/jmcomic-app 的历史代码与衍生部分保留原作者权益。维护者已确认取得上游授权，具体范围以原授权为准。
 - JmViewer © 2026 liweimin39。保留 [MIT 许可](ThirdPartyNotices/JmViewer-LICENSE) 与[上游声明](ThirdPartyNotices/JmViewer-NOTICE)，包括 Jmcomic-webUI 的署名。
 - 图标、其他美术资源、第三方服务和用户内容不在上述原创代码授权范围内。
-- UnRAR 7.30 beta 2 © Alexander Roshal。保留[完整许可](ThirdPartyNotices/UnRAR-LICENSE.txt)及[致谢](JMReader/Unrar/acknow.txt)。以下为原许可第 2 条的相关原文。
+- UnRAR 7.30 beta 2 © Alexander Roshal。保留[完整许可](ThirdPartyNotices/UnRAR-LICENSE.txt)及[致谢](JMPlus/Unrar/acknow.txt)。以下为原许可第 2 条的相关原文。
 
 UnRAR source code may be used in any software to handle
 RAR archives without limitations free of charge, but cannot be

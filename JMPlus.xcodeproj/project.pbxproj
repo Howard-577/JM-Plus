@@ -16,7 +16,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		B10000000000000000000001 /* Exceptions for "JMReader" folder in "JMReader" target */ = {
+		B10000000000000000000001 /* Exceptions for "JMPlus" folder in "JMPlus" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				"Unrar/arccmt.cpp",
@@ -52,17 +52,17 @@
 				"Unrar/win32lnk.cpp",
 				"Unrar/win32stm.cpp",
 			);
-			target = A10000000000000000000006 /* JMReader */;
+			target = A10000000000000000000006 /* JMPlus */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		A10000000000000000000001 /* JMReader */ = {
+		A10000000000000000000001 /* JMPlus */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				B10000000000000000000001 /* Exceptions for "JMReader" folder in "JMReader" target */,
+				B10000000000000000000001 /* Exceptions for "JMPlus" folder in "JMPlus" target */,
 			);
-			path = JMReader;
+			path = JMPlus;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -94,7 +94,7 @@
 		A10000000000000000000003 = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000001 /* JMReader */,
+				A10000000000000000000001 /* JMPlus */,
 				A10000000000000000000004 /* Products */,
 				C30000000000000000000001 /* Licenses */,
 			);
@@ -103,7 +103,7 @@
 		A10000000000000000000004 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000005 /* JMReader.app */,
+				A10000000000000000000005 /* JMPlus.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -111,9 +111,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		A10000000000000000000006 /* JMReader */ = {
+		A10000000000000000000006 /* JMPlus */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A10000000000000000000007 /* Build configuration list for PBXNativeTarget "JMReader" */;
+			buildConfigurationList = A10000000000000000000007 /* Build configuration list for PBXNativeTarget "JMPlus" */;
 			buildPhases = (
 				A10000000000000000000008 /* Sources */,
 				A10000000000000000000002 /* Frameworks */,
@@ -124,11 +124,11 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				A10000000000000000000001 /* JMReader */,
+				A10000000000000000000001 /* JMPlus */,
 			);
-			name = JMReader;
-			productName = JMReader;
-			productReference = A10000000000000000000005 /* JMReader.app */;
+			name = JMPlus;
+			productName = JMPlus;
+			productReference = A10000000000000000000005 /* JMPlus.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -146,7 +146,7 @@
 					};
 				};
 			};
-			buildConfigurationList = A1000000000000000000000B /* Build configuration list for PBXProject "JMReader" */;
+			buildConfigurationList = A1000000000000000000000B /* Build configuration list for PBXProject "JMPlus" */;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -159,7 +159,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				A10000000000000000000006 /* JMReader */,
+				A10000000000000000000006 /* JMPlus */,
 			);
 		};
 /* End PBXProject section */
@@ -171,11 +171,11 @@
 		C10000000000000000000004 /* UnRAR-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "ThirdPartyNotices/UnRAR-LICENSE.txt"; sourceTree = SOURCE_ROOT; };
 		C10000000000000000000005 /* JmViewer-LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = "ThirdPartyNotices/JmViewer-LICENSE"; sourceTree = SOURCE_ROOT; };
 		C10000000000000000000006 /* JmViewer-NOTICE */ = {isa = PBXFileReference; lastKnownFileType = text; path = "ThirdPartyNotices/JmViewer-NOTICE"; sourceTree = SOURCE_ROOT; };
-		A10000000000000000000005 /* JMReader.app */ = {
+		A10000000000000000000005 /* JMPlus.app */ = {
 			isa = PBXFileReference;
 			explicitFileType = wrapper.application;
 			includeInIndex = 0;
-			path = JMReader.app;
+			path = JMPlus.app;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
 /* End PBXFileReference section */
@@ -251,7 +251,7 @@
 					"$(inherited)",
 					"RARDLL=1",
 				);
-				SWIFT_OBJC_BRIDGING_HEADER = "JMReader/JMReader-Bridging-Header.h";
+				SWIFT_OBJC_BRIDGING_HEADER = "JMPlus/JMPlus-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
                 INFOPLIST_KEY_NSLocalNetworkUsageDescription = "连接你指定的局域网 WebDAV 服务器，手动上传或恢复备份。";
                 INFOPLIST_KEY_NSFaceIDUsageDescription = "验证身份以解锁阅读器";
@@ -282,7 +282,7 @@
 					"$(inherited)",
 					"RARDLL=1",
 				);
-				SWIFT_OBJC_BRIDGING_HEADER = "JMReader/JMReader-Bridging-Header.h";
+				SWIFT_OBJC_BRIDGING_HEADER = "JMPlus/JMPlus-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
                 INFOPLIST_KEY_NSLocalNetworkUsageDescription = "连接你指定的局域网 WebDAV 服务器，手动上传或恢复备份。";
                 INFOPLIST_KEY_NSFaceIDUsageDescription = "验证身份以解锁阅读器";
@@ -293,7 +293,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		A1000000000000000000000B /* Build configuration list for PBXProject "JMReader" */ = {
+		A1000000000000000000000B /* Build configuration list for PBXProject "JMPlus" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A1000000000000000000000C /* Debug */,
@@ -302,7 +302,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A10000000000000000000007 /* Build configuration list for PBXNativeTarget "JMReader" */ = {
+		A10000000000000000000007 /* Build configuration list for PBXNativeTarget "JMPlus" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A1000000000000000000000E /* Debug */,

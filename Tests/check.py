@@ -2,7 +2,7 @@
 # exception in LICENSE-EXCEPTION.md. See COPYRIGHT.md for scope.
 import plistlib
 from pathlib import Path
-app=Path("Payload/JMReader.app")
+app=Path("Payload/JMPlus.app")
 for source in (
     "LICENSE",
     "LICENSE-EXCEPTION.md",
@@ -10,7 +10,7 @@ for source in (
     "ThirdPartyNotices/UnRAR-LICENSE.txt",
     "ThirdPartyNotices/JmViewer-LICENSE",
     "ThirdPartyNotices/JmViewer-NOTICE",
-    "JMReader/Unrar/acknow.txt",
+    "JMPlus/Unrar/acknow.txt",
 ):
     original = Path(source)
     bundled = app / original.name
@@ -20,6 +20,7 @@ for source in (
 info=plistlib.loads((app/"Info.plist").read_bytes())
 assert info["CFBundleShortVersionString"]=="0.12.0" and info["CFBundleVersion"]=="129"
 assert sorted(info["UIDeviceFamily"]) == [1,2]
+assert info["CFBundleExecutable"]=="JMPlus" and info["CFBundleDisplayName"]=="JM+"
 assert info["CFBundleIdentifier"]=="app.private.jmreaderplus"
 assert info["NSFaceIDUsageDescription"]
 assert set(info.get("UISupportedInterfaceOrientations~ipad",info["UISupportedInterfaceOrientations"])) == {"UIInterfaceOrientation"+s for s in ("Portrait","PortraitUpsideDown","LandscapeLeft","LandscapeRight")}

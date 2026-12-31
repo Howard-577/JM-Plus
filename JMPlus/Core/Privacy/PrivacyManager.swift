@@ -11,7 +11,7 @@ enum PrivateMode {
 
 // A scene-local window covers presented sheets and full screen readers too.
 struct PrivacyManager: UIViewRepresentable {
-    static let now = Notification.Name("JMReader.LockNow")
+    static let now = Notification.Name("JMPlus.LockNow")
     static func shouldLock(elapsed:TimeInterval,delay:Int)->Bool {
         elapsed >= Double(max(0,delay))
     }

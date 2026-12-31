@@ -10,7 +10,7 @@ enum AppBrand {
 }
 
 @main
-struct JMReaderApp: App {
+struct JMPlusApp: App {
     @StateObject private var appState = AppState()
     @StateObject private var library = LibraryStore()
     @StateObject private var history = SearchHistory()

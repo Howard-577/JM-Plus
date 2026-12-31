@@ -157,7 +157,7 @@ final class OfflineLibrary:ObservableObject {
                             guard let data = await ImagePipe.shared.loadPNG(path:ImagePipe.pagePath(chapterId:row.id,file:file),
                                 scrambleNum:ImagePipe.splitNum(chapterId:row.id,stem:stem)) else { throw JMError.badResponse }
                             try check(row)
-                            try data.write(to:dest,options:.atomic)
+                            try data.write(to:dest,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
                         }
                         row.count += 1
                         row.bytes += Int64(try dest.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0)
@@ -215,12 +215,15 @@ enum ReaderPageProvider {
     static func releaseDecodedPages() { originals.removeAllObjects() }
 
     private static func read(_ url: URL) async -> UIImage? {
-        if let cached = originals.object(forKey:url as NSURL) { return cached }
-        return await ImagePipeline.shared.load("offline/" + url.path,priority:0) {
+        let context = ImagePipe.shared.privacyContext
+        if !PrivateMode.enabled, let cached = originals.object(forKey:url as NSURL) { return cached }
+        return await ImagePipeline.shared.load("offline/" + context.uuidString + url.path,priority:0) {
             guard let image = UIImage(contentsOfFile:url.path) else { return nil }
             let prepared = image.preparingForDisplay() ?? image
             let cost = prepared.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
-            originals.setObject(prepared,forKey:url as NSURL,cost:cost)
+            if context == ImagePipe.shared.privacyContext && !PrivateMode.enabled {
+                originals.setObject(prepared,forKey:url as NSURL,cost:cost)
+            }
             return prepared
         }
     }
@@ -298,9 +301,12 @@ enum AlbumArtwork {
         let dir = OfflineLibrary.root.appendingPathComponent("Covers")
         let url = dir.appendingPathComponent(JMCrypto.md5Hex(id)+".png")
         if let local = UIImage(contentsOfFile:url.path) { return local }
+        let context = ImagePipe.shared.privacyContext
+        let persist = !PrivateMode.enabled
         guard let image = await ImagePipe.shared.load(path:ImagePipe.coverPath(albumId:id)) else { return nil }
+        guard persist, context == ImagePipe.shared.privacyContext, !PrivateMode.enabled else { return image }
         try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
-        try? image.pngData()?.write(to:url,options:.atomic)
+        try? image.pngData()?.write(to:url,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
         return image
     }
 }

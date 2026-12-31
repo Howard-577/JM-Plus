@@ -50,7 +50,22 @@ struct PrivacyManager: UIViewRepresentable {
         private var requiresAuth: Bool { UserDefaults.standard.bool(forKey:"plus.lock") }
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard let scene = window?.windowScene, shieldWindow?.windowScene !== scene else { return }
+            guard let scene = window?.windowScene else {
+                auth?.invalidate()
+                auth = nil
+                prompt = true
+                return
+            }
+            guard shieldWindow?.windowScene !== scene else {
+                if active { activate() }
+                return
+            }
+            auth?.invalidate()
+            auth = nil
+            left = nil
+            prompt = true
+            shieldWindow?.isHidden = true
+            blur.image = nil
             NotificationCenter.default.removeObserver(self)
             let screen = UIWindow(windowScene:scene)
             screen.windowLevel = .alert + 1
@@ -98,7 +113,7 @@ struct PrivacyManager: UIViewRepresentable {
             let defaults = UserDefaults.standard
             let protect = locked || requiresAuth || defaults.object(forKey:"plus.shield") as? Bool != false
             button.isHidden = true
-            if protect && defaults.bool(forKey:"plus.blur"), let source = window {
+            if protect && !locked && defaults.bool(forKey:"plus.blur"), let source = window {
                 if blur.image == nil { blur.image = PrivacyManager.obscured(source) }
             } else { blur.image = nil }
             blur.isHidden = blur.image == nil
@@ -114,6 +129,8 @@ struct PrivacyManager: UIViewRepresentable {
         }
         @objc func lockNow() {
             guard requiresAuth else { return }
+            auth?.invalidate()
+            auth = nil
             locked = true
             prompt = true
             if active { activate() } else { hideContent() }
@@ -143,13 +160,14 @@ struct PrivacyManager: UIViewRepresentable {
             auth = context
             context.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"打开阅读器") { [weak self] success,_ in
                 DispatchQueue.main.async {
-                    guard let self, self.auth === context else { return }
+                    guard let self, self.auth === context, let scene = self.window?.windowScene,
+                          scene === self.shieldWindow?.windowScene, scene.activationState != .background else { return }
                     self.auth = nil
                     if success {
                         self.locked = false
                         if self.active { self.blur.image = nil }
                         self.button.isHidden = true
-                        self.shieldWindow?.isHidden = self.window?.windowScene?.activationState != .foregroundActive
+                        self.shieldWindow?.isHidden = self.active
                     } else {
                         self.button.configuration?.title = "验证未通过，重新解锁"
                     }

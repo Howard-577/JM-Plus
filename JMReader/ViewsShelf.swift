@@ -140,6 +140,7 @@ private struct DocumentPickerView: UIViewControllerRepresentable {
 }
 
 struct BookshelfView: View {
+    @State private var importTask: Task<Void,Never>?
     @State private var query=""
     @State private var pdfInfo=[String:String]()
     @EnvironmentObject var shelf: LocalBookStore
@@ -228,7 +229,7 @@ struct BookshelfView: View {
         for item in allItems where selection.contains(item.id) {
             switch item {
             case .download(let r): downloads.store.delete(r)
-            case .local(let b): shelf.delete(b)
+            case .local(let b): do { try shelf.delete(b) } catch { note = shelf.storageIssue ?? "删除失败，请检查书架" }
             }
         }
         selection.removeAll()
@@ -251,7 +252,7 @@ struct BookshelfView: View {
             return
         }
         shelf.noteImport("选择器返回成功：\(urls.count) 个文件")
-        Task {
+        importTask = Task {
             let r = await shelf.importFiles(urls)
             var parts: [String] = []
             if !r.added.isEmpty { parts.append("已导入 \(r.added.count) 本") }
@@ -315,6 +316,7 @@ struct BookshelfView: View {
                         VStack(spacing: 10) {
                             ProgressView()
                             Text("导入中…").font(.subheadline)
+                            Button("取消导入",role:.cancel) { importTask?.cancel() }
                         }
                         .padding(22)
                         .glassSurface(RoundedRectangle(cornerRadius: 16))
@@ -340,7 +342,8 @@ struct BookshelfView: View {
                     shelf.noteImport("选择器已取消")
                 }
             }
-            .alert("导入结果", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) {
+            .onAppear { if let issue = shelf.storageIssue { note = issue } }
+            .alert("书架提示", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) {
                 Button("好", role: .cancel) { note = nil }
             } message: {
                 Text(note ?? "")
@@ -351,7 +354,7 @@ struct BookshelfView: View {
                 titleVisibility: .visible
             ) {
                 Button("删除文件", role: .destructive) {
-                    if let b = pendingDelete { shelf.delete(b) }
+                    if let b = pendingDelete { do { try shelf.delete(b) } catch { note = shelf.storageIssue ?? "删除失败，请检查书架" } }
                     pendingDelete = nil
                 }
                 Button("取消", role: .cancel) { pendingDelete = nil }

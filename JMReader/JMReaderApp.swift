@@ -55,11 +55,17 @@ struct JMReaderApp: App {
             .background(PrivacyManager())
             .task { _ = LineManager.shared; OfflineLibrary.shared.resumeAll() }
 
+            .onChange(of:account.sessionID) { _ in
+                blockStore.discardPrivateFilters()
+                ImagePipe.shared.resetPrivacyContext()
+            }
             .onChange(of:account.username) { _ in
                 library.switchUser(Profile.current)
                 history.switchUser(Profile.current)
             }
             .onChange(of:localProfile) { _ in
+                blockStore.discardPrivateFilters()
+                ImagePipe.shared.resetPrivacyContext()
                 library.switchUser(Profile.current)
                 history.switchUser(Profile.current)
             }

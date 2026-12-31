@@ -5,39 +5,83 @@ import SwiftUI
 import Security
 import CryptoKit
 
+private enum CredentialError: LocalizedError {
+    case unavailable
+    var errorDescription: String? { "无法保存登录凭据，请检查钥匙串后重试" }
+}
+
 enum Keychain {
     private static let service = "com.denia.jmreader.auth"
 
-    static func set(_ key: String, _ value: String) {
+    @discardableResult static func set(_ key: String, _ value: String) -> Bool {
         let data = Data(value.utf8)
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service,
                                     kSecAttrAccount as String: key]
         let attrs: [String: Any] = [kSecValueData as String: data]
-        if SecItemUpdate(query as CFDictionary, attrs as CFDictionary) != errSecSuccess {
+        let status = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
+        if status == errSecItemNotFound {
             var add = query
             add[kSecValueData as String] = data
-            SecItemAdd(add as CFDictionary, nil)
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+            return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
         }
+        return status == errSecSuccess
     }
 
-    static func get(_ key: String) -> String? {
+    static func get(_ key: String) -> String? { try? readValue(key) }
+
+    static func readValue(_ key: String) throws -> String? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service,
                                     kSecAttrAccount as String: key,
                                     kSecReturnData as String: true,
                                     kSecMatchLimit as String: kSecMatchLimitOne]
         var out: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
-              let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(query as CFDictionary, &out)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = out as? Data,
+              let value = String(data: data, encoding: .utf8) else { throw JMError.badResponse }
+        return value
     }
 
-    static func remove(_ key: String) {
+    @discardableResult static func remove(_ key: String) -> Bool {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service,
                                     kSecAttrAccount as String: key]
-        SecItemDelete(query as CFDictionary)
+        let status = SecItemDelete(query as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
+    }
+
+    private static let loginLock = NSLock()
+    static func readLogin() throws -> (jwt:String, avs:String)? {
+        loginLock.lock()
+        defer { loginLock.unlock() }
+        guard let jwt = try readValue("jwttoken"), !jwt.isEmpty else { return nil }
+        return (jwt, try readValue("avs") ?? "")
+    }
+
+    static func replaceLogin(token: String?, avs: String?, name: String?) -> Bool {
+        loginLock.lock()
+        defer { loginLock.unlock() }
+        let updates = [("jwttoken", token), ("avs", avs), ("username", name)]
+        var previous: [(String, String?)] = []
+        func write(_ key: String, _ value: String?) -> Bool {
+            if let value { return set(key, value) }
+            return remove(key)
+        }
+        // Read all three items before the first mutation. Never treat a locked
+        // or unavailable keychain as an empty account.
+        do {
+            for (key, _) in updates { previous.append((key, try readValue(key))) }
+        } catch { return false }
+        for (index, pair) in updates.enumerated() {
+            guard write(pair.0, pair.1) else {
+                for (k, v) in previous.prefix(index).reversed() { _ = write(k, v) }
+                return false
+            }
+        }
+        return true
     }
 }
 
@@ -52,6 +96,7 @@ enum Keychain {
 /// logs 2026-11-03 16:16 & 16:55).
 @MainActor
 final class AccountStore: ObservableObject {
+    @Published private(set) var sessionID = UUID()
     @Published private(set) var username: String?
     @Published private(set) var stats: MemberStats?
 
@@ -72,8 +117,8 @@ final class AccountStore: ObservableObject {
     /// nonisolated: it only reads the keychain, and the API client calls
     /// it from background queues on every request.
     nonisolated static var currentAuth: Auth? {
-        guard let jwt = Keychain.get("jwttoken"), !jwt.isEmpty else { return nil }
-        return Auth(jwt: jwt, avs: Keychain.get("avs") ?? "")
+        guard let login = try? Keychain.readLogin() else { return nil }
+        return Auth(jwt:login.jwt, avs:login.avs)
     }
 
     var isLoggedIn: Bool { username != nil }
@@ -132,13 +177,16 @@ final class AccountStore: ObservableObject {
     }
 
     func signIn(username: String, password: String) async throws {
+        let epoch = sessionID
         let info = try await JMClient.shared.login(username: username, password: password)
+        guard epoch == sessionID else { throw CancellationError() }
         let jwt = anyString(info["jwttoken"])
         guard !jwt.isEmpty else { throw JMError.badResponse }
-        Keychain.set("jwttoken", jwt)
-        Keychain.set("avs", anyString(info["s"]))
         let name = anyString(info["username"]).isEmpty ? username : anyString(info["username"])
-        Keychain.set("username", name)
+        guard Keychain.replaceLogin(token:jwt, avs:anyString(info["s"]), name:name) else {
+            throw CredentialError.unavailable
+        }
+        sessionID = UUID()
         self.username = name
         loadTombstones(for: name)
         loadRemovedFavs(for: name)
@@ -1156,12 +1204,14 @@ final class AccountStore: ObservableObject {
     }
 
     func signOut() {
+        guard Keychain.replaceLogin(token:nil, avs:nil, name:nil) else {
+            folderNotice = "钥匙串不可用，未退出登录"
+            return
+        }
+        sessionID = UUID()
         let outgoing = username
         cloudBulkTask?.cancel()
         cloudBulkTask = nil
-        Keychain.remove("jwttoken")
-        Keychain.remove("avs")
-        Keychain.remove("username")
         username = nil
         stats = nil
         cloudFavorites = []; cloudTotal = 0; cloudPage = 0; cloudPageSize = 0; cloudOwner = nil; lastCloudCheck = .distantPast; cloudAllFetched = false; folderBulkDone = []
@@ -1233,6 +1283,7 @@ final class LibraryStore: ObservableObject {
         var directoryName:String?
     }
 
+    private(set) var favoritesReadable = true
     private var favURL: URL
     private var progKey = "jm.progress.v1"
     private var favDatesKey = "jm.favdates.v1"
@@ -1261,10 +1312,10 @@ final class LibraryStore: ObservableObject {
         favDates = [:]
         progress = [:]
         noteProgressChanged()
-        if let data = try? Data(contentsOf: favURL),
-           let list = try? JSONDecoder().decode([Comic].self, from: data) {
-            favorites = list
-        }
+        favoritesReadable = true
+        do { favorites = try JSONDecoder().decode([Comic].self, from: Data(contentsOf: favURL)) }
+        catch CocoaError.fileReadNoSuchFile { favorites = [] }
+        catch { favoritesReadable = false }
         if let data = UserDefaults.standard.data(forKey: progKey),
            let map = try? JSONDecoder().decode([String: ProgressEntry].self, from: data) {
             progress = map
@@ -1292,12 +1343,14 @@ final class LibraryStore: ObservableObject {
     func isFavorite(_ id: String) -> Bool { favorites.contains { $0.id == id } }
 
     func fillFavoriteCategory(_ comic:Comic) {
+        guard favoritesReadable else { return }
         guard !comic.categoryTitle.isEmpty,let index=favorites.firstIndex(where:{ $0.id==comic.id && $0.categoryTitle.isEmpty }) else { return }
         favorites[index].categoryTitle=comic.categoryTitle
-        if let data=try? JSONEncoder().encode(favorites) { try? data.write(to:favURL,options:.atomic) }
+        if let data=try? JSONEncoder().encode(favorites) { try? data.write(to:favURL,options:[.atomic,.completeFileProtection]) }
     }
 
     func toggleFavorite(_ comic: Comic) {
+        guard favoritesReadable else { return }
         if isFavorite(comic.id) {
             favorites.removeAll { $0.id == comic.id }
             favDates[comic.id] = nil
@@ -1307,11 +1360,12 @@ final class LibraryStore: ObservableObject {
         }
         saveFavDates()
         if let data = try? JSONEncoder().encode(favorites) {
-            try? data.write(to: favURL, options: .atomic)
+            try? data.write(to: favURL, options: [.atomic,.completeFileProtection])
         }
     }
 
     @Published var journal = ReaderJournal()
+    func acceptRestoredJournal(_ value: ReaderJournal) { journal = value }
     func updateJournal(_ change:(inout ReaderJournal)->Void) {
         var copy = journal
         change(&copy)
@@ -1397,24 +1451,56 @@ final class LibraryStore: ObservableObject {
     /// progress keeps the newer entry per album. Persists everything and
     /// bumps progressTick so open pages refresh immediately.
     func restoreFromBackup(favorites incoming: [Comic], favDates incomingDates: [String: Double],
-                           progress incomingProgress: [String: ProgressEntry]) {
-        var existingIds = Set(favorites.map(\.id))
-        for comic in incoming where existingIds.insert(comic.id).inserted {
-            favorites.append(comic)
-        }
-        for (id, date) in incomingDates where date > (favDates[id] ?? 0) {
-            favDates[id] = date
-        }
-        favorites.sort { favDate(for: $0) > favDate(for: $1) }
+                           progress incomingProgress: [String: ProgressEntry]) throws {
+        guard favoritesReadable, Profile.readable, activeProfile == Profile.current else { throw BackupError.badFile }
+        let original: Data?
+        do { original = try Data(contentsOf: favURL) }
+        catch CocoaError.fileReadNoSuchFile { original = nil }
+        if let original { _ = try JSONDecoder().decode([Comic].self, from: original) }
+        var merged = favorites
+        var dates = favDates
+        var existingIds = Set(merged.map(\.id))
+        for comic in incoming where existingIds.insert(comic.id).inserted { merged.append(comic) }
+        for (id, date) in incomingDates where date > (dates[id] ?? 0) { dates[id] = date }
+        merged.sort { (dates[$0.id] ?? 0) > (dates[$1.id] ?? 0) }
+        var next = progress
         for (id, entry) in incomingProgress {
-            if let cur = progress[id], cur.updatedAt >= entry.updatedAt { continue }
-            progress[id] = entry
+            if let cur = next[id], cur.updatedAt >= entry.updatedAt { continue }
+            next[id] = entry
         }
-        saveFavDates()
-        if let data = try? JSONEncoder().encode(favorites) {
-            try? data.write(to: favURL, options: .atomic)
+        let encoded = try JSONEncoder().encode(merged)
+        let encodedDates = try JSONEncoder().encode(dates)
+        let encodedProgress = try JSONEncoder().encode(next)
+        let defaults = UserDefaults.standard
+        let oldDates = defaults.object(forKey: favDatesKey)
+        let oldProgress = defaults.object(forKey: progKey)
+        if let oldDates {
+            guard let data = oldDates as? Data else { throw BackupError.badFile }
+            _ = try JSONDecoder().decode([String:Double].self, from:data)
         }
-        persistProgress()
+        if let oldProgress {
+            guard let data = oldProgress as? Data else { throw BackupError.badFile }
+            _ = try JSONDecoder().decode([String:ProgressEntry].self, from:data)
+        }
+        try encoded.write(to: favURL, options: [.atomic, .completeFileProtection])
+        do {
+            guard try Data(contentsOf: favURL) == encoded else { throw BackupError.badFile }
+            defaults.set(encodedDates, forKey: favDatesKey)
+            defaults.set(encodedProgress, forKey: progKey)
+            guard defaults.data(forKey: favDatesKey) == encodedDates,
+                  defaults.data(forKey: progKey) == encodedProgress else { throw BackupError.badFile }
+        } catch {
+            defaults.set(oldDates, forKey: favDatesKey)
+            defaults.set(oldProgress, forKey: progKey)
+            do {
+                if let original { try original.write(to: favURL, options: [.atomic, .completeFileProtection]) }
+                else { try FileManager.default.removeItem(at: favURL) }
+            } catch { throw BackupError.rollbackFailed }
+            throw error
+        }
+        favorites = merged
+        favDates = dates
+        progress = next
         noteProgressChanged()
     }
 }
@@ -1427,6 +1513,7 @@ final class SearchHistory: ObservableObject {
         items = UserDefaults.standard.stringArray(forKey:key) ?? []
     }
 
+    func belongs(to profile: String) -> Bool { key == "jm.searchHistory.v1." + profile }
     init() { items = UserDefaults.standard.stringArray(forKey: key) ?? [] }
 
     var signals:[String] { UserDefaults.standard.stringArray(forKey:key+".manual") ?? [] }
@@ -1490,6 +1577,15 @@ final class BlockTagStore: ObservableObject {
     private(set) var tagCache: [String: [String]] = [:]
     @Published private(set) var blockedAuthors: [String] = []
     private(set) var authorCache: [String: [String]] = [:]
+    // Preserve existing filter data while keeping private lookups memory-only.
+    private var savedFilters: (tags:[String:[String]], authors:[String:[String]])?
+    func discardPrivateFilters() {
+        guard let saved = savedFilters else { return }
+        tagCache = saved.tags
+        authorCache = saved.authors
+        savedFilters = nil
+        scheduleFilterBump()
+    }
     private var inFlight: Set<String> = []
     private var persistTask: Task<Void, Never>?
     /// Filter refresh counter for browse views. The caches above stay
@@ -1567,6 +1663,9 @@ final class BlockTagStore: ObservableObject {
     /// Merge learned tags/authors into the caches; returns true when
     /// anything actually changed (one publish per batch, not per album).
     private func apply(entries: [(String, [String], [String])]) -> Bool {
+        if PrivateMode.enabled {
+            if savedFilters == nil { savedFilters = (tagCache,authorCache) }
+        } else { discardPrivateFilters() }
         var changed = false
         var becameBlocked = false
         for (id, tags, authors) in entries {
@@ -1614,6 +1713,8 @@ final class BlockTagStore: ObservableObject {
     /// stuttered scrolling after the v2.18 upgrade backfilled author data
     /// for every previously cached album.
     private func schedulePersist() {
+        guard savedFilters == nil, !PrivateMode.enabled else { return }
+        let context = ImagePipe.shared.privacyContext
         persistTask?.cancel()
         let tagsSnapshot = tagCache
         let authorsSnapshot = authorCache
@@ -1623,9 +1724,11 @@ final class BlockTagStore: ObservableObject {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             if Task.isCancelled { return }
             if let data = try? JSONEncoder().encode(tagsSnapshot) {
+                guard !Task.isCancelled, context == ImagePipe.shared.privacyContext, !PrivateMode.enabled else { return }
                 UserDefaults.standard.set(data, forKey: tagsKey)
             }
             if let data = try? JSONEncoder().encode(authorsSnapshot) {
+                guard !Task.isCancelled, context == ImagePipe.shared.privacyContext, !PrivateMode.enabled else { return }
                 UserDefaults.standard.set(data, forKey: authorsKey)
             }
         }
@@ -1666,7 +1769,7 @@ final class BlockTagStore: ObservableObject {
     /// Fetch detail tags/authors for the given ids (3 at a time) and
     /// merge them into the caches. Shared by the background prefetch
     /// and the publish gate; callers manage inFlight membership.
-    private func learnDetails(_ ids: [String]) async {
+    private func learnDetails(_ ids: [String], context: UUID) async {
         for chunkStart in stride(from: 0, to: ids.count, by: 3) {
             let chunk = Array(ids[chunkStart..<min(chunkStart + 3, ids.count)])
             let results = await withTaskGroup(of: (String, [String]?, [String]?).self) { group in
@@ -1688,6 +1791,7 @@ final class BlockTagStore: ObservableObject {
                 guard let tags, let authors else { return nil }
                 return (id, tags, authors)
             }
+            guard context == ImagePipe.shared.privacyContext else { return }
             if self.apply(entries: entries) { self.schedulePersist() }
         }
     }
@@ -1711,8 +1815,9 @@ final class BlockTagStore: ObservableObject {
         let fresh = pending.map(\.id).filter { !inFlight.contains($0) }
         if !fresh.isEmpty {
             fresh.forEach { inFlight.insert($0) }
+            let context = ImagePipe.shared.privacyContext
             Task {
-                await self.learnDetails(fresh)
+                await self.learnDetails(fresh, context:context)
                 fresh.forEach { self.inFlight.remove($0) }
             }
         }
@@ -1744,8 +1849,9 @@ final class BlockTagStore: ObservableObject {
         guard !unknown.isEmpty else { return }
         let batch = Array(unknown.prefix(24))
         batch.forEach { inFlight.insert($0) }
+        let context = ImagePipe.shared.privacyContext
         Task {
-            await self.learnDetails(batch)
+            await self.learnDetails(batch, context:context)
             batch.forEach { self.inFlight.remove($0) }
         }
     }

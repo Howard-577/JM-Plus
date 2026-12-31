@@ -65,9 +65,11 @@ enum TasteEngine {
         let ids = Set(favorites.map(\.id))
         var basis = favorites
         for id in journal.activity.keys where !ids.contains(id) { basis.append(Comic(id:id,name:"",author:"")) }
+        let context = ImagePipe.shared.privacyContext
         for c in basis.filter({blocks.tagCache[$0.id] == nil}).shuffled().prefix(20) {
             if Task.isCancelled { return m }
             if let d = try? await JMClient.shared.album(id:c.id) {
+                guard context == ImagePipe.shared.privacyContext else { return m }
                 blocks.remember(albumId:c.id,tags:d.tags,authors:d.authors)
             }
         }

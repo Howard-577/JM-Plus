@@ -8,3 +8,24 @@ xcuserdata/
 .DS_Store
 .env
 __pycache__/
+
+.superpowers/
+*.xcresult/
+Rotation.xcodeproj/
+*.p8
+
+# Local secrets, device diagnostics and personal exports
+.env.*
+!.env.example
+*.pfx
+*.key
+*.pem
+*.ips
+*.crash
+*.xcarchive/
+*.log
+JM+-backup-*.json
+JMReader-backup*.json
+JMReader Plus-backup-*.json
+/PrivateBackups/
+/DeviceDiagnostics/

@@ -47,6 +47,7 @@ enum PdfWriter {
         // Publish only a complete PDF; an interrupted export cannot leave a
         // seemingly valid partial file at the final path.
         try Task.checkCancellation()
+        try fm.setAttributes([.protectionKey:FileProtectionType.completeUntilFirstUserAuthentication],ofItemAtPath:tempURL.path)
         try fm.moveItem(at: tempURL, to: url)
     }
 }
@@ -142,7 +143,7 @@ final class DownloadedStore: ObservableObject {
 
     private func persist(_ candidate: [DownloadedRecord]) throws {
         guard readable else { throw JMError.badResponse }
-        try JSONEncoder().encode(candidate).write(to: storeURL, options: .atomic)
+        try JSONEncoder().encode(candidate).write(to: storeURL, options: [.atomic,.completeFileProtectionUntilFirstUserAuthentication])
         records = candidate
     }
 }
@@ -330,7 +331,7 @@ final class DownloadManager: ObservableObject {
                                 guard let data = await ImagePipe.shared.loadPNG(
                                     path: ImagePipe.pagePath(chapterId: chapId, file: file),
                                     scrambleNum: num) else { return (pageIndex, nil) }
-                                do { try Task.checkCancellation(); try data.write(to:dest,options:.atomic); return (pageIndex,dest) }
+                                do { try Task.checkCancellation(); try data.write(to:dest,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication]); return (pageIndex,dest) }
                                 catch { return (pageIndex, nil) }
                             }
                         }

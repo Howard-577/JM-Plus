@@ -509,6 +509,25 @@ enum SmokeCheck {
             precondition(point.offset(y:1000,height:500,screen:1000,total:3000) == 1065)
             precondition(point.offset(y:0,height:100,screen:800,total:100) == 0)
             precondition(point.offset(y:5900,height:100,screen:800,total:6000) == 5200)
+            for host in ["10.1.2.3","172.16.0.1","172.31.255.255","192.168.1.1","nas.local"] {
+                let endpoint = try WebDAVConfig.endpoint("http://\(host)/dir", user:"test")
+                precondition(WebDAVConfig.localHTTP(endpoint))
+            }
+            for host in ["172.15.0.1","172.32.0.1","192.169.0.1","nas.local.example","example.org"] {
+                let endpoint = try WebDAVConfig.endpoint("http://\(host)/", user:"test")
+                precondition(!WebDAVConfig.localHTTP(endpoint))
+            }
+            for invalidURL in ["file:///tmp/a","https://user@example.org","https://example.org/#fragment"] {
+                precondition((try? WebDAVConfig.endpoint(invalidURL,user:"test")) == nil)
+            }
+            let storedBlock = Data([1,1,0,254,255,65])
+            let plain = try Inflate.decompress(storedBlock,limit:1)
+            let crc = try CBZ.checksum(plain)
+            precondition(plain == Data([65]) && crc == 0xd3d99e8b)
+            precondition((try? Inflate.decompress(storedBlock,limit:0)) == nil)
+            var damaged = UserBackupFile()
+            damaged.readingStats.seconds = -1
+            precondition((try? UserDataBackup.decode(UserDataBackup.encode(damaged))) == nil)
             var book = UserBackupFile()
             var j = ReaderJournal()
             j.read = ["22","24"]

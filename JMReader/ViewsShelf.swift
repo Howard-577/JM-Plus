@@ -140,6 +140,7 @@ private struct DocumentPickerView: UIViewControllerRepresentable {
 }
 
 struct BookshelfView: View {
+    @State private var importTask: Task<Void,Never>?
     @State private var query=""
     @State private var pdfInfo=[String:String]()
     @EnvironmentObject var shelf: LocalBookStore
@@ -251,7 +252,7 @@ struct BookshelfView: View {
             return
         }
         shelf.noteImport("选择器返回成功：\(urls.count) 个文件")
-        Task {
+        importTask = Task {
             let r = await shelf.importFiles(urls)
             var parts: [String] = []
             if !r.added.isEmpty { parts.append("已导入 \(r.added.count) 本") }
@@ -315,6 +316,7 @@ struct BookshelfView: View {
                         VStack(spacing: 10) {
                             ProgressView()
                             Text("导入中…").font(.subheadline)
+                            Button("取消导入",role:.cancel) { importTask?.cancel() }
                         }
                         .padding(22)
                         .glassSurface(RoundedRectangle(cornerRadius: 16))

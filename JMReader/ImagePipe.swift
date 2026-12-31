@@ -19,6 +19,22 @@ final class ImagePipe {
 
     private let memCache = NSCache<NSString, UIImage>()
     private let covers = NSCache<NSString, UIImage>()
+    // A request from a previous account or private session must not refill a new cache.
+    private let contextLock = NSLock()
+    private var generation = UUID()
+    var privacyContext: UUID {
+        contextLock.lock()
+        defer { contextLock.unlock() }
+        return generation
+    }
+    func resetPrivacyContext() {
+        contextLock.lock()
+        generation = UUID()
+        contextLock.unlock()
+        covers.removeAllObjects()
+        memCache.removeAllObjects()
+        ReaderPageProvider.releaseDecodedPages()
+    }
     private let session: URLSession
     private let diskDir: URL
     /// Image hosts in try-order; the last one that served moves to the front
@@ -28,6 +44,8 @@ final class ImagePipe {
     private init() {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.urlCache = nil
+        cfg.httpCookieStorage = nil
+        cfg.urlCredentialStorage = nil
         cfg.timeoutIntervalForRequest = 30
         session = URLSession(configuration: cfg)
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -83,37 +101,38 @@ final class ImagePipe {
     func cachedPage(chapter:String, file:String) -> UIImage? {
         let path = Self.pagePath(chapterId:chapter,file:file)
         let split = Self.splitNum(chapterId:chapter,stem:(file as NSString).deletingPathExtension)
-        return memCache.object(forKey:"\(path)#\(split)#0" as NSString)
+        return memCache.object(forKey:"\(privacyContext)#\(path)#\(split)#0" as NSString)
     }
     func cachedCover(_ path:String,_ scramble:Int,_ width:CGFloat)->UIImage? {
         guard Self.decodeWidth(path,scramble,width)>0 else { return nil }
-        return covers.object(forKey:"\(path)#\(scramble)#\(Int(width))" as NSString)
+        return covers.object(forKey:"\(privacyContext)#\(path)#\(scramble)#\(Int(width))" as NSString)
     }
     func load(path:String,scrambleNum:Int = 0,targetWidth:CGFloat = 0,priority:Int = 0) async -> UIImage? {
         // All reader requests share the original pixel grid, including prefetch.
         guard !Task.isCancelled else { return nil }
         let targetWidth=Self.decodeWidth(path,scrambleNum,targetWidth)
-        let memKey = "\(path)#\(scrambleNum)#\(Int(targetWidth))" as NSString
+        let context = privacyContext
+        let allowDisk = !PrivateMode.enabled
+        let memKey = "\(context)#\(path)#\(scrambleNum)#\(Int(targetWidth))" as NSString
         let cache=targetWidth>0 ? covers:memCache
         if let hit = cache.object(forKey: memKey) { return hit }
-        let allowDisk = !PrivateMode.enabled
         let result = await ImagePipeline.shared.load((memKey as String) + String(allowDisk),priority:path.contains("/albums/") ? max(3,priority) : priority) { [self] in
-            await loadOffMain(path:path,scrambleNum:scrambleNum,targetWidth:targetWidth,allowDisk:allowDisk)
+            await loadOffMain(path:path,scrambleNum:scrambleNum,targetWidth:targetWidth,allowDisk:allowDisk,context:context)
         }
-        if let result {
+        if let result, context == privacyContext {
             let cost = Int(result.size.width * result.scale) * Int(result.size.height * result.scale) * 4
             cache.setObject(result, forKey: memKey, cost: cost)
         }
         return result
     }
 
-    private func loadOffMain(path:String,scrambleNum:Int,targetWidth:CGFloat,allowDisk:Bool) async -> UIImage? {
+    private func loadOffMain(path:String,scrambleNum:Int,targetWidth:CGFloat,allowDisk:Bool,context:UUID) async -> UIImage? {
         var raw: UIImage?
         let fileKey = JMCrypto.md5Hex(path)
         let fileURL = diskDir.appendingPathComponent(fileKey)
         if let data = try? Data(contentsOf: fileURL), let img = Self.decode(data, targetWidth: targetWidth) {
             raw = img
-            if allowDisk { try? FileManager.default.setAttributes([.modificationDate:Date()],ofItemAtPath:fileURL.path) }
+            if allowDisk && context == privacyContext && !PrivateMode.enabled { try? FileManager.default.setAttributes([.modificationDate:Date()],ofItemAtPath:fileURL.path) }
         } else {
             for host in tryOrder().prefix(3) {
                 let start = Date()
@@ -126,8 +145,8 @@ final class ImagePipe {
                    let img = Self.decode(data, targetWidth: targetWidth) {
                     if let pin = LineStore.shared.manualIMGHost, host != pin { LineManager.shared.fallback() }
                     LineManager.shared.note(host,Int(Date().timeIntervalSince(start)*1000))
-                    if allowDisk && !PrivateMode.enabled {
-                        try? data.write(to:fileURL,options:.atomic)
+                    if allowDisk && context == privacyContext && !PrivateMode.enabled {
+                        try? data.write(to:fileURL,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
                         DiskBudget.trim(diskDir)
                     }
                     raw = img

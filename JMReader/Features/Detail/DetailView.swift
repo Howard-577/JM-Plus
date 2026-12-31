@@ -378,6 +378,8 @@ struct DetailView: View {
             // or stalled line can otherwise spin on the loading view for
             // minutes), surface the failure state with its retry button.
             let profile=library.activeProfile
+            let context = ImagePipe.shared.privacyContext
+            let persist = !PrivateMode.enabled
             let d = try await withThrowingTaskGroup(of: AlbumDetail.self) { group in
                 group.addTask { try await JMClient.shared.album(id: albumId) }
                 group.addTask {
@@ -388,8 +390,11 @@ struct DetailView: View {
                 group.cancelAll()
                 return first
             }
+            guard profile == library.activeProfile, !Task.isCancelled else { return }
             detail = d
-            if profile==library.activeProfile,!PrivateMode.enabled,let comic=asComic,!comic.categoryTitle.isEmpty {
+            cloudFav = d.isFavorite
+            guard persist, !PrivateMode.enabled, context == ImagePipe.shared.privacyContext else { return }
+            if let comic=asComic,!comic.categoryTitle.isEmpty {
                 library.fillFavoriteCategory(comic)
                 account.fillFavoriteCategories([comic])
             }
@@ -398,7 +403,6 @@ struct DetailView: View {
                                episode:.directory(d.chapters,id:entry.chapterId,flag:d.single))
             }
             blockStore.remember(albumId: d.id, tags: d.tags, authors: d.authors)
-            cloudFav = d.isFavorite
             if d.isFavorite { account.clearRemovedFav(d.id) }
         } catch { loadFailed = true }
     }

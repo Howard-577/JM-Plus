@@ -4,6 +4,7 @@ import SwiftUI
 import LocalAuthentication
 
 struct PlusSettings: View {
+    @EnvironmentObject private var blockStore: BlockTagStore
     @AppStorage("plus.appearance") var appearance = -1
     @AppStorage("plus.blur") var blur = false
     @AppStorage("plus.autoGrid") var grid = true
@@ -35,6 +36,7 @@ struct PlusSettings: View {
                 guard success,challenge === context else { return }
                 if enabled { shield = true }
                 lock = enabled
+                if enabled { NotificationCenter.default.post(name:PrivacyManager.now,object:nil) }
             } catch { failure = "验证未完成，保留原设置" }
         }
     }
@@ -70,7 +72,11 @@ struct PlusSettings: View {
                         ForEach([0,60,300,900],id:\.self) { v in Text(v == 0 ? "立即" : "\(v/60) 分钟").tag(v) }
                     }
                 }
-                Toggle("无痕阅读",isOn:$incognito)
+                Toggle("无痕阅读",isOn:Binding(get:{ incognito },set:{ value in
+                    blockStore.discardPrivateFilters()
+                    incognito = value
+                    ImagePipe.shared.resetPrivacyContext()
+                }))
                 Text("无痕时暂停新增本地历史、进度、统计和阅读图片磁盘缓存。手动下载与收藏仍会保存，源站仍可能记录访问。").font(.footnote)
             }
             Section("网络与缓存") {

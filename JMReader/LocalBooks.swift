@@ -2,6 +2,40 @@
 // exception in LICENSE-EXCEPTION.md. See COPYRIGHT.md for scope.
 import Foundation
 import PDFKit
+import ImageIO
+
+enum ImportLimit: LocalizedError {
+    case resources, unsafePath, damaged
+    var errorDescription: String? {
+        switch self {
+        case .resources: return "文件数量、展开大小或图片尺寸超出本机安全范围，请分卷导入"
+        case .unsafePath: return "压缩包包含不安全或重复的路径"
+        case .damaged: return "文件不完整或校验失败"
+        }
+    }
+    static let mb = 1_048_576
+    static let entry = min(256 * mb, max(64 * mb, Int(ProcessInfo.processInfo.physicalMemory / 32)))
+    static let total = 16 * 1024 * mb
+    static func space(_ directory: URL, for size: Int) throws {
+        try Task.checkCancellation()
+        let info = try FileManager.default.attributesOfFileSystem(forPath: directory.path)
+        guard let available = info[.systemFreeSize] as? NSNumber, available.int64Value >= Int64(size) + 128 * 1_048_576 else {
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+    }
+    static func size(_ file: URL) throws -> Int {
+        let info = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize else { throw unsafePath }
+        return size
+    }
+    static func checkImage(_ data: Data) throws {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString:Any],
+              let w = info[kCGImagePropertyPixelWidth] as? Int,
+              let h = info[kCGImagePropertyPixelHeight] as? Int,
+              w > 0, h > 0, w <= (entry / 2) / h else { throw resources }
+    }
+}
 
 // MARK: - Inflate (RFC 1951 raw deflate, zero-dependency)
 //
@@ -71,10 +105,11 @@ enum Inflate {
     private static let distExt = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
     private static let clenOrder = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
 
-    static func decompress(_ data: Data) throws -> Data {
+    static func decompress(_ data: Data, limit: Int) throws -> Data {
         let br = BitReader(data)
         var out: [UInt8] = []
         while true {
+            try Task.checkCancellation()
             let bfinal = try br.read(1)
             let btype = try br.read(2)
             switch btype {
@@ -82,6 +117,8 @@ enum Inflate {
                 br.alignByte()
                 guard br.pos + 4 <= br.bytes.count else { throw InflateError.overrun }
                 let len = Int(br.bytes[br.pos]) | (Int(br.bytes[br.pos + 1]) << 8)
+                let check = Int(br.bytes[br.pos + 2]) | (Int(br.bytes[br.pos + 3]) << 8)
+                guard len ^ check == 0xffff, len <= limit - out.count else { throw InflateError.badLength }
                 br.pos += 4
                 guard br.pos + len <= br.bytes.count else { throw InflateError.overrun }
                 out.append(contentsOf: br.bytes[br.pos..<(br.pos + len)])
@@ -125,8 +162,10 @@ enum Inflate {
                     dist = Huffman(lengths: Array(lengths[hlit...]))
                 }
                 while true {
+                    if out.count & 4095 == 0 { try Task.checkCancellation() }
                     let sym = try lit.decode(br)
                     if sym < 256 {
+                        guard out.count < limit else { throw InflateError.badLength }
                         out.append(UInt8(sym))
                     } else if sym == 256 {
                         break
@@ -137,7 +176,7 @@ enum Inflate {
                         let dsym = try dist.decode(br)
                         guard dsym < distBase.count else { throw InflateError.badLength }
                         let d = distBase[dsym] + (try br.read(distExt[dsym]))
-                        guard d <= out.count, d > 0 else { throw InflateError.badLength }
+                        guard length <= limit - out.count, d <= out.count, d > 0 else { throw InflateError.badLength }
                         var start = out.count - d
                         for _ in 0..<length { out.append(out[start]); start += 1 }
                     }
@@ -161,14 +200,17 @@ struct ZipEntry {
     let compressedSize: Int
     let uncompressedSize: Int
     let localOffset: Int
+    let checksum: UInt32
 }
 
 struct ZipArchive {
     let entries: [ZipEntry]
-    private let bytes: [UInt8]
+    private let bytes: Data
+    private let directory: Int
+    private let lookup: [String: ZipEntry]
 
     init(data: Data) throws {
-        bytes = [UInt8](data)
+        bytes = data.startIndex == 0 ? data : Data(data)
         // Locate End Of Central Directory (scan the tail backwards).
         let tail = min(bytes.count, 65_557)
         var eocd = -1
@@ -183,9 +225,14 @@ struct ZipArchive {
         guard eocd >= 0 else { throw ZipError.notAZip }
         let total = ZipArchive.u16(bytes, eocd + 10)
         var p = ZipArchive.u32(bytes, eocd + 16)
+        directory = p
+        guard total <= 50_000, p <= eocd, eocd - p <= 32 * ImportLimit.mb else { throw ImportLimit.resources }
+        var remaining = ImportLimit.total
+        var names = Set<String>()
         var parsed: [ZipEntry] = []
         for _ in 0..<total {
-            guard p + 46 <= bytes.count, ZipArchive.u32(bytes, p) == 0x0201_4B50 else { throw ZipError.truncated }
+            try Task.checkCancellation()
+            guard p + 46 <= eocd, ZipArchive.u32(bytes, p) == 0x0201_4B50 else { throw ZipError.truncated }
             let method = ZipArchive.u16(bytes, p + 10)
             let comp = ZipArchive.u32(bytes, p + 20)
             let uncomp = ZipArchive.u32(bytes, p + 24)
@@ -194,14 +241,29 @@ struct ZipArchive {
             let commentLen = ZipArchive.u16(bytes, p + 32)
             let local = ZipArchive.u32(bytes, p + 42)
             let nameStart = p + 46
-            guard nameStart + nameLen <= bytes.count else { throw ZipError.truncated }
+            guard nameLen > 0, nameLen <= 4096, nameStart + nameLen + extraLen + commentLen <= eocd,
+                  ZipArchive.u16(bytes, p + 8) & 1 == 0, local < directory else { throw ZipError.truncated }
+            guard uncomp <= remaining else { throw ImportLimit.resources }
+            remaining -= uncomp
             let name = String(bytes: bytes[nameStart..<(nameStart + nameLen)], encoding: .utf8)
                 ?? String(decoding: bytes[nameStart..<(nameStart + nameLen)], as: UTF8.self)
+            let path = name.replacingOccurrences(of: "\\", with: "/")
+            let parts = path.split(separator: "/").filter { $0 != "." }
+            if parts.isEmpty, path.hasPrefix("./"), path.hasSuffix("/"), uncomp == 0 {
+                p += 46 + nameLen + extraLen + commentLen
+                continue
+            }
+            guard !parts.isEmpty, parts.count <= 128, !path.hasPrefix("/"), !path.contains("\0"),
+                  !parts.contains(".."), parts.first?.hasSuffix(":") != true,
+                  names.insert(parts.joined(separator: "/").precomposedStringWithCanonicalMapping).inserted
+            else { throw ImportLimit.unsafePath }
             parsed.append(ZipEntry(name: name, method: method, compressedSize: comp,
-                                   uncompressedSize: uncomp, localOffset: local))
+                                   uncompressedSize: uncomp, localOffset: local,
+                                   checksum: UInt32(ZipArchive.u32(bytes, p + 16))))
             p += 46 + nameLen + extraLen + commentLen
         }
         entries = parsed
+        lookup = Dictionary(parsed.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     func data(for entry: ZipEntry) throws -> Data {
@@ -211,19 +273,27 @@ struct ZipArchive {
         let extraLen = ZipArchive.u16(bytes, p + 28)
         let start = p + 30 + nameLen + extraLen
         let end = start + entry.compressedSize
-        guard end <= bytes.count else { throw ZipError.truncated }
+        try Task.checkCancellation()
+        guard end <= directory, ZipArchive.u16(bytes, p + 8) == entry.method,
+              ZipArchive.u16(bytes, p + 6) & 1 == 0 else { throw ZipError.truncated }
+        guard entry.compressedSize <= ImportLimit.entry, entry.uncompressedSize <= ImportLimit.entry
+        else { throw ImportLimit.resources }
         let raw = Data(bytes[start..<end])
+        let decoded: Data
         switch entry.method {
-        case 0: return raw
-        case 8: return try Inflate.decompress(raw)
+        case 0: decoded = raw
+        case 8: decoded = try Inflate.decompress(raw, limit: entry.uncompressedSize)
         default: throw ZipError.unsupportedMethod(entry.method)
         }
+        guard decoded.count == entry.uncompressedSize, try CBZ.checksum(decoded) == entry.checksum
+        else { throw ImportLimit.damaged }
+        return decoded
     }
 
-    func entry(named name: String) -> ZipEntry? { entries.first { $0.name == name } }
+    func entry(named name: String) -> ZipEntry? { lookup[name] }
 
-    private static func u16(_ b: [UInt8], _ off: Int) -> Int { Int(b[off]) | (Int(b[off + 1]) << 8) }
-    private static func u32(_ b: [UInt8], _ off: Int) -> Int {
+    private static func u16(_ b: Data, _ off: Int) -> Int { Int(b[off]) | (Int(b[off + 1]) << 8) }
+    private static func u32(_ b: Data, _ off: Int) -> Int {
         Int(b[off]) | (Int(b[off + 1]) << 8) | (Int(b[off + 2]) << 16) | (Int(b[off + 3]) << 24)
     }
 }
@@ -294,27 +364,10 @@ final class LocalBookStore: ObservableObject {
     @Published private(set) var books: [LocalBook] = []
     @Published private(set) var isImporting = false
 
-    /// Canary for the import flow: shown under the bookshelf controls and
-    /// appended to LocalBooks/import-log.txt. It exists because the
-    /// picker -> import chain failed with ZERO visible reaction on the
-    /// owner's device (builds 61/62): if the picker completion never
-    /// fires, this line never changes; if it does fire, the line (and the
-    /// log) say exactly which step stopped.
+    // Show status only in this session. Avoid recording private filenames in Documents.
     @Published var lastImportStatus: String = ""
+    func noteImport(_ line: String) { lastImportStatus = line }
 
-    func noteImport(_ line: String) {
-        lastImportStatus = line
-        let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
-        guard let data = "[\(stamp)] \(line)\n".data(using: .utf8) else { return }
-        let logURL = root.appendingPathComponent("import-log.txt")
-        if let handle = try? FileHandle(forWritingTo: logURL) {
-            defer { try? handle.close() }
-            _ = try? handle.seekToEnd()
-            try? handle.write(contentsOf: data)
-        } else {
-            try? data.write(to: logURL, options: .atomic)
-        }
-    }
     /// Reading progress kept OFF the published surface (same lesson as the
     /// library store: publishing per page turn re-renders lists mid-scroll).
     /// `progressTick` is bumped when a reader closes so the shelf refreshes.
@@ -383,30 +436,15 @@ final class LocalBookStore: ObservableObject {
 
     func noteReaderClosed() { progressTick &+= 1 }
 
-    /// Merge restored local-book reading positions (user backup): per
-    /// book the entry with the newer timestamp wins. Positions for books
-    /// that are not imported on this device stay dormant and harmless.
-    func restoreProgressMerged(_ incoming: [String: [String: Int]]) {
-        guard storageIssue == nil else { return }
-        var changed = false
-        for (id, entry) in incoming {
-            if let cur = progress[id], (entry["ts"] ?? 0) < (cur["ts"] ?? 0) { continue }
-            if progress[id] != entry {
-                progress[id] = entry
-                changed = true
-            }
-        }
-        if changed {
-            if let data = try? JSONEncoder().encode(progress) {
-                UserDefaults.standard.set(data, forKey: progressKey)
-            }
-            noteReaderClosed()
-        }
+    func acceptRestoredProgress(_ merged: [String: [String: Int]]) {
+        guard merged != progress else { return }
+        progress = merged
+        noteReaderClosed()
     }
 
     private func persistIndex(_ candidate: [LocalBook]) throws {
         guard storageIssue == nil else { throw JMError.badResponse }
-        try JSONEncoder().encode(candidate).write(to: indexURL, options: .atomic)
+        try JSONEncoder().encode(candidate).write(to: indexURL, options: [.atomic, .completeFileProtectionUnlessOpen])
         books = candidate
     }
 
@@ -458,6 +496,7 @@ final class LocalBookStore: ObservableObject {
         let tmpRoot = root.appendingPathComponent("tmp-imports", isDirectory: true)
         try? FileManager.default.createDirectory(at: tmpRoot, withIntermediateDirectories: true)
         for url in urls {
+            if Task.isCancelled { failed.append("已取消导入"); break }
             let scoped = url.startAccessingSecurityScopedResource()
             // Unique subfolder, original filename: stageImport derives the
             // book title and stored source name from the filename.
@@ -467,7 +506,12 @@ final class LocalBookStore: ObservableObject {
             do {
                 try FileManager.default.createDirectory(at: copyDir, withIntermediateDirectories: true)
                 try await Task.detached(priority: .userInitiated) {
+                    let size = try ImportLimit.size(url)
+                    guard size <= ImportLimit.total else { throw ImportLimit.resources }
+                    try ImportLimit.space(copyDir, for: size)
                     try FileManager.default.copyItem(at: url, to: copyURL)
+                    try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen],
+                                                          ofItemAtPath: copyURL.path)
                 }.value
             } catch {
                 if scoped { url.stopAccessingSecurityScopedResource() }
@@ -478,10 +522,22 @@ final class LocalBookStore: ObservableObject {
             if scoped { url.stopAccessingSecurityScopedResource() }
             noteImport("拷贝完成 \(url.lastPathComponent)，开始解析")
             do {
-                let book = try await Task.detached(priority: .userInitiated) {
-                    try Self.stageImport(from: copyURL, root: self.root)
-                }.value
-                do { try persistIndex([book] + books) }
+                try Task.checkCancellation()
+                let cancellation = Progress(totalUnitCount: 1)
+                let destination = root
+                let worker = Task.detached(priority: .userInitiated) {
+                    try Self.stageImport(from: copyURL, root: destination, cancellation: cancellation)
+                }
+                let book = try await withTaskCancellationHandler(operation: {
+                    try await worker.value
+                }, onCancel: {
+                    cancellation.cancel()
+                    worker.cancel()
+                })
+                do {
+                    try Task.checkCancellation()
+                    try persistIndex([book] + books)
+                }
                 catch {
                     try? FileManager.default.removeItem(at: dir(of: book))
                     throw error
@@ -497,18 +553,19 @@ final class LocalBookStore: ObservableObject {
     }
 
     /// Heavy lifting off the main actor: parse one file into a ready book dir.
-    private static func stageImport(from url: URL, root: URL) throws -> LocalBook {
+    private static func stageImport(from url: URL, root: URL, cancellation: Progress) throws -> LocalBook {
         let ext = url.pathExtension.lowercased()
         let baseTitle = url.deletingPathExtension().lastPathComponent
         let id = UUID().uuidString
         let dir = root.appendingPathComponent(id, isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.completeUnlessOpen])
         do {
             switch ext {
             case "zip", "cbz":
                 return try stageComicArchive(src: url, dir: dir, id: id, title: baseTitle)
-            case "rar":
-                return try stageRar(src: url, dir: dir, id: id, title: baseTitle)
+            case "rar", "cbr":
+                return try stageRar(src: url, dir: dir, id: id, title: baseTitle, cancellation: cancellation)
             case "pdf":
                 return try stagePdf(src: url, dir: dir, id: id, title: baseTitle)
             case "epub":
@@ -525,7 +582,7 @@ final class LocalBookStore: ObservableObject {
     }
 
     private static func stageComicArchive(src: URL, dir: URL, id: String, title: String) throws -> LocalBook {
-        let data = try Data(contentsOf: src)
+        let data = try Data(contentsOf: src, options: .alwaysMapped)
         let zip = try ZipArchive(data: data)
         let imageExts: Set<String> = ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "avif"]
         let images = zip.entries.filter { e in
@@ -541,14 +598,16 @@ final class LocalBookStore: ObservableObject {
         try FileManager.default.createDirectory(at: pagesDir, withIntermediateDirectories: true)
         var names: [String] = []
         for (i, entry) in images.enumerated() {
+            try ImportLimit.space(dir, for: entry.uncompressedSize)
             let raw = try zip.data(for: entry)
+            try ImportLimit.checkImage(raw)
             let ext = (entry.name as NSString).pathExtension.lowercased()
             let name = String(format: "%05d.%@", i, ext.isEmpty ? "img" : ext)
-            try raw.write(to: pagesDir.appendingPathComponent(name), options: .atomic)
+            try raw.write(to: pagesDir.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUnlessOpen])
             names.append(name)
         }
         var size = 0
-        for n in names { size += (try? Data(contentsOf: pagesDir.appendingPathComponent(n)).count) ?? 0 }
+        for n in names { size += try ImportLimit.size(pagesDir.appendingPathComponent(n)) }
         var metadata:String?
         if let entry=zip.entries.first(where:{ ($0.name as NSString).lastPathComponent.lowercased()=="comicinfo.xml" }),
            entry.uncompressedSize<=512*1024,let raw=try? zip.data(for:entry),let xml=String(data:raw,encoding:.utf8) {
@@ -565,11 +624,11 @@ final class LocalBookStore: ObservableObject {
     /// staging subfolder, then route the contents through the same staging
     /// paths as everything else — images become a comic, a lone TXT/EPUB
     /// becomes a novel, a lone PDF stays a PDF.
-    private static func stageRar(src: URL, dir: URL, id: String, title: String) throws -> LocalBook {
+    private static func stageRar(src: URL, dir: URL, id: String, title: String, cancellation: Progress) throws -> LocalBook {
         let extractDir = dir.appendingPathComponent("rar-extract", isDirectory: true)
         try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: extractDir) }
-        let rels = try UnrarBridge.extractArchive(atPath: src.path, toDirectory: extractDir.path)
+        let rels = try UnrarBridge.extractArchive(atPath: src.path, toDirectory: extractDir.path, cancellation: cancellation)
             .filter { !$0.hasSuffix("/") }
         let imageExts: Set<String> = ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "avif"]
         let images = rels.filter { rel in
@@ -586,12 +645,16 @@ final class LocalBookStore: ObservableObject {
             for (i, rel) in images.enumerated() {
                 let ext = (rel as NSString).pathExtension.lowercased()
                 let name = String(format: "%05d.%@", i, ext.isEmpty ? "img" : ext)
-                try FileManager.default.copyItem(at: extractDir.appendingPathComponent(rel),
+                try Task.checkCancellation()
+                let imageURL = extractDir.appendingPathComponent(rel)
+                guard try ImportLimit.size(imageURL) <= ImportLimit.entry else { throw ImportLimit.resources }
+                try ImportLimit.checkImage(Data(contentsOf: imageURL, options: .alwaysMapped))
+                try FileManager.default.moveItem(at: imageURL,
                                                  to: pagesDir.appendingPathComponent(name))
                 names.append(name)
             }
             var size = 0
-            for n in names { size += (try? Data(contentsOf: pagesDir.appendingPathComponent(n)).count) ?? 0 }
+            for n in names { size += try ImportLimit.size(pagesDir.appendingPathComponent(n)) }
             return LocalBook(id: id, title: title, kind: .comic, dirName: id,
                              sourceName: src.lastPathComponent,
                              coverRel: names.first.map { "pages/\($0)" },
@@ -612,15 +675,23 @@ final class LocalBookStore: ObservableObject {
 
     private static func stagePdf(src: URL, dir: URL, id: String, title: String) throws -> LocalBook {
         let dest = dir.appendingPathComponent("book.pdf")
+        let size = try ImportLimit.size(src)
+        try ImportLimit.space(dir, for: size)
         try FileManager.default.copyItem(at: src, to: dest)
-        let pages = PDFDocument(url: dest)?.pageCount ?? 0
-        let size = (try? Data(contentsOf: dest).count) ?? 0
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen],
+                                              ofItemAtPath: dest.path)
+        try Task.checkCancellation()
+        guard let document = PDFDocument(url: dest), document.pageCount > 0 else { throw ImportLimit.damaged }
+        let pages = document.pageCount
+        guard pages <= 100_000 else { throw ImportLimit.resources }
         return LocalBook(id: id, title: title, kind: .pdf, dirName: id,
                          sourceName: "book.pdf", pageCount: pages,
                          addedAt: Date().timeIntervalSince1970, sizeBytes: size)
     }
 
     private static func stageTxt(src: URL, dir: URL, id: String, title: String) throws -> LocalBook {
+        guard try ImportLimit.size(src) <= min(64 * ImportLimit.mb, ImportLimit.entry / 2)
+        else { throw ImportLimit.resources }
         let data = try Data(contentsOf: src)
         let text = decodeText(data)
         let chapters = splitChapters(text)
@@ -632,15 +703,22 @@ final class LocalBookStore: ObservableObject {
     }
 
     private static func stageEpub(src: URL, dir: URL, id: String, title fallbackTitle: String) throws -> LocalBook {
-        let data = try Data(contentsOf: src)
+        let data = try Data(contentsOf: src, options: .alwaysMapped)
         let zip = try ZipArchive(data: data)
+        var textRemaining = min(96 * ImportLimit.mb, ImportLimit.entry / 2)
+        func textData(_ entry: ZipEntry) throws -> Data {
+            try Task.checkCancellation()
+            guard entry.uncompressedSize <= textRemaining else { throw ImportLimit.resources }
+            textRemaining -= entry.uncompressedSize
+            return try zip.data(for: entry)
+        }
         guard let container = zip.entry(named: "META-INF/container.xml"),
-              let containerData = try? zip.data(for: container),
+              case let containerData = try textData(container),
               let containerText = String(data: containerData, encoding: .utf8),
               let opfPath = xmlAttr(containerText, tag: "rootfile", attr: "full-path")
         else { throw ZipError.entryNotFound }
         guard let opfEntry = zip.entry(named: opfPath),
-              let opfData = try? zip.data(for: opfEntry),
+              case let opfData = try textData(opfEntry),
               let opf = String(data: opfData, encoding: .utf8)
         else { throw ZipError.entryNotFound }
         let opfDir = (opfPath as NSString).deletingLastPathComponent
@@ -668,7 +746,7 @@ final class LocalBookStore: ObservableObject {
         if let navItem = manifest.values.first(where: { $0.props.split(separator: " ").contains("nav") }) {
             let navPath = joinPath(opfDir, navItem.href)
             if let entry = zip.entry(named: navPath),
-               let raw = try? zip.data(for: entry),
+               case let raw = try textData(entry),
                let navHtml = String(data: raw, encoding: .utf8) {
                 let navDir = (navPath as NSString).deletingLastPathComponent
                 for link in epubNavLinks(navHtml) {
@@ -681,7 +759,7 @@ final class LocalBookStore: ObservableObject {
            let ncxItem = manifest.values.first(where: { $0.type.contains("ncx") }) {
             let ncxPath = joinPath(opfDir, ncxItem.href)
             if let entry = zip.entry(named: ncxPath),
-               let raw = try? zip.data(for: entry),
+               case let raw = try textData(entry),
                let ncx = String(data: raw, encoding: .utf8) {
                 let ncxDir = (ncxPath as NSString).deletingLastPathComponent
                 for link in epubNcxLinks(ncx) {
@@ -701,27 +779,30 @@ final class LocalBookStore: ObservableObject {
         }
         var imageFiles: [String: String] = [:]   // archive path -> stored path rel. to book dir
         var imageSeq = 0
-        func storeImage(_ archivePath: String) -> String? {
+        func storeImage(_ archivePath: String) throws -> String? {
             if let kept = imageFiles[archivePath] { return kept }
             let ext = (archivePath as NSString).pathExtension.lowercased()
             guard ["jpg", "jpeg", "png", "webp", "gif"].contains(ext),
-                  let entry = zip.entry(named: archivePath),
-                  let raw = try? zip.data(for: entry) else { return nil }
+                  let entry = zip.entry(named: archivePath) else { return nil }
+            try ImportLimit.space(dir, for: entry.uncompressedSize)
+            let raw = try zip.data(for: entry)
+            try ImportLimit.checkImage(raw)
             let imagesDir = dir.appendingPathComponent("images", isDirectory: true)
             try? FileManager.default.createDirectory(at: imagesDir, withIntermediateDirectories: true)
             let name = String(format: "img-%04d.%@", imageSeq, ext)
             imageSeq += 1
-            do { try raw.write(to: imagesDir.appendingPathComponent(name), options: .atomic) }
-            catch { return nil }
+            try raw.write(to: imagesDir.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUnlessOpen])
             let rel = "images/" + name
             imageFiles[archivePath] = rel
             return rel
         }
         var pages: [EpubPage] = []
+        guard spine.count <= 50_000 else { throw ImportLimit.resources }
         for ref in spine {
+            try Task.checkCancellation()
             guard let item = manifest[ref], item.type.contains("xhtml"),
                   let entry = zip.entry(named: joinPath(opfDir, item.href)),
-                  let raw = try? zip.data(for: entry),
+                  case let raw = try textData(entry),
                   let html = String(data: raw, encoding: .utf8)
             else { continue }
             let pagePath = joinPath(opfDir, item.href)
@@ -772,7 +853,7 @@ final class LocalBookStore: ObservableObject {
                 frontImages = []
                 for seg in page.segs {
                     if seg.kind == "image" {
-                        if let rel = storeImage(seg.value) {
+                        if let rel = try storeImage(seg.value) {
                             blocks.append(NovelBlock(kind: "image", file: rel))
                         }
                     } else if !seg.value.isEmpty {
@@ -800,7 +881,7 @@ final class LocalBookStore: ObservableObject {
                 // own TOC page image, which the app replaces.
                 if navTitles[page.href] != "目录" {
                     for seg in page.segs where seg.kind == "image" {
-                        if let rel = storeImage(seg.value) {
+                        if let rel = try storeImage(seg.value) {
                             frontImages.append(NovelBlock(kind: "image", file: rel))
                         }
                     }
@@ -809,7 +890,7 @@ final class LocalBookStore: ObservableObject {
                 // An image-only page between chapters: its
                 // illustrations close out the previous chapter.
                 for seg in page.segs where seg.kind == "image" {
-                    if let rel = storeImage(seg.value) {
+                    if let rel = try storeImage(seg.value) {
                         var last = chapters[chapters.count - 1]
                         last.blocks = (last.blocks ?? []) + [NovelBlock(kind: "image", file: rel)]
                         chapters[chapters.count - 1] = last
@@ -827,10 +908,13 @@ final class LocalBookStore: ObservableObject {
         if coverItem == nil, let metaId = xmlMetaCoverId(opf) { coverItem = manifest[metaId] }
         if coverItem == nil { coverItem = manifest.values.first { $0.type.hasPrefix("image/") } }
         if let ci = coverItem, let entry = zip.entry(named: joinPath(opfDir, ci.href)),
-           let raw = try? zip.data(for: entry) {
+           ["jpg","jpeg","png","gif","webp","heic","avif"].contains((ci.href as NSString).pathExtension.lowercased()) {
+            try ImportLimit.space(dir, for: entry.uncompressedSize)
+            let raw = try zip.data(for: entry)
+            try ImportLimit.checkImage(raw)
             let ext = (ci.href as NSString).pathExtension.lowercased()
             let name = "cover." + (ext.isEmpty ? "jpg" : ext)
-            try? raw.write(to: dir.appendingPathComponent(name), options: .atomic)
+            try raw.write(to: dir.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUnlessOpen])
             coverRel = name
         }
         return LocalBook(id: id, title: title, kind: .novel, dirName: id,
@@ -842,8 +926,11 @@ final class LocalBookStore: ObservableObject {
     }
 
     private static func writeChapters(_ chapters: [NovelChapter], dir: URL) throws {
+        try Task.checkCancellation()
+        guard chapters.count <= 100_000 else { throw ImportLimit.resources }
         let data = try JSONEncoder().encode(chapters)
-        try data.write(to: dir.appendingPathComponent("chapters.json"), options: .atomic)
+        try ImportLimit.space(dir, for: data.count)
+        try data.write(to: dir.appendingPathComponent("chapters.json"), options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
     func novelChapters(_ book: LocalBook) -> [NovelChapter] {

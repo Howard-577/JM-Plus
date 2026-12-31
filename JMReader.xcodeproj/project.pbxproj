@@ -253,6 +253,7 @@
 				);
 				SWIFT_OBJC_BRIDGING_HEADER = "JMReader/JMReader-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
+                INFOPLIST_KEY_NSLocalNetworkUsageDescription = "连接你指定的局域网 WebDAV 服务器，手动上传或恢复备份。";
                 INFOPLIST_KEY_NSFaceIDUsageDescription = "验证身份以解锁阅读器";
                 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 			};
@@ -283,6 +284,7 @@
 				);
 				SWIFT_OBJC_BRIDGING_HEADER = "JMReader/JMReader-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
+                INFOPLIST_KEY_NSLocalNetworkUsageDescription = "连接你指定的局域网 WebDAV 服务器，手动上传或恢复备份。";
                 INFOPLIST_KEY_NSFaceIDUsageDescription = "验证身份以解锁阅读器";
                 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 			};

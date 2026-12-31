@@ -54,6 +54,9 @@ struct UserBackupSettings: Codable {
 }
 
 enum BackupError: Error, LocalizedError {
+    case rollbackFailed
+    case tooLarge
+    case insecureTransport
     case badFile
     case webdavNotConfigured
     case webdavBadURL
@@ -64,6 +67,9 @@ enum BackupError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .rollbackFailed: return "无法确认恢复回滚结果"
+        case .tooLarge: return "备份超过安全读取上限，请检查文件大小及内容"
+        case .insecureTransport: return "请使用 HTTPS。局域网 HTTP 需要单独确认风险。"
         case .badFile: return "这不是有效的 JM Reader 备份文件"
         case .webdavNotConfigured: return "先填写 WebDAV 地址和账号"
         case .webdavBadURL: return "WebDAV 地址格式不正确"
@@ -72,6 +78,24 @@ enum BackupError: Error, LocalizedError {
         case .webdavHTTP(let code): return "WebDAV 服务器返回错误（\(code)）"
         case .network(let msg): return "网络出错：\(msg)"
         }
+    }
+}
+
+enum BackupInput {
+    static let limit = 64 * 1024 * 1024
+
+    static func read(_ url: URL) throws -> Data {
+        let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard info.isRegularFile == true else { throw BackupError.badFile }
+        guard (info.fileSize ?? 0) <= limit else { throw BackupError.tooLarge }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var data = Data()
+        while let part = try file.read(upToCount: 256 * 1024), !part.isEmpty {
+            guard data.count <= limit - part.count else { throw BackupError.tooLarge }
+            data.append(part)
+        }
+        return data
     }
 }
 
@@ -127,12 +151,28 @@ enum UserDataBackup {
     }
 
     static func decode(_ data: Data) throws -> UserBackupFile {
+        guard data.count <= BackupInput.limit else { throw BackupError.tooLarge }
+        func validPoint(_ point: ReadingPoint) -> Bool {
+            (0...10_000_000).contains(point.page) && abs(point.fraction) <= 100 && abs(point.viewport) <= 100
+        }
         guard let b = try? JSONDecoder().decode(UserBackupFile.self, from: data),
               (b.format == 1 && b.app == nil || (1...2).contains(b.format) && b.app == "JMReader Plus"),
-              b.createdAt >= 0, b.settings.novelFontSize > 0, b.settings.novelFontSize <= 128,
-              b.progress.values.allSatisfy({ $0.page >= 0 && $0.updatedAt >= 0 }),
+              (0...253402300799).contains(b.createdAt),
+              b.favorites.count <= 250_000, b.progress.count <= 250_000,
+              b.localBookProgress.count <= 250_000, b.searchHistory.count <= 100_000,
+              b.searchHistory.allSatisfy({ $0.utf8.count <= 65_536 }),
+              b.readingStats.pages >= 0, b.readingStats.pages <= Int.max / 2,
+              (0...(Int.max / 2)).contains(b.readingStats.seconds),
+              b.readingStats.episodePages.values.allSatisfy({ (0...10_000_000).contains($0) }),
+              (b.journal?.marks.count ?? 0) <= 250_000,
+              b.journal?.marks.allSatisfy({ validPoint($0.point) && $0.note.utf8.count <= 1_048_576 }) != false,
+              b.journal?.activity.values.allSatisfy({ (0...(Int.max / 2)).contains($0.seconds) }) != false,
+              b.settings.novelFontSize > 0, b.settings.novelFontSize <= 128,
+              b.progress.values.allSatisfy({ (0...10_000_000).contains($0.page) && (0...253402300799).contains($0.updatedAt)
+                  && $0.point.map(validPoint) != false }),
               b.localBookProgress.values.allSatisfy({ entry in
-                  ["page", "chapter", "npage", "ts"].allSatisfy { (entry[$0] ?? 0) >= 0 }
+                  ["page", "chapter", "npage"].allSatisfy { (0...10_000_000).contains(entry[$0] ?? 0) }
+                      && (entry["ts"] ?? 0) >= 0
               }) else {
             throw BackupError.badFile
         }
@@ -147,27 +187,64 @@ enum UserDataBackup {
                       blockStore: BlockTagStore,
                       readingStats: ReadingStatsStore, localBooks: LocalBookStore,
                       appState: AppState) throws {
-        guard localBooks.storageIssue == nil else { throw BackupError.badFile }
-        try library.restoreFromBackup(favorites: b.favorites, favDates: b.favDates, progress: b.progress)
+        let profile = library.activeProfile
+        guard Profile.readable, Profile.current == profile, history.belongs(to: profile),
+              localBooks.storageIssue == nil else { throw BackupError.badFile }
+        var j = library.journal
         if let incoming = b.journal {
-            library.updateJournal { j in
-                var seen = Set(j.marks.map(\.id))
-                j.marks += incoming.marks.filter { seen.insert($0.id).inserted }
-                j.read.formUnion(incoming.read)
-                j.rejected.formUnion(incoming.rejected)
-                j.activity.merge(incoming.activity) { $0.last >= $1.last ? $0 : $1 }
-            }
+            var seen = Set(j.marks.map(\.id))
+            j.marks += incoming.marks.filter { seen.insert($0.id).inserted }
+            j.read.formUnion(incoming.read)
+            j.rejected.formUnion(incoming.rejected)
+            j.activity.merge(incoming.activity) { $0.last >= $1.last ? $0 : $1 }
         }
-        if b.owner == Profile.current, let user = Keychain.get("username"), let deleted = b.deleted {
+        var positions = localBooks.progress
+        for (id, entry) in b.localBookProgress {
+            if let cur = positions[id], (entry["ts"] ?? 0) < (cur["ts"] ?? 0) { continue }
+            positions[id] = entry
+        }
+
+        // Validate every fallible encoding before publishing any changes to the UI.
+        let defaults = UserDefaults.standard
+        let journalKey = "jm.journal." + profile
+        func validateStored<T:Decodable>(_ type:T.Type, key:String) throws {
+            guard let value = defaults.object(forKey:key) else { return }
+            guard let data = value as? Data else { throw BackupError.badFile }
+            _ = try JSONDecoder().decode(type, from:data)
+        }
+        try validateStored(ReaderJournal.self, key:journalKey)
+        try validateStored(ReadingStatsStore.BackupSnapshot.self, key:"jm.readStats.v2")
+        try validateStored([String:[String:Int]].self, key:"jm.localProgress.v1")
+        var writes: [String: Any] = [
+            journalKey: try JSONEncoder().encode(j),
+            "jm.localProgress.v1": try JSONEncoder().encode(positions),
+            "jm.readStats.v2": try JSONEncoder().encode(b.readingStats),
+            "jm.searchHistory.v1." + profile: Array(b.searchHistory.prefix(100)),
+            "jm.blockedTags.v1": b.blockedTags, "jm.blockedAuthors.v1": b.blockedAuthors
+        ]
+        if b.owner == profile, let user = try Keychain.readValue("username"), let deleted = b.deleted {
             let key = "jm.deletedFolders.v2." + user
-            var old = UserDefaults.standard.dictionary(forKey:key) as? [String:Double] ?? [:]
-            old.merge(deleted,uniquingKeysWith:max)
-            UserDefaults.standard.set(old,forKey:key)
+            var old = defaults.dictionary(forKey:key) as? [String:Double] ?? [:]
+            old.merge(deleted, uniquingKeysWith:max)
+            writes[key] = old
         }
+        let previous = writes.keys.map { ($0, defaults.object(forKey: $0)) }
+        do {
+            for (key, value) in writes {
+                defaults.set(value, forKey: key)
+                guard let stored = defaults.object(forKey: key) as? NSObject,
+                      stored.isEqual(value) else { throw BackupError.badFile }
+            }
+            try library.restoreFromBackup(favorites: b.favorites, favDates: b.favDates, progress: b.progress)
+        } catch {
+            for (key, value) in previous { defaults.set(value, forKey: key) }
+            throw error
+        }
+        library.acceptRestoredJournal(j)
         history.restore(b.searchHistory)
         blockStore.restoreBlocked(tags: b.blockedTags, authors: b.blockedAuthors)
         readingStats.restoreFromBackup(b.readingStats)
-        localBooks.restoreProgressMerged(b.localBookProgress)
+        localBooks.acceptRestoredProgress(positions)
 
         let d = UserDefaults.standard
         let s = b.settings
@@ -230,13 +307,24 @@ enum WebDAVConfig {
     /// The backup file's URL: the entered address is the server (or a
     /// folder on it); a pasted full file URL ending in .json is used
     /// as-is.
-    static func fileURL() throws -> URL {
-        let base = baseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !base.isEmpty, !username.isEmpty else { throw BackupError.webdavNotConfigured }
+    static func endpoint(_ address: String, user: String) throws -> URL {
+        let base = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base.isEmpty, !user.isEmpty, !user.contains(":") else { throw BackupError.webdavNotConfigured }
         guard let url = URL(string: base), let scheme = url.scheme?.lowercased(),
               ["http", "https"].contains(scheme), url.host?.isEmpty == false,
-              url.user == nil, url.password == nil else { throw BackupError.webdavBadURL }
+              url.user == nil, url.password == nil, url.fragment == nil else { throw BackupError.webdavBadURL }
         return url.pathExtension.lowercased() == "json" ? url : url.appendingPathComponent(fileName)
+    }
+
+    // Never infer a trusted LAN from an arbitrary hostname or a redirect.
+    static func localHTTP(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "http", let host = url.host?.lowercased() else { return false }
+        if host.hasSuffix(".local") && host.count > 6 { return true }
+        let parts = host.components(separatedBy: ".")
+        let octets = parts.compactMap { UInt8($0) }
+        guard octets.count == 4, octets.map({ String($0) }) == parts else { return false }
+        return octets[0] == 10 || (octets[0] == 172 && (16...31).contains(octets[1]))
+            || (octets[0] == 192 && octets[1] == 168)
     }
 }
 
@@ -255,8 +343,11 @@ private final class DAVRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 enum WebDAVClient {
-    private static func request(method: String) throws -> URLRequest {
-        var req = URLRequest(url: try WebDAVConfig.fileURL())
+    private static func request(method: String, allowHTTP: URL?) throws -> URLRequest {
+        let url = try WebDAVConfig.endpoint(WebDAVConfig.baseURLString, user: WebDAVConfig.username)
+        guard url.scheme?.lowercased() == "https" ||
+                (WebDAVConfig.localHTTP(url) && allowHTTP == url) else { throw BackupError.insecureTransport }
+        var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 30
         let password = try WebDAVConfig.passwordOrEmpty()
@@ -266,8 +357,9 @@ enum WebDAVClient {
         return req
     }
 
-    static func upload(data: Data) async throws {
-        var req = try request(method: "PUT")
+    @MainActor static func upload(data: Data, allowHTTP: URL? = nil) async throws {
+        guard data.count <= BackupInput.limit else { throw BackupError.tooLarge }
+        var req = try request(method: "PUT", allowHTTP: allowHTTP)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = data
         let (_, resp) = try await send(req)
@@ -279,8 +371,8 @@ enum WebDAVClient {
         }
     }
 
-    static func download() async throws -> Data {
-        let req = try request(method: "GET")
+    @MainActor static func download(allowHTTP: URL? = nil) async throws -> Data {
+        let req = try request(method: "GET", allowHTTP: allowHTTP)
         let (data, resp) = try await send(req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         switch code {
@@ -292,10 +384,28 @@ enum WebDAVClient {
     }
 
     private static func send(_ req: URLRequest) async throws -> (Data, URLResponse) {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.httpShouldSetCookies = false
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.timeoutIntervalForResource = 180
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
         do {
-            return try await URLSession.shared.data(for: req, delegate: DAVRedirect())
-        } catch {
-            throw BackupError.network(error.localizedDescription)
-        }
+            let (bytes, response) = try await session.bytes(for: req, delegate: DAVRedirect())
+            guard req.httpMethod == "GET", (response as? HTTPURLResponse)?.statusCode == 200 else {
+                return (Data(), response)
+            }
+            guard response.expectedContentLength <= Int64(BackupInput.limit) else { throw BackupError.tooLarge }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < BackupInput.limit else { throw BackupError.tooLarge }
+                data.append(byte)
+            }
+            return (data, response)
+        } catch let error as BackupError { throw error }
+        catch { throw BackupError.network("连接失败，请检查网络、证书和服务器设置") }
     }
 }

@@ -1,3 +1,5 @@
+# JM+ portions only, where authorized: AGPL-3.0-only with the UnRAR
+# exception in LICENSE-EXCEPTION.md. See COPYRIGHT.md for scope.
 import plistlib,pathlib
 p=pathlib.Path('Rotation.xcodeproj/project.pbxproj')
 d=plistlib.loads(p.read_bytes())

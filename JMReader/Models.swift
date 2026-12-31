@@ -1,3 +1,5 @@
+// JM+ portions only, where authorized: AGPL-3.0-only with the UnRAR
+// exception in LICENSE-EXCEPTION.md. See COPYRIGHT.md for scope.
 import Foundation
 
 // The JM API mixes JSON strings and numbers for the same fields; these helpers tame that.

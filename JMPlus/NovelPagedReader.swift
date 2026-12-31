@@ -145,12 +145,12 @@ struct NovelScrollIndicator: View {
 /// downscaled image off the main thread, aspect-fit.
 struct NovelBlockImage: View {
     let url: URL
-    @State private var image: UIImage? = nil
+    @State private var loaded: (url: URL, image: UIImage)?
 
     var body: some View {
         Group {
-            if let image {
-                Image(uiImage: image)
+            if let loaded, loaded.url == url {
+                Image(uiImage: loaded.image)
                     .resizable()
                     .scaledToFit()
             } else {
@@ -160,11 +160,15 @@ struct NovelBlockImage: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .task {
+        .task(id: url) {
             let u = url
-            image = await Task.detached(priority: .userInitiated) {
+            guard loaded?.url != u else { return }
+            loaded = nil
+            let decoded = await Task.detached(priority: .userInitiated) {
                 NovelImageCache.image(at: u, maxPixel: 1242)
             }.value
+            guard !Task.isCancelled, let decoded else { return }
+            loaded = (u, decoded)
         }
     }
 }
@@ -280,7 +284,7 @@ enum NovelPager {
             layout.ensureLayout(for: c)
             let cr = layout.characterRange(forGlyphRange: layout.glyphRange(for: c),
                                            actualGlyphRange: nil)
-            if cr.length == 0 { break }
+            if cr.length == 0 || NSMaxRange(cr) <= start { break }
             containers.append(c)
             ranges.append(cr)
             start = cr.location + cr.length
@@ -331,11 +335,16 @@ enum NovelPager {
 
 final class NovelPageVC: UIViewController {
     let pageIndex: Int
+    let generation: Int
+    // An outgoing page can outlive its chapter during a rotation.
+    private let layout: NovelChapterLayout
     private let textContainer: NSTextContainer
 
-    init(pageIndex: Int, textContainer: NSTextContainer) {
+    init(pageIndex: Int, generation: Int, layout: NovelChapterLayout, page: Int) {
+        self.layout = layout
+        self.generation = generation
         self.pageIndex = pageIndex
-        self.textContainer = textContainer
+        self.textContainer = layout.containers[page]
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -409,7 +418,7 @@ struct NovelPageHost: UIViewControllerRepresentable {
             guard parent.layouts.indices.contains(item.chapter) else { return nil }
             let layout = parent.layouts[item.chapter]
             guard item.page >= 0, item.page < layout.containers.count else { return nil }
-            return NovelPageVC(pageIndex: index, textContainer: layout.containers[item.page])
+            return NovelPageVC(pageIndex: index, generation: generation, layout: layout, page: item.page)
         }
 
         func show(at index: Int, in pvc: UIPageViewController, animated: Bool) {
@@ -434,7 +443,7 @@ struct NovelPageHost: UIViewControllerRepresentable {
         func pageViewController(_ pvc: UIPageViewController, didFinishAnimating finished: Bool,
                                 previousViewControllers: [UIViewController],
                                 transitionCompleted completed: Bool) {
-            if completed, let vc = pvc.viewControllers?.first as? NovelPageVC {
+            if completed, let vc = pvc.viewControllers?.first as? NovelPageVC, vc.generation == generation {
                 shown = vc.pageIndex
                 parent?.current = vc.pageIndex
             }

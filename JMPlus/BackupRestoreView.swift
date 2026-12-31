@@ -362,7 +362,7 @@ struct BackupRestoreView: View {
         } catch { setError("未能完成合并，请检查身份、存储空间和原记录"); return }
         let added = library.favorites.count - before
         let changed = b.progress.filter { (old[$0.key]?.updatedAt ?? -1) < $0.value.updatedAt }.count
-        setStatus("新增收藏 \(added)，更新进度 \(changed)，重复或较旧 \(b.favorites.count + b.progress.count - added - changed)，无效 \(b.skipped ?? 0)")
+        setStatus("新增收藏 \(added)，更新进度 \(changed)，重复或较旧 \(b.favorites.count + b.progress.count - added - changed)")
     }
 
     private func restoreSummary(_ b: UserBackupFile) -> String {
@@ -370,9 +370,6 @@ struct BackupRestoreView: View {
         f.dateStyle = .medium
         f.timeStyle = .short
         let when = b.createdAt > 0 ? f.string(from: Date(timeIntervalSince1970: b.createdAt)) : "未知时间"
-        if b.app == "JmViewer" {
-            return "JmViewer 备份 · \(when)\n收藏 \(b.favorites.count) 本 · 阅读进度 \(b.progress.count) 条\n仅合并收藏和历史到当前身份，保留较新的进度。"
-        }
         let identity = b.owner.map { $0 == Profile.current ? "来源与当前身份相同" : "来源与当前身份不同，将合并到当前身份" } ?? "旧备份未标明来源身份"
         return "\(identity)\n备份时间：\(when)\n收藏 \(b.favorites.count) 本 · 阅读进度 \(b.progress.count) 条\n收藏合并，阅读进度保留较新记录。设置、搜索历史、屏蔽与统计会被覆盖。快照只能合并恢复，无法完全撤销。"
     }

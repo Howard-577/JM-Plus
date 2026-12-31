@@ -16,11 +16,12 @@
 </p>
 
 <p align="center">
-  <code>iOS 16+</code> · <code>Swift</code> · <a href="LICENSE"><code>AGPL-3.0-only</code></a>
+  <code>v1.0.0</code> · <code>iOS 16+</code> · <code>Swift</code> · <a href="LICENSE"><code>AGPL-3.0-only</code></a>
 </p>
 
 <p align="center">
-  <a href="#版本信息">版本信息</a> ·
+  <a href="https://github.com/Howard-577/JM-Plus/releases"><strong>下载 JM+</strong></a> ·
+  <a href="#安装与升级">安装与升级</a> ·
   <a href="CHANGELOG.md">更新记录</a> ·
   <a href="CONTRIBUTING.md">贡献</a>
 </p>
@@ -35,11 +36,9 @@ JM+ 支持连续卷轴、单页翻阅和横屏双页。横屏时，相邻两页�
 
 JM+ 支持多条线路自动测速，优先使用响应快的可用线路。手动指定的线路失效时，应用会自动尝试其他线路。当前章节和下一章的图片支持分别预加载，减少连续翻页和跨章时的等待。
 
-### 阅读进度自动更新
+### 书签与阅读进度
 
 阅读进度会随阅读自动更新，书签则保留你想重看的位置。同一部漫画可以留下多个书签，每个书签都记录章节、页码和长图内的位置，还能单独添加或修改备注。即使已经读到最新一话，也能从书签直接回到之前标记的分镜。
-
-### 新增书签系统
 
 书架中的「我的书签」按作品归类，显示每部漫画的书签数量，支持按作品名、编号或作者查找。每部作品的书签按章节、页码和图内位置排列，也可以批量删除。
 
@@ -50,17 +49,17 @@ JM+ 支持多条线路自动测速，优先使用响应快的可用线路。手�
 - **本地书架**　支持导入 ZIP、CBZ、RAR 漫画包，以及 EPUB、TXT 小说和 PDF 文档。
 - **隐私保护**　后台预览可用纯黑或高斯模糊遮挡，应用支持设备密码或生物识别解锁。无痕阅读会暂停记录本地历史和进度，手动收藏与下载仍会保留，源站仍可能记录访问。
 
-## 版本信息
+## 安装与升级
 
-JM+ 支持 iPadOS 和 iOS 16 及以上版本。当前仅提供源码，历史版本不再提供 IPA 安装包。
+[前往 Releases 下载](https://github.com/Howard-577/JM-Plus/releases) · [历史版本](Docs/versions.md)
 
-[稳定版 0.11.0（126）](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.0) · [预发布版 0.11.1（127）](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.1) · [历史版本](Docs/versions.md)
+JM+ 支持 iOS 和 iPadOS 16 及以上版本。选择发布页附件中的 `.ipa` 文件，使用自己的签名工具签名后安装。GitHub 自动生成的 Source code 压缩包仅包含源码。
 
 **升级提醒**　覆盖安装前请备份数据，并沿用原签名身份和 Bundle ID。请勿先卸载旧版。书籍原件和离线下载内容需单独保存。
 
 ## 开发与贡献
 
-稳定版位于 `main`，开发版位于 `develop`。开发环境和验证步骤见[贡献指南](CONTRIBUTING.md)。
+发布分支为 `main`，日常开发使用 `develop`。开发环境和验证步骤见[贡献指南](CONTRIBUTING.md)。
 
 ## 许可与致谢
 

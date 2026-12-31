@@ -97,6 +97,32 @@ enum Keychain {
 @MainActor
 final class AccountStore: ObservableObject {
     @Published private(set) var sessionID = UUID()
+
+    private func resetSession() {
+        sessionID = UUID()
+        cloudBulkTask?.cancel()
+        cloudBulkTask = nil
+        pendingChanges.removeAll()
+        persistScheduled = false
+        folderLoading = false
+        cloudLoading = false
+        cloudBulkLoading = false
+        folderNotice = ""
+        lastHoleRepairAt = 0
+        cloudOwner = nil
+        cloudFavorites = []
+        cloudTotal = 0
+        cloudPage = 0
+        cloudPageSize = 0
+        cloudAllFetched = false
+        cloudFolderId = "0"
+        cloudFolders = []
+        folderItems = [:]
+        folderTotals = [:]
+        folderPages = [:]
+        folderBulkDone = []
+    }
+
     @Published private(set) var username: String?
     @Published private(set) var stats: MemberStats?
 
@@ -190,13 +216,14 @@ final class AccountStore: ObservableObject {
         let jwt = anyString(info["jwttoken"])
         guard !jwt.isEmpty else { throw JMError.badResponse }
         let name = anyString(info["username"]).isEmpty ? username : anyString(info["username"])
-        guard Keychain.replaceLogin(token:jwt, avs:anyString(info["s"]), name:name) else {
+        guard Keychain.replaceLogin(token: jwt, avs: anyString(info["s"]), name: name) else {
             throw CredentialError.unavailable
         }
-        sessionID = UUID()
+        resetSession()
         self.username = name
         loadTombstones(for: name)
         loadRemovedFavs(for: name)
+        loadAddedFavs(for: name)
         var st = MemberStats()
         st.exp = anyInt(info["exp"])
         st.nextLevelExp = anyInt(info["nextLevelExp"])
@@ -451,6 +478,7 @@ final class AccountStore: ObservableObject {
     }
 
     func loadFolderPage(folderId targetFolder: String? = nil, reset: Bool = false) async {
+        let epoch = sessionID
         let fid = targetFolder ?? cloudFolderId
         guard fid != "0", !folderLoading, isLoggedIn else { return }
         if reset { folderItems[fid] = []; folderPages[fid] = 0; folderTotals[fid] = 0 }
@@ -459,11 +487,12 @@ final class AccountStore: ObservableObject {
         if !loaded.isEmpty, let t = folderTotals[fid], loaded.count >= t { return }
         folderLoading = true
         cloudLoading = true
-        defer { folderLoading = false; cloudLoading = false }
+        defer { if epoch == sessionID { folderLoading = false; cloudLoading = false } }
         let page = (folderPages[fid] ?? 0) + 1
         for attempt in 0..<2 {
             do {
                 let res = try await JMClient.shared.favorites(page: page, folderId: fid)
+                guard epoch == sessionID else { return }
                 guard username == requestingUser else { return }
                 noteFolders(res.folders)
                 fillFavoriteCategories(res.items)
@@ -474,11 +503,13 @@ final class AccountStore: ObservableObject {
                 return
             } catch {
                 if attempt == 0 { try? await Task.sleep(nanoseconds: 300_000_000) }
+                guard epoch == sessionID else { return }
             }
         }
     }
 
     func createFolder(name: String) async {
+        let epoch = sessionID
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         // Optimistic: show the folder right away under a pending id. The
@@ -490,25 +521,32 @@ final class AccountStore: ObservableObject {
         cloudFolders.append(FavFolder(id: pendingId, name: name))
         do {
             try await JMClient.shared.favoriteFolderAdd(name: name)
+            guard epoch == sessionID else { return }
         } catch {
+            guard epoch == sessionID else { return }
             cloudFolders.removeAll { $0.id == pendingId }
             return
         }
         for _ in 0..<5 {
-            if let res = try? await JMClient.shared.favorites(page: 1, folderId: "0"),
+            guard epoch == sessionID else { return }
+            if let res = try? await JMClient.shared.favorites(page: 1, folderId: "0"), epoch == sessionID,
                res.folders.contains(where: { $0.name == name }) {
                 noteFolders(res.folders)
                 return
             }
             try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard epoch == sessionID else { return }
         }
         cloudFolders.removeAll { $0.id == pendingId }
         await refreshFolderList()
     }
 
     func deleteFolder(id: String) async {
+        let epoch = sessionID
         guard id != "0" else { return }
-        guard let data = try? await JMClient.shared.favorites(page:1,folderId:id) else { folderNotice = "无法检查收藏夹"; return }
+        let response = try? await JMClient.shared.favorites(page:1,folderId:id)
+        guard epoch == sessionID else { return }
+        guard let data = response else { folderNotice = "无法检查收藏夹"; return }
         guard data.total == 0 && data.items.isEmpty else { folderNotice = "请先清空收藏夹"; return }
         // Optimistic removal, same stale-read problem as create. The
         // tombstone keeps later (stale) server lists from bringing
@@ -522,7 +560,9 @@ final class AccountStore: ObservableObject {
         if cloudFolderId == id { cloudFolderId = "0" }
         do {
             try await JMClient.shared.favoriteFolderDelete(folderId: id)
+            guard epoch == sessionID else { return }
         } catch {
+            guard epoch == sessionID else { return }
             deletedFolderTombstones[id] = nil
             saveTombstones()
             cloudFolders = backup
@@ -530,12 +570,14 @@ final class AccountStore: ObservableObject {
             return
         }
         for _ in 0..<3 {
-            if let res = try? await JMClient.shared.favorites(page: 1, folderId: "0"),
+            guard epoch == sessionID else { return }
+            if let res = try? await JMClient.shared.favorites(page: 1, folderId: "0"), epoch == sessionID,
                !res.folders.contains(where: { $0.id == id }) {
                 noteFolders(res.folders)
                 return
             }
             try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard epoch == sessionID else { return }
         }
         deletedFolderTombstones[id] = nil
         saveTombstones()
@@ -544,55 +586,66 @@ final class AccountStore: ObservableObject {
     }
 
     func setFavorite(_ comic:Comic,_ desired:Bool) async throws {
+        let epoch = sessionID
         let owner = username
         guard isLoggedIn, pendingChanges.insert(comic.id).inserted else { throw JMError.badResponse }
-        defer { pendingChanges.remove(comic.id) }
+        defer { if epoch == sessionID { pendingChanges.remove(comic.id) } }
         try await FavoriteSync.set(desired,read:{
+            guard epoch == self.sessionID else { throw CancellationError() }
             let state = try await JMClient.shared.album(id:comic.id)
-            guard owner == self.username, state.id == comic.id else { throw JMError.badResponse }
+            guard epoch == self.sessionID, owner == self.username, state.id == comic.id else { throw JMError.badResponse }
             return state.isFavorite
         },toggle:{
-            guard owner == self.username else { throw JMError.badResponse }
+            guard epoch == self.sessionID, owner == self.username else { throw JMError.badResponse }
             return try await JMClient.shared.toggleFavorite(albumId:comic.id)
         })
-        guard owner == username else { throw JMError.badResponse }
+        guard epoch == sessionID, owner == username else { throw JMError.badResponse }
         if desired { applyCloudAddition(comic) } else { applyCloudRemoval(aid:comic.id) }
     }
     private var pendingChanges = Set<String>()
     func refreshCurrentFolder() async {
+        let epoch = sessionID
         if cloudFolderId == "0" { await reconcileCloudCache() }
         else { folderBulkDone.remove(cloudFolderId); await loadFolderPage(reset:true) }
+        guard epoch == sessionID else { return }
         await refreshFolderList()
     }
     func refreshFolderList() async {
+        let epoch = sessionID
         if let res = try? await JMClient.shared.favorites(page: 1, folderId: cloudFolderId) {
+            guard epoch == sessionID else { return }
             noteFolders(res.folders)
         }
     }
 
     func moveFavorite(aid: String, toFolder: String) async {
+        let epoch = sessionID
         do { try await assign(aid,to:toFolder) }
-        catch { folderNotice = "未能确认收藏夹归属，请刷新" }
+        catch { guard epoch == sessionID else { return }; folderNotice = "未能确认收藏夹归属，请刷新" }
     }
 
     @Published var folderNotice = ""
     func rename(_ id:String,name:String) async {
+        let epoch = sessionID
         let clean = name.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !clean.isEmpty,id != "0",!id.hasPrefix("pending-") else { return }
         do {
             try await JMClient.shared.renameFolder(id,name:clean)
+            guard epoch == sessionID else { return }
             await refreshFolderList()
+            guard epoch == sessionID else { return }
             if !cloudFolders.contains(where:{$0.id == id && $0.name == clean}) { folderNotice = "云端暂未确认新名称，请刷新后查看" }
-        } catch { folderNotice = "重命名失败" }
+        } catch { guard epoch == sessionID else { return }; folderNotice = "重命名失败" }
     }
     func membership(_ id:String,in folder:String) async throws -> Bool {
+        let epoch = sessionID
         let owner = username
         var page = 1
         var seen = Set<String>()
         while true {
             try Task.checkCancellation()
             let r = try await JMClient.shared.favorites(page:page,folderId:folder)
-            guard owner == username else { throw JMError.badResponse }
+            guard epoch == sessionID, owner == username else { throw JMError.badResponse }
             if r.items.contains(where:{$0.id == id}) { return true }
             let prior = seen.count
             seen.formUnion(r.items.map(\.id))
@@ -607,13 +660,14 @@ final class AccountStore: ObservableObject {
         if cloudFolderId != "0" { await loadFolderPage(reset:true) }
     }
     func assign(_ id:String,to folder:String) async throws {
+        let epoch = sessionID
         let owner = username
         guard isLoggedIn,FavoriteSync.target(folder),pendingChanges.insert(id).inserted else { throw JMError.badResponse }
-        defer { pendingChanges.remove(id) }
+        defer { if epoch == sessionID { pendingChanges.remove(id) } }
         try await JMClient.shared.favoriteFolderMove(albumId:id,folderId:folder)
-        guard owner == username else { throw JMError.badResponse }
+        guard epoch == sessionID, owner == username else { throw JMError.badResponse }
         await applyFolderMove(aid:id,toFolder:folder)
-        guard owner == username else { throw JMError.badResponse }
+        guard epoch == sessionID, owner == username else { throw JMError.badResponse }
         guard try await membership(id,in:folder) else { throw JMError.badResponse }
     }
 
@@ -694,26 +748,30 @@ final class AccountStore: ObservableObject {
                                     pageSize: cloudPageSize, items: cloudFavorites,
                                     allFetched: cloudAllFetched)
         let key = cloudKey
-        Task.detached(priority: .utility) {
-            if let data = try? JSONEncoder().encode(snap) {
+        let epoch = sessionID
+        Task { [weak self] in
+            let data = await Task.detached(priority: .utility) {
+                try? JSONEncoder().encode(snap)
+            }.value
+            guard let self, self.sessionID == epoch else { return }
+            self.persistScheduled = false
+            guard self.username == owner, self.cloudOwner == owner else { return }
+            if self.persistGen != gen {
+                self.persistScheduled = true
+                self.writeCloudSnapshot(owner: owner)
+            } else if let data {
                 UserDefaults.standard.set(data, forKey: key)
-            }
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                if self.persistGen != gen {
-                    self.writeCloudSnapshot(owner: owner)
-                } else {
-                    self.persistScheduled = false
-                }
             }
         }
     }
 
     private func hydrateCloudFromDisk() async {
+        let epoch = sessionID
         guard let data = UserDefaults.standard.data(forKey: cloudKey) else { return }
         let snap = await Task.detached(priority: .userInitiated) {
             try? JSONDecoder().decode(CloudFavSnapshot.self, from: data)
         }.value
+        guard epoch == sessionID else { return }
         guard let snap, snap.owner == username else { return }
         cloudFavorites = snap.items.filter { !isRemovedFav($0.id) }
         cloudTotal = snap.total
@@ -742,12 +800,14 @@ final class AccountStore: ObservableObject {
     }
 
     func recommendationCloud() async -> (items:[Comic],partial:Bool) {
+        let epoch = sessionID
         guard let owner = username else { return ([],false) }
         var cached = cloudOwner == owner ? cloudFavorites : []
         if cached.isEmpty, let data = UserDefaults.standard.data(forKey:cloudKey) {
             let snapshot = await Task.detached {
                 try? JSONDecoder().decode(CloudFavSnapshot.self,from:data)
             }.value
+            guard epoch == sessionID else { return ([],true) }
             if snapshot?.owner == owner { cached = snapshot?.items ?? [] }
         }
         var result = [Comic]()
@@ -756,6 +816,7 @@ final class AccountStore: ObservableObject {
         var page = 1
         while username == owner && !Task.isCancelled {
             guard let batch = try? await JMClient.shared.favorites(page:page,folderId:"0",preferSingleHost:true) else { break }
+            guard epoch == sessionID else { return ([],true) }
             let before = seen.count
             for comic in batch.items where !comic.id.isEmpty && seen.insert(comic.id).inserted {
                 result.append(comic)
@@ -773,6 +834,7 @@ final class AccountStore: ObservableObject {
 
     private var lastCloudCheck=Date.distantPast
     func ensureCloudCache() async {
+        let epoch = sessionID
         guard isLoggedIn else { return }
         if cloudOwner != username {
             lastCloudCheck = .distantPast
@@ -784,6 +846,7 @@ final class AccountStore: ObservableObject {
             folderItems = [:]; folderTotals = [:]; folderPages = [:]
             if let user = username { loadTombstones(for: user); loadRemovedFavs(for: user); loadAddedFavs(for: user) }
             await hydrateCloudFromDisk()
+            guard epoch == sessionID else { return }
         }
 
         if cloudFavorites.isEmpty {
@@ -802,7 +865,9 @@ final class AccountStore: ObservableObject {
     /// and a SHRINK must first be confirmed by a second read and is
     /// then repaired in place by id (see repairShrunkCloudCache).
     private func reconcileCloudCache() async {
+        let epoch = sessionID
         guard let user=username,let res = try? await JMClient.shared.favorites(page: 1),user==username else { return }
+        guard epoch == sessionID else { return }
         lastCloudCheck=Date()
         noteFolders(res.folders)
         fillFavoriteCategories(res.items)
@@ -832,7 +897,7 @@ final class AccountStore: ObservableObject {
             // second read before touching anything; an unconfirmed
             // shrink leaves the cache exactly as it is.
             guard let confirm = try? await JMClient.shared.favorites(page: 1),
-                  confirm.total < unpinnedCount else { return }
+                  epoch == sessionID, confirm.total < unpinnedCount else { return }
             if confirm.items.count > 0 { cloudPageSize = confirm.items.count }
             await repairShrunkCloudCache(serverTotal: confirm.total)
             return
@@ -849,6 +914,7 @@ final class AccountStore: ObservableObject {
         for page in 1...3 {
             if page > 1 {
                 guard let next = try? await JMClient.shared.favorites(page: page) else { break }
+                guard epoch == sessionID else { return }
                 pageItems = next.items
             }
             for item in pageItems {
@@ -884,9 +950,11 @@ final class AccountStore: ObservableObject {
     /// page actually arrived — a partial picture would delete albums
     /// that merely sit on a page that failed.
     private func repairShrunkCloudCache(serverTotal: Int) async {
+        let epoch = sessionID
         guard cloudPageSize > 0, serverTotal > 0 else { return }
         let totalPages = Int(ceil(Double(serverTotal) / Double(cloudPageSize)))
         let fetched = await fetchFavoritePages(Array(1...totalPages))
+        guard epoch == sessionID else { return }
         guard fetched.count == totalPages else { return }
         var serverIds = Set<String>()
         for p in 1...totalPages { for item in fetched[p] ?? [] { serverIds.insert(item.id) } }
@@ -918,6 +986,7 @@ final class AccountStore: ObservableObject {
     }
 
     func loadCloudPage() async {
+        let epoch = sessionID
         guard !cloudLoading, isLoggedIn else { return }
         if cloudFolderId != "0" { await loadFolderPage(); return }
         if !cloudFavorites.isEmpty && cloudFullyLoaded { return }
@@ -934,10 +1003,11 @@ final class AccountStore: ObservableObject {
             return
         }
         cloudLoading = true
-        defer { cloudLoading = false }
+        defer { if epoch == sessionID { cloudLoading = false } }
         do {
             let user=username
             let res = try await JMClient.shared.favorites(page: cloudPage + 1)
+            guard epoch == sessionID else { return }
             guard user==username else { return }
             fillFavoriteCategories(res.items)
             if cloudPage==0 { lastCloudCheck=Date() }
@@ -967,10 +1037,12 @@ final class AccountStore: ObservableObject {
     /// sorting, permanently un-reversed. Callers that arrive while a
     /// load is already running join it instead of starting a second.
     func loadAllCloud() async {
+        let epoch = sessionID
         if let task = cloudBulkTask { await task.value; return }
         cloudBulkTask = Task { [weak self] in
-            guard let self else { return }
+            guard let self, self.sessionID == epoch else { return }
             await self.performLoadAllCloud()
+            guard self.sessionID == epoch else { return }
             self.cloudBulkTask = nil
         }
         if let task = cloudBulkTask { await task.value }
@@ -981,10 +1053,11 @@ final class AccountStore: ObservableObject {
     /// loadCloudPage, where cloudLoading is already true (held by the
     /// caller) — waiting for it would wait on ourselves.
     private func performLoadAllCloud(fromPageLoad: Bool = false) async {
+        let epoch = sessionID
         if cloudFolderId != "0" {
             guard !cloudBulkLoading else { return }
             cloudBulkLoading = true
-            defer { cloudBulkLoading = false }
+            defer { if epoch == sessionID { cloudBulkLoading = false } }
             // Non-default folders: page through everything, then pass
             // again from page 1 while the count is short of the total —
             // the same shifting-snapshot holes as the default folder,
@@ -1004,6 +1077,7 @@ final class AccountStore: ObservableObject {
                 while !folderFull(), guardPages < 200 {
                     let b = folderCount()
                     await loadFolderPage(folderId: fid)
+                    guard epoch == sessionID else { return }
                     guardPages += 1
                     if folderCount() == b { break }
                 }
@@ -1025,12 +1099,14 @@ final class AccountStore: ObservableObject {
         var waited = 0
         while cloudLoading, !fromPageLoad, waited < 25 {
             try? await Task.sleep(nanoseconds: 200_000_000)
+            guard epoch == sessionID else { return }
             waited += 1
         }
         guard !cloudBulkLoading, !cloudLoading || fromPageLoad else { return }
         cloudBulkLoading = true
-        defer { cloudBulkLoading = false }
+        defer { if epoch == sessionID { cloudBulkLoading = false } }
         if cloudFavorites.isEmpty { await loadCloudPage() }
+        guard epoch == sessionID else { return }
         guard isLoggedIn, cloudTotal > 0, cloudPageSize > 0 else { return }
         let totalPages = Int(ceil(Double(cloudTotal) / Double(cloudPageSize)))
         // Completeness is unique items vs the server total — NEVER
@@ -1136,6 +1212,7 @@ final class AccountStore: ObservableObject {
             for chunkStart in stride(from: 0, to: fetchOrder.count, by: 12) {
                 let chunk = Array(fetchOrder[chunkStart..<min(chunkStart + 12, fetchOrder.count)])
                 let fetched = await fetchFavoritePages(chunk, preferSingleHost: true)
+                guard epoch == sessionID else { return }
                 for p in chunk {
                     if let items = fetched[p] { buffered[p] = items }
                     else { missingPages.append(p) }
@@ -1151,9 +1228,11 @@ final class AccountStore: ObservableObject {
             while !missingPages.isEmpty, retryRound < 3 {
                 retryRound += 1
                 try? await Task.sleep(nanoseconds: UInt64(retryRound) * 500_000_000)
+                guard epoch == sessionID else { return }
                 let toRetry = missingPages
                 missingPages = []
                 let recovered = await fetchFavoritePages(toRetry, preferSingleHost: false)
+                guard epoch == sessionID else { return }
                 for p in toRetry {
                     if let items = recovered[p] { buffered[p] = items }
                     else { missingPages.append(p) }
@@ -1183,6 +1262,7 @@ final class AccountStore: ObservableObject {
     /// fails is ABSENT from the result — never present-but-empty — so a hole
     /// is distinguishable from a genuinely empty page.
     private func fetchFavoritePages(_ pages: [Int], preferSingleHost: Bool = true) async -> [Int: [Comic]] {
+        let epoch = sessionID
         var out: [Int: [Comic]] = [:]
         for waveStart in stride(from: 0, to: pages.count, by: 12) {
             let wave = Array(pages[waveStart..<min(waveStart + 12, pages.count)])
@@ -1190,6 +1270,7 @@ final class AccountStore: ObservableObject {
                 for p in wave {
                     group.addTask {
                         for attempt in 0..<3 {
+                            guard !Task.isCancelled, await self.sessionID == epoch else { return (p, nil) }
                             // First attempt uses the pinned host for snapshot
                             // consistency; retries race all hosts to recover.
                             let single = preferSingleHost && attempt == 0
@@ -1207,20 +1288,19 @@ final class AccountStore: ObservableObject {
                 for await (p, items) in group { o[p] = items }
                 return o
             }
+            guard epoch == sessionID else { return [:] }
             for (p, items) in waveResult { if let items { out[p] = items } }
         }
         return out
     }
 
     func signOut() {
-        guard Keychain.replaceLogin(token:nil, avs:nil, name:nil) else {
-            folderNotice = "钥匙串不可用，未退出登录"
+        let outgoing = username
+        guard Keychain.replaceLogin(token: nil, avs: nil, name: nil) else {
+            folderNotice = "钥匙串未能清除，注销未完成，请重试"
             return
         }
-        sessionID = UUID()
-        let outgoing = username
-        cloudBulkTask?.cancel()
-        cloudBulkTask = nil
+        resetSession()
         username = nil
         stats = nil
         cloudFavorites = []; cloudTotal = 0; cloudPage = 0; cloudPageSize = 0; cloudOwner = nil; lastCloudCheck = .distantPast; cloudAllFetched = false; folderBulkDone = []

@@ -2,6 +2,83 @@
 // exception in LICENSE-EXCEPTION.md. See COPYRIGHT.md for scope.
 import XCTest
 final class RotationTests:XCTestCase {
+    @MainActor func testBookmarkKeyboard() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sweep-test","--editor-test"]
+        app.launch()
+        defer { app.terminate() }
+        app.buttons["reader-test"].firstMatch.tap()
+        let field = app.textFields["bookmark-note"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout:6))
+        let line = app.descendants(matching:.any).matching(identifier:"bookmark-line").firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout:4))
+        Thread.sleep(forTimeInterval:0.6)
+        let before = line.frame.midY
+        field.tap()
+        field.typeText("s")
+        let probe = line.value as? String
+        XCTAssertTrue(probe?.contains("a.png/") == true)
+        field.typeText("ample")
+        XCTAssertEqual(line.value as? String,probe)
+        print("Keyboard visible",app.keyboards.firstMatch.exists,probe ?? "")
+        XCTAssertEqual(line.frame.midY, before, accuracy:1)
+        field.typeText("\n")
+        Thread.sleep(forTimeInterval:0.6)
+        XCTAssertEqual(line.frame.midY,before,accuracy:1)
+        app.buttons["保存"].firstMatch.tap()
+        Thread.sleep(forTimeInterval:0.7)
+        XCTAssertFalse(field.exists)
+    }
+
+    @MainActor func testReaderGestures() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sweep-test","--editor-test","--gesture-test"]
+        app.launch()
+        defer { app.terminate() }
+        let reader = app.buttons["reader-test"].firstMatch
+        XCTAssertTrue(reader.waitForExistence(timeout:8))
+        reader.tap()
+        let line = app.descendants(matching:.any).matching(identifier:"gesture-region").firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout:8))
+        Thread.sleep(forTimeInterval:1)
+        let point = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.6))
+        point.doubleTap()
+        Thread.sleep(forTimeInterval:0.6)
+        let enlarged = line.value as? String
+        print("128 enlarged",enlarged ?? "")
+        XCTAssertTrue(enlarged?.contains("/2.0/") == true)
+        line.pinch(withScale:0.36,velocity:-2)
+        Thread.sleep(forTimeInterval:0.45)
+        let after = line.value as? String
+        Thread.sleep(forTimeInterval:0.7)
+        print("128 pinch settled",after ?? "")
+        XCTAssertTrue(after?.contains("/1.0/") == true)
+        XCTAssertEqual(line.value as? String,after)
+        let device = XCUIDevice.shared
+        device.orientation = .landscapeRight
+        defer { device.orientation = .portrait }
+        sleep(2)
+        let center = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        center.tap()
+        let marks = app.buttons["书签"].firstMatch
+        XCTAssertTrue(marks.waitForExistence(timeout:4))
+        marks.tap()
+        let close = app.buttons["关闭"].firstMatch
+        XCTAssertTrue(app.buttons["新建书签"].firstMatch.waitForExistence(timeout:4))
+        device.orientation = .portrait
+        sleep(2)
+        XCTAssertTrue(close.waitForExistence(timeout:4))
+        let rotated = close.frame
+        close.tap()
+        sleep(1)
+        marks.tap()
+        sleep(1)
+        let direct = close.frame
+        print("128 panel",rotated,direct)
+        XCTAssertEqual(rotated.midX,direct.midX,accuracy:1)
+        XCTAssertEqual(rotated.midY,direct.midY,accuracy:1)
+    }
+
     @MainActor func testDetailCoverPreview() {
         let app = XCUIApplication()
         app.launchArguments = ["--sweep-test"]

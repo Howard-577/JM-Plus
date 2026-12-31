@@ -29,5 +29,9 @@ private struct PdfKitView: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: PDFView, context: Context) {}
+    func updateUIView(_ uiView: PDFView, context: Context) {
+        // Preserve the page and zoom during ordinary SwiftUI updates.
+        guard uiView.document?.documentURL?.standardizedFileURL != url.standardizedFileURL else { return }
+        uiView.document = PDFDocument(url: url)
+    }
 }

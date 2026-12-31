@@ -1,6 +1,16 @@
 // JM+ portions only, where authorized: AGPL-3.0-only with the UnRAR
 // exception in LICENSE-EXCEPTION.md. See COPYRIGHT.md for scope.
 enum ReaderLayout {
+    static func retainedRows(_ requested: ClosedRange<Int>, count: Int, zoomed: Bool) -> ClosedRange<Int> {
+        guard zoomed else { return requested }
+        return max(0, requested.lowerBound - 1)...min(count - 1, requested.upperBound + 1)
+    }
+
+    static func unzoom(offset: Double, scale: Double, viewport: Double, length: Double) -> Double {
+        let center = (offset + viewport / 2) / max(1, scale)
+        return min(max(0, length - viewport), max(0, center - viewport / 2))
+    }
+
     static func chapterStarts(_ count:Int) -> [Int] {
         Array(stride(from:0,to:count,by:10))
     }

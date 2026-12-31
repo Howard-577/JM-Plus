@@ -85,15 +85,39 @@ enum SmokeCheck {
                           target:nil,token:1,cursor:cursor,edge:["",""],retry:{},tap:{},moved:{ _ in })
         let canvas = Strip.Canvas(frame:CGRect(x:0,y:0,width:400,height:600))
         canvas.configure(strip)
+        log("step 1 offset=\(canvas.contentOffset) zoom=\(canvas.zoomScale) size=\(canvas.contentSize) point=\(String(describing:cursor.sample?(0.25)))")
         precondition(canvas.maximumZoomScale == 5 && cursor.enabled)
+        log("step 2 offset=\(canvas.contentOffset) zoom=\(canvas.zoomScale) size=\(canvas.contentSize) point=\(String(describing:cursor.sample?(0.25)))")
         guard let target = canvas.scrub(0.5,chapter:"126") else { preconditionFailure() }
         // total 2400, offset 900 and sample line 150 into viewport
+        log("step 4 offset=\(canvas.contentOffset) zoom=\(canvas.zoomScale) size=\(canvas.contentSize) point=\(String(describing:cursor.sample?(0.25)))")
         precondition(target.page == 1 && abs(target.fraction - 650.0/1600) < 0.001)
+        log("step 5 offset=\(canvas.contentOffset) zoom=\(canvas.zoomScale) size=\(canvas.contentSize) point=\(String(describing:cursor.sample?(0.25)))")
         precondition(canvas.endScrub() == target)
+        _ = canvas.scrub(0.5,chapter:"126")
+        canvas.measured(0.125,key:"126/b")
+        canvas.setNeedsLayout()
+        canvas.layoutIfNeeded()
+        log("step 10 offset=\(canvas.contentOffset) zoom=\(canvas.zoomScale) size=\(canvas.contentSize) point=\(String(describing:cursor.sample?(0.25)))")
+        precondition(abs(canvas.contentOffset.y - 1744) < 1)
+        _ = canvas.endScrub()
+        let before = canvas.contentOffset.y
+        canvas.toggleZoom(at:CGPoint(x:190,y:before+240),animated:false)
+        log("step 14 offset=\(canvas.contentOffset) zoom=\(canvas.zoomScale) size=\(canvas.contentSize) point=\(String(describing:cursor.sample?(0.25)))")
+        precondition(canvas.zoomScale == 2)
+        canvas.measured(0.5,key:"126/a")
+        canvas.setNeedsLayout()
+        canvas.layoutIfNeeded()
+        canvas.toggleZoom(at:.zero,animated:false)
+        log("step 19 offset=\(canvas.contentOffset) zoom=\(canvas.zoomScale) size=\(canvas.contentSize) point=\(String(describing:cursor.sample?(0.25)))")
+        precondition(abs(canvas.contentOffset.y - before - 400) < 1)
         canvas.setZoomScale(2,animated:false)
+        log("step 21 offset=\(canvas.contentOffset) zoom=\(canvas.zoomScale) size=\(canvas.contentSize) point=\(String(describing:cursor.sample?(0.25)))")
         precondition(canvas.zoomScale == 2)
         _ = canvas.scrub(1,chapter:"126")
+        log("step 23 offset=\(canvas.contentOffset) zoom=\(canvas.zoomScale) size=\(canvas.contentSize) point=\(String(describing:cursor.sample?(0.25)))")
         precondition(canvas.endScrub()?.page == 2)
+        log("step 24 offset=\(canvas.contentOffset) zoom=\(canvas.zoomScale) size=\(canvas.contentSize) point=\(String(describing:cursor.sample?(0.25)))")
         precondition(abs((cursor.sample?(1)?.fraction ?? 0) - 1) < 0.001)
         let cover = ReaderCanvas(frame:CGRect(x:0,y:0,width:400,height:600))
         cover.prepare(zoom:true,preview:true)
@@ -104,8 +128,152 @@ enum SmokeCheck {
         log("126 native canvas, variable heights, zoom and scrub checks passed")
     }
 
+    @MainActor private static func check128() async {
+        let cursor = ReadingCursor()
+        let chapter = ChapterData(dict:["id":"128","images":["a","b","c"]])
+        cursor.ratios = ["128/a":1,"128/b":0.002,"128/c":1]
+        let canvas = Strip.Canvas(frame:CGRect(x:0,y:0,width:400,height:600))
+        canvas.configure(Strip(chapters:[chapter],width:100,gap:8,offline:true,zoom:true,
+            target:nil,token:1,cursor:cursor,edge:["",""],retry:{},tap:{},moved:{ _ in }))
+        // At 2x the upper page is outside normal prefetch. Verify the existing
+        // view survives, including every frame of the return trip.
+        canvas.contentOffset.y = 380
+        func sample(_ color: UIColor, height: CGFloat) -> UIImage {
+            UIGraphicsImageRenderer(size: CGSize(width: 2, height: height)).image { ctx in
+                color.setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: 2, height: height))
+            }
+        }
+        let red = sample(.red, height: 2)
+        let blue = sample(.blue, height: 1000)
+        canvas.trimOffscreenPages()
+        canvas.seedRow(0, image: red)
+        canvas.seedRow(1, image: blue)
+        let upper = canvas.tileIdentity(0)
+        precondition(upper != nil)
+        canvas.toggleZoom(at:CGPoint(x:200,y:930),animated:false)
+        precondition(canvas.tileIdentity(0) == upper)
+        canvas.frameProbe = { [weak canvas] in
+            precondition(canvas?.tileIdentity(0) == upper)
+        }
+        canvas.toggleZoom(at:.zero,animated:true)
+        for _ in 0..<200 where canvas.zoomTransition { try? await Task.sleep(nanoseconds:10_000_000) }
+        canvas.frameProbe = nil
+        precondition(canvas.zoomScale == 1 && canvas.tileIdentity(0) == upper)
+        for _ in 0..<2 {
+            precondition(canvas.displays(0, key: "128/a", image: red))
+            precondition(canvas.displays(1, key: "128/b", image: blue))
+            precondition(abs(canvas.contentOffset.y - 380) < 1)
+            await Task.yield()
+            canvas.setNeedsLayout()
+            canvas.layoutIfNeeded()
+        }
+        // Exercise the native end callback separately from display-link animation.
+        canvas.zoomStarted()
+        canvas.setZoomScale(1.5, animated: false)
+        canvas.contentOffset.y = 570
+        canvas.setZoomScale(1, animated: false)
+        canvas.contentOffset.y = 380
+        canvas.scrollViewDidEndZooming(canvas, with: canvas.paper, atScale: 1)
+        canvas.setNeedsLayout()
+        canvas.layoutIfNeeded()
+        precondition(canvas.displays(0, key: "128/a", image: red))
+        precondition(canvas.displays(1, key: "128/b", image: blue))
+        canvas.contentOffset.y = 125000
+        for pan in [false,true] {
+            canvas.toggleZoom(at:CGPoint(x:200,y:125100),animated:false)
+            if pan {
+                canvas.scrollViewWillBeginDragging(canvas)
+                canvas.contentOffset.y = 262100
+            }
+            let expected: CGFloat = pan ? 130900 : 125000
+            var previous = (canvas.contentOffset.y+300)/canvas.zoomScale
+            var count = 0
+            canvas.frameProbe = { [weak canvas] in
+                guard let canvas else { return }
+                let center = (canvas.contentOffset.y+300)/canvas.zoomScale
+                precondition(center >= previous-1 && center <= expected+301)
+                previous = center
+                count += 1
+            }
+            canvas.toggleZoom(at:.zero,animated:true)
+            for _ in 0..<200 where canvas.zoomTransition { try? await Task.sleep(nanoseconds:10_000_000) }
+            canvas.frameProbe = nil
+            try? await Task.sleep(nanoseconds:300_000_000)
+            log("128 pan=\(pan) frames=\(count) final=\(canvas.contentOffset.y) expected=\(expected)")
+            precondition(count > 1 && canvas.zoomScale == 1 && abs(canvas.contentOffset.y-expected)<1)
+        }
+    }
+
+    @MainActor private static func checkSourceReplacements() {
+        let key = String(repeating: "0123456789abcdef", count: 2)
+        precondition(JMCrypto.md5Hex("abc") == "900150983cd24fb0d6963f7d28e17f72")
+        precondition(JMCrypto.aesECBDecrypt(base64: "D3ippLVT6ApnxwOpAOPIZw==", keyString: key) == Data("JM+ 129".utf8))
+        precondition(JMCrypto.aesECBDecrypt(base64: "AQ==", keyString: key) == nil)
+        precondition(JMCrypto.aesECBDecrypt(base64: "", keyString: key) == Data())
+        let pages = NovelPager.buildAll(chapters: [
+            NovelChapter(title: "甲", text: String(repeating: "正文📚\n", count: 60)),
+            NovelChapter(title: "乙", blocks: [NovelBlock(kind: "text", text: "末页")])
+        ], bookDir: FileManager.default.temporaryDirectory, fontSize: 18,
+           pageSize: CGSize(width: 320, height: 420))
+        let ranges = pages.layouts[0].ranges
+        precondition(ranges.count > 1 && pages.chapterStarts == [0, ranges.count])
+        var end = 0
+        for span in ranges {
+            precondition(span.location == end && span.length > 0)
+            end = NSMaxRange(span)
+        }
+        precondition(end == 2 + 60 * "正文📚\n".utf16.count + 1)
+        precondition(pages.pages.last?.chapter == 1)
+        let meter = NovelScrollMetrics()
+        meter.contentHeight = 901
+        meter.offset = 451
+        meter.update(viewport: 450)
+        precondition(meter.page == 2 && meter.total == 3)
+    }
+
+    // In-memory fixtures only. Never apply synthetic data to a user's library.
+    @MainActor private static func check129Compatibility() throws {
+        let oldStats = Data(#"{"exp":7,"nextLevelExp":40,"level":1,"coin":2,"favoritesCount":8,"favoritesMax":20}"#.utf8)
+        let member = try JSONDecoder().decode(AccountStore.MemberStats.self, from: oldStats)
+        precondition(member.favoritesCount == 8 && member.portraitFile == nil && member.portraitOwner == nil)
+        precondition(MemberPortrait.resource("avatar-7.jpg") == "/media/users/avatar-7.jpg")
+        for file in ["", "null", "../7.jpg", "https://example.invalid/7.jpg"] {
+            precondition(MemberPortrait.resource(file) == nil)
+        }
+
+        var example = UserBackupFile()
+        example.owner = "fixture-a"
+        example.favorites = [Comic(id: "42", name: "样本", author: "本地")]
+        example.progress["42"] = .init(chapterId: "7", chapterName: "甲", page: 8, updatedAt: 100)
+        example.localBookProgress["fiction"] = ["chapter": 4, "npage": 5, "ts": 120]
+        example.settings.plus = ["zoom": 1, "width": 93]
+        example.searchHistory = ["中文📚"]
+        let encoded = try UserDataBackup.encode(example)
+        let restored = try UserDataBackup.decode(encoded)
+        let again = try UserDataBackup.decode(UserDataBackup.encode(restored))
+        precondition(again.owner == "fixture-a" && again.favorites.map(\.id) == ["42"])
+        precondition(again.progress["42"]?.page == 8 && again.localBookProgress == example.localBookProgress)
+        precondition(again.settings.plus == example.settings.plus && again.searchHistory == example.searchHistory)
+
+        guard var fields = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] else {
+            preconditionFailure("Expected a JM+ backup object")
+        }
+        fields.removeValue(forKey: "format")
+        let missing = try JSONSerialization.data(withJSONObject: fields)
+        fields["format"] = 3
+        let unknown = try JSONSerialization.data(withJSONObject: fields)
+        for invalid in [missing, unknown, Data(encoded.dropLast())] {
+            precondition((try? UserDataBackup.decode(invalid)) == nil)
+        }
+    }
+
     @MainActor static func run() async {
         check126()
+        await check128()
+        checkSourceReplacements()
+        do { try check129Compatibility() }
+        catch { fatalError("129 compatibility fixture: \(error)") }
         let unlabeled=Comic(id:"123",name:"Book",author:"Author")
         let labeled=Comic(id:"123",name:"Other",author:"",categoryTitle:"韩漫")
         let other=Comic(id:"124",name:"Book",author:"")
@@ -197,16 +365,9 @@ enum SmokeCheck {
         precondition(HistoryProgress.relative(Date().timeIntervalSince1970) == "刚刚")
         log("118 legacy PDF + chapter, cleared, paused, sweep and history checks OK")
         do {
-            for version in [1,2] {
-                let sample:[String:Any] = [
-                    "version":version, "app":"JmViewer",
-                    "favorites":[["comicId":"42","name":"Sample"],["comicId":""]],
-                    "history":[["comicId":"42","lastChapterId":"67","lastReadAt":"2026-12-17T00:00:00.000Z"]]
-                ]
-                let file = try UserDataBackup.decode(JSONSerialization.data(withJSONObject:sample))
-                precondition(file.progress["42"]?.chapterId == "67" && file.progress["42"]?.page == 0)
-                precondition(file.favorites.count == 1 && file.skipped == 1)
-            }
+            let unsupported = Data(#"{"version":2,"favorites":[],"history":[]}"#.utf8)
+            precondition((try? UserDataBackup.decode(unsupported)) == nil)
+            precondition((try? UserDataBackup.decode(Data([0xff]))) == nil)
             let tracks = try JMClient.serviceRows(["item":[["album_id":"123","name":"sample"]]],kind:"album_tracking")
             precondition(tracks.first?.id == "123")
             let mail = try JMClient.serviceRows(["data":[["notificationId":"7","is_read":1,"content":[["comicTitle":"sample","updateDate":"2026"]]]]],kind:"notifications")
@@ -359,11 +520,6 @@ enum SmokeCheck {
             for invalidURL in ["file:///tmp/a","https://user@example.org","https://example.org/#fragment"] {
                 precondition((try? WebDAVConfig.endpoint(invalidURL,user:"test")) == nil)
             }
-            let oldMember = try JSONDecoder().decode(AccountStore.MemberStats.self,
-                from: Data(#"{"exp":0,"nextLevelExp":0,"level":0,"coin":0,"favoritesCount":8,"favoritesMax":20}"#.utf8))
-            precondition(oldMember.portraitFile == nil && oldMember.portraitOwner == nil)
-            precondition(MemberPortrait.resource("avatar-7.jpg") == "/media/users/avatar-7.jpg")
-            precondition(MemberPortrait.resource("../7.jpg") == nil)
             let storedBlock = Data([1,1,0,254,255,65])
             let plain = try Inflate.decompress(storedBlock,limit:1)
             let crc = try CBZ.checksum(plain)

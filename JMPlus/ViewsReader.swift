@@ -39,6 +39,14 @@ struct ReaderView: View {
     @State private var serial = 0
     @State private var original:ReadingPoint?
     @State private var editing:PageMark?
+    @State private var editCursor = ReadingCursor()
+    @State private var editChapter = ""
+    @State private var editPoint: ReadingPoint?
+    @State private var editToken = 0
+    @State private var editFailed = false
+    @State private var editRetry = 0
+    @State private var priorPanel: Panel?
+    @State private var priorChrome = false
     @State private var note = ""
     @State private var line = 0.25
     @State private var failedIDs = Set<String>()
@@ -65,6 +73,9 @@ struct ReaderView: View {
     @State private var wide = Set<Int>()
     private enum Panel { case info, directory, comments, settings, marks }
     @State private var panel:Panel?
+    @State private var lastPanel:Panel?
+    @State private var sheetReady = false
+    @State private var transferringPanel = false
     private var panelWidth:CGFloat { sidePanel ? max(310,size.width*0.32) : 0 }
     private func toggle(_ target:Panel) { panel = panel == target ? nil : target }
     @State private var restoring = false
@@ -90,7 +101,7 @@ struct ReaderView: View {
     private var tools:some View {
         NavigationStack {
             Group {
-                switch panel {
+                switch panel ?? lastPanel {
                 case .info:
                     DetailView(onRead:{ target in
                         panel = nil
@@ -125,7 +136,29 @@ struct ReaderView: View {
             [Color.black,Color(white:0.16),Color(red:0.96,green:0.93,blue:0.85)][bg].ignoresSafeArea()
             ZStack {
                 content
-                if original != nil { marker } else { chromeOverlay }
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--gesture-test") {
+                    Text("Canvas").foregroundColor(.clear)
+                        .frame(width:360,height:360)
+                        .accessibilityElement(children:.ignore)
+                        .accessibilityIdentifier("gesture-region")
+                        .accessibilityValue(liveProbe)
+                        .allowsHitTesting(false)
+                        .task {
+                            while !Task.isCancelled {
+                                if let view = cursor.canvas {
+                                    let sample = String(describing:view.contentOffset.y) + "/" + String(describing:view.zoomScale) + "/"
+                                    if sample != liveProbe { liveProbe = sample }
+                                }
+                                try? await Task.sleep(nanoseconds:50_000_000)
+                            }
+                        }
+                }
+                #endif
+                if original != nil {
+                    editSurface.transition(.identity)
+                    marker.transition(reduce ? .identity : .move(edge:.top)).zIndex(1)
+                } else { chromeOverlay }
             }
             .frame(width:readingWidth)
             .offset(x:panel == nil ? 0 : -panelWidth/2)
@@ -133,7 +166,7 @@ struct ReaderView: View {
             .animation(reduce ? nil : .easeInOut(duration:0.25),value:showChrome)
             if sidePanel && panel != nil {
                 tools.environment(\.dockSpace,0).frame(width:panelWidth).frame(maxWidth:.infinity,alignment:.trailing)
-                    .transition(.move(edge:.trailing))
+                    .transition(reduce ? .identity : .move(edge:.trailing)).zIndex(2)
             }
 
             if pages.isEmpty && !showChrome {
@@ -162,7 +195,27 @@ struct ReaderView: View {
                 }
             }
         })
-        .sheet(isPresented:Binding(get:{ panel != nil && !sidePanel },set:{ if !$0 && !sidePanel { panel = nil } })) {
+        // The editor is pinned to the top. Keyboard insets must not resize the paper or ruler.
+        .ignoresSafeArea(.keyboard, edges:.bottom)
+        .onChange(of:panel) { selection in
+            if let selection { lastPanel = selection }
+            else { sheetReady = false; transferringPanel = false }
+        }
+        .onChange(of:sidePanel) { wide in
+            sheetReady = false
+            transferringPanel = !wide && panel != nil
+        }
+        // Cancel stale requests when the window changes again during rotation.
+        .task(id:"\(size)/\(String(describing:panel))/\(transferringPanel)") {
+            guard !sidePanel, panel != nil, !sheetReady else { return }
+            if transferringPanel { try? await Task.sleep(nanoseconds:400_000_000) }
+            guard !Task.isCancelled else { return }
+            sheetReady = true
+            transferringPanel = false
+        }
+        .sheet(isPresented:Binding(get:{ sheetReady && panel != nil && !sidePanel },set:{
+            if !$0 && !sidePanel && sheetReady { sheetReady = false; panel = nil }
+        })) {
             tools.environment(\.dockSpace,0).presentationDetents([.large])
         }
         .alert("跳转至第 1–\(pages.count) 页",isPresented:$jump) {
@@ -192,8 +245,10 @@ struct ReaderView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) { _ in
             preloadTask?.cancel()
+            cursor.canvas?.trimOffscreenPages()
+            editCursor.canvas?.trimOffscreenPages()
             ReaderPageProvider.releaseDecodedPages()
-            let keep = Set(stripData.map(\.id)).union([original?.chapter ?? ""])
+            let keep = Set(stripData.map(\.id)).union([original?.chapter ?? "", editChapter])
             chapterCache = chapterCache.filter { keep.contains($0.key) }
         }
         .onChange(of:phase) { value in
@@ -218,6 +273,10 @@ struct ReaderView: View {
                 let p = route.mark?.point ?? (resume ? saved?.point : nil)
                 await navigate(p ?? ReadingPoint(chapter:route.startChapterId,page:route.startPage,file:"",fraction:0,viewport:0))
             }
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--editor-test") &&
+               !ProcessInfo.processInfo.arguments.contains("--gesture-test") { begin(nil) }
+            #endif
             var ticks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds:1_000_000_000)
@@ -250,64 +309,148 @@ struct ReaderView: View {
         guard let idx = chapterIndex,pull else { return [chapterCache[chapterId]].compactMap{$0} }
         return chapters[max(0,idx-1)...min(chapters.count-1,idx+1)].compactMap { chapterCache[$0.id] }
     }
-    private func edge(_ delta:Int)->String {
-        guard pull,let i = chapterIndex,chapters.indices.contains(i+delta) else {
+    private func edge(_ delta:Int, at id:String? = nil)->String {
+        guard pull,let i = chapters.firstIndex(where:{ $0.id == (id ?? chapterId) }),chapters.indices.contains(i+delta) else {
             return delta < 0 ? "已到开头":"已到末尾"
         }
         return failedIDs.contains(chapters[i+delta].id) ? "加载失败，点击重试":"继续滑动阅读"
     }
     private var content:some View {
         Group {
-            if paged && original == nil { pagedContent }
+            if paged { pagedContent }
             else if !pages.isEmpty {
                 Strip(chapters:stripData,width:pageWidth,gap:gap,offline:route.offline,zoom:allowZoom,target:seek,token:serial,cursor:cursor,
                       edge:[edge(-1),edge(1)],retry:{ retryToken += 1 },tap:{ showChrome.toggle() },moved:follow)
             }
         }
     }
+    private var editSurface: some View {
+        ZStack {
+            [Color.black,Color(white:0.16),Color(red:0.96,green:0.93,blue:0.85)][bg].ignoresSafeArea()
+            if let target = editPoint, let chapter = chapterCache[editChapter] {
+                let index = chapters.firstIndex { $0.id == editChapter }
+                let data = index.map { i in
+                    chapters[max(0,i-1)...min(chapters.count-1,i+1)].compactMap { chapterCache[$0.id] }
+                } ?? []
+                Strip(chapters:pull && !data.isEmpty ? data : [chapter],width:pageWidth,gap:gap,
+                      offline:route.offline,zoom:allowZoom,target:target,token:editToken,cursor:editCursor,
+                      edge:[edge(-1,at:editChapter),edge(1,at:editChapter)],retry:{ editRetry += 1 },tap:{},moved:{ p in
+                    guard original != nil, editCursor.point?.chapter == p.chapter else { return }
+                    editChapter = p.chapter
+                })
+            } else if editFailed {
+                Button("章节加载失败，重试") { editToken += 1 }
+            } else { ProgressView() }
+        }
+        .task(id:editToken) {
+            let token = editToken
+            guard var point = editing?.point ?? original else { return }
+            editFailed = false
+            do {
+                let ch = try await fetch(point.chapter)
+                guard !Task.isCancelled, token == editToken, original != nil else { return }
+                point.page = point.resolve(ch.images)
+                point.file = ch.images[point.page]
+                editChapter = point.chapter
+                editPoint = point
+            } catch {
+                if !Task.isCancelled && token == editToken { editFailed = true }
+            }
+        }
+        .task(id:"\(editChapter)/\(editRetry)") {
+            guard pull,let i = chapters.firstIndex(where:{ $0.id == editChapter }) else { return }
+            for j in [i-1,i+1] where chapters.indices.contains(j) && !Task.isCancelled {
+                let id = chapters[j].id
+                do {
+                    _ = try await fetch(id)
+                    if !Task.isCancelled { failedIDs.remove(id) }
+                } catch {
+                    if !Task.isCancelled { failedIDs.insert(id) }
+                }
+            }
+        }
+    }
+
     private var marker:some View {
         GeometryReader { geo in
             VStack {
                 HStack {
                     Button("取消") { finish(false) }
-                    TextField("书签备注（可选）",text:$note).textFieldStyle(.roundedBorder)
-                    Button("保存") { finish(true) }.disabled(loading || loadFailed)
+                    TextField("书签备注（可选）",text:$note).textFieldStyle(.roundedBorder).accessibilityIdentifier("bookmark-note")
+                    Button("保存") { finish(true) }.disabled(editPoint == nil || editFailed)
                 }.padding().background(.regularMaterial,in:RoundedRectangle(cornerRadius:18))
                 Spacer()
             }.padding(8)
             Rectangle().fill(appAccent).frame(height:3)
                 .overlay(alignment:.trailing) { Image(systemName:"arrow.up.and.down").padding(10).foregroundColor(.white).background(appAccent,in:Circle()) }
                 .frame(height:44).contentShape(Rectangle())
+                .accessibilityElement(children:.ignore).accessibilityLabel("书签标线")
+                .accessibilityIdentifier("bookmark-line")
+                #if DEBUG
+                 .accessibilityValue(liveProbe)
+                .task {
+                    guard ProcessInfo.processInfo.arguments.contains("--editor-test") else { return }
+                    while !Task.isCancelled {
+                        let sample = editorProbe
+                        if sample != liveProbe { liveProbe = sample }
+                        try? await Task.sleep(nanoseconds:50_000_000)
+                    }
+                }
+                #endif
                 .position(x:geo.size.width/2,y:geo.size.height * line)
                 .gesture(DragGesture(coordinateSpace:.named("marker")).onChanged { value in
                     line = min(0.96,max(0.12,value.location.y/max(1,geo.size.height)))
                 })
         }.coordinateSpace(name:"marker")
     }
+    #if DEBUG
+    @State private var liveProbe = "loading"
+    private var editorProbe: String {
+        guard let view = editCursor.canvas, let p = editCursor.sample?(line),
+              editCursor.loaded.contains(p.chapter + "/" + p.file) else { return "loading" }
+        return "\(p.file)/\(Int(p.fraction*10000))/\(view.zoomScale)/\(view.bounds.height)"
+    }
+    #endif
     private func begin(_ mark:PageMark?) {
-        guard let here = here else { return }
-        panel = nil
-        original = here
+        guard original == nil, let here else { return }
+        let editor = ReadingCursor()
+        editor.ratios = cursor.ratios
+        if !paged && mark == nil, let canvas = cursor.canvas {
+            editor.initialScale = canvas.zoomScale
+            editor.initialX = canvas.contentOffset.x
+        }
+        priorPanel = panel
+        priorChrome = showChrome
+        editCursor = editor
+        editToken += 1
+        editFailed = false
+        editPoint = nil
+        editChapter = ""
         editing = mark
         note = mark?.note ?? ""
         line = 0.25
-        if let mark { Task { await navigate(mark.point) } }
-        else { position(here) }
+        withAnimation(reduce ? nil : .easeInOut(duration:0.2)) {
+            panel = nil
+            original = here
+        }
     }
     private func finish(_ save:Bool) {
-        guard let old = original else { return }
+        guard original != nil else { return }
         if save {
-            guard var p = cursor.sample?(line),let ch = chapterCache[p.chapter] else { return }
+            guard var p = editCursor.sample?(line),let ch = chapterCache[p.chapter] else { return }
             p.viewport = 0.25
             var m = PageMark(album:route.albumId,title:route.albumName,chapterName:ch.name,order:chapters.firstIndex(where:{$0.id == p.chapter}) ?? 0,point:p,note:note,offline:route.offline)
             m.episode=episode(for:p.chapter)
             if let editing { m.id = editing.id; m.created = editing.created }
             library.updateJournal { j in j.marks.removeAll { $0.id == m.id }; j.marks.append(m) }
         }
-        original = nil
+        editToken += 1
+        withAnimation(reduce ? nil : .easeInOut(duration:0.2)) {
+            original = nil
+            showChrome = priorChrome
+            panel = priorPanel
+        }
         editing = nil
-        loadFailed = false
-        position(old)
     }
     private func displayIndex(forLogical page: Int) -> Int {
         pairs.firstIndex { $0.contains(page) } ?? 0
@@ -367,6 +510,7 @@ struct ReaderView: View {
             currentPage = p.page
             seek = p
         }
+        cursor.dragged = nil
         sliderEditing = false
         cursor.lastMotion = Date()
         saveProgress()
@@ -433,6 +577,9 @@ struct ReaderView: View {
                                  pageValue:paged ? Double(currentPage)/Double(max(1,pages.count-1)) : nil,
                                  count:pages.count,begin:{
                         sliderEditing = true
+                        cursor.dragged = { p in
+                            if sliderEditing && chapterId == p.chapter { currentPage = p.page }
+                        }
                         preloadTask?.cancel()
                         cursor.lastMotion = Date()
                     },move:scrub,end:finishScrubbing)
@@ -591,7 +738,7 @@ struct ReaderView: View {
         return label.isEmpty ? (chapterName.isEmpty ? route.albumName:chapterName):label
     }
     private func saveProgress() {
-        guard !sliderEditing,original == nil,!loading,!loadFailed,let point = here else { return }
+        guard cursor.canvas?.zoomTransition != true, !sliderEditing,original == nil,!loading,!loadFailed,let point = here else { return }
         library.saveProgress(albumId:route.albumId,chapterId:chapterId,chapterName:chapterName,
             page:currentPage,albumName:route.albumName,point:point,episode:episode(for:chapterId))
     }

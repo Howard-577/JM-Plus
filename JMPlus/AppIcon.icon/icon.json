@@ -16,57 +16,6 @@
     {
       "layers": [
         {
-          "image-name": "Page0.svg",
-          "name": "Page0",
-          "glass": true
-        }
-      ],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.42
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.18
-      }
-    },
-    {
-      "layers": [
-        {
-          "image-name": "Page1.svg",
-          "name": "Page1",
-          "glass": true
-        }
-      ],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.42
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.18
-      }
-    },
-    {
-      "layers": [
-        {
-          "image-name": "Cover.svg",
-          "name": "Cover",
-          "glass": true
-        }
-      ],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.42
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.12
-      }
-    },
-    {
-      "layers": [
-        {
           "image-name": "Panel0.svg",
           "name": "Panel0",
           "glass": true
@@ -89,6 +38,57 @@
       "translucency": {
         "enabled": true,
         "value": 0.2
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Cover.svg",
+          "name": "Cover",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.42
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.12
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Page1.svg",
+          "name": "Page1",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.42
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.18
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Page0.svg",
+          "name": "Page0",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.42
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.18
       }
     }
   ],

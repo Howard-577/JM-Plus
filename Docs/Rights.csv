@@ -19,6 +19,7 @@ Docs/Rights.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确
 Docs/SecurityReporting.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Docs/Services.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Docs/Validation.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+Docs/changes.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Docs/images/icon-dark.png,ART,不纳入代码许可,F4 设计资源，沿用现有图标
 Docs/images/icon-light.png,ART,不纳入代码许可,F4 设计资源，沿用现有图标
 Docs/versions.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
@@ -34,20 +35,20 @@ JMPlus/AppIcon.icon/Assets/Panel2.svg,ART,不纳入代码许可,F4 设计资源�
 JMPlus/AppIcon.icon/icon.json,ART,不纳入代码许可,F4 设计资源，沿用现有图标
 JMPlus/Assets.xcassets/AccentColor.colorset/Contents.json,TOOL / IOS,工程模板与自定义部分分别核对,待核来源
 JMPlus/Assets.xcassets/Contents.json,TOOL / IOS,工程模板与自定义部分分别核对,待核来源
-JMPlus/BackupRestoreView.swift,IOS / JM / VIEW,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目，核备份兼容来源
+JMPlus/BackupRestoreView.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
 JMPlus/Comments.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
 JMPlus/Components/Cards/ComicGrid.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
 JMPlus/Components/Collection/ReaderCollection.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 JMPlus/Components/Collection/ReaderList.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 JMPlus/Components/Selection/SelectionController.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 JMPlus/Components/Shelf/ShelfSearch.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMPlus/Core/Backup/BackupService.swift,JM / VIEW,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源，核备份兼容来源
-JMPlus/Core/Backup/SmokeCheck.swift,JM / VIEW,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源，核备份兼容来源
+JMPlus/Core/Backup/BackupService.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+JMPlus/Core/Backup/SmokeCheck.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 JMPlus/Core/Network/LineManager.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 JMPlus/Core/Privacy/PrivacyManager.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 JMPlus/Core/Storage/CBZ.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 JMPlus/Core/Storage/SourceMigration.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-JMPlus/Crypto.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/Crypto.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,继承或改写待证，授权范围见 IOS 条目
 JMPlus/DesignSystem/LayoutMetrics.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 JMPlus/Downloads.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
 JMPlus/Features/Account/AccountTools.swift,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
@@ -71,9 +72,9 @@ JMPlus/Features/Settings/SettingsView.swift,IOS / JM,AGPL-3.0-only + UnRAR 例�
 JMPlus/ForYou.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
 JMPlus/Glass.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
 JMPlus/ImagePipe.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMPlus/JMPlus-Bridging-Header.h,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/JMPlus-Bridging-Header.h,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,继承或改写待证，授权范围见 IOS 条目
 JMPlus/JMPlusApp.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMPlus/LineStore.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
+JMPlus/LineStore.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,继承或改写待证，授权范围见 IOS 条目
 JMPlus/LocalBooks.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目；当前 ZIP 解压采用系统 Compression
 JMPlus/Models.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
 JMPlus/NovelPagedReader.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
@@ -227,9 +228,9 @@ JMPlus/Unrar/volume.hpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合
 JMPlus/Unrar/win32acl.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
 JMPlus/Unrar/win32lnk.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
 JMPlus/Unrar/win32stm.cpp,RAR,UnRAR 及原致谢条款,须保留声明并核组合权
-JMPlus/UnrarBridge.h,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMPlus/UnrarBridge.mm,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
-JMPlus/UserBackup.swift,IOS / JM / VIEW,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目，核备份兼容来源
+JMPlus/UnrarBridge.h,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,继承或改写待证，授权范围见 IOS 条目
+JMPlus/UnrarBridge.mm,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,继承或改写待证，授权范围见 IOS 条目
+JMPlus/UserBackup.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
 JMPlus/ViewsBrowse.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
 JMPlus/ViewsReader.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
 JMPlus/ViewsShelf.swift,IOS / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,上游匹配，授权范围见 IOS 条目
@@ -242,6 +243,7 @@ Tests/check.py,TOOL / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,�
 Tests/main.swift,TOOL / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Tests/package.sh,TOOL / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Tests/rotation.py,TOOL / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+Tests/seed.py,TOOL / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 Tests/source_archive.py,TOOL / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 ThirdPartyNotices/JmViewer-LICENSE,VIEW,MIT / 原声明,保留原文
 ThirdPartyNotices/JmViewer-NOTICE,VIEW,MIT / 原声明,保留原文

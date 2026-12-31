@@ -3,10 +3,13 @@
 import SwiftUI
 
 final class ReadingCursor {
+    var initialScale: CGFloat = 1
+    var initialX: CGFloat = 0
     var point: ReadingPoint?
     var loaded = Set<String>()
     var ratios = [String:CGFloat]()
     var lastMotion = Date()
+    var dragged: ((ReadingPoint) -> Void)?
     var sample: ((Double) -> ReadingPoint?)?
     weak var canvas: Strip.Canvas?
     weak var slider: UISlider?

@@ -75,12 +75,12 @@ final class DownloadedStore: ObservableObject {
     private let categoryKey = "jm.dlCategories.v1"
     static var documents: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
 
+    private(set) var readable = true
     init() {
         storeURL = Self.documents.appendingPathComponent("downloads.json")
-        if let data = try? Data(contentsOf: storeURL),
-           let list = try? JSONDecoder().decode([DownloadedRecord].self, from: data) {
-            records = list
-        }
+        do { records = try JSONDecoder().decode([DownloadedRecord].self, from: Data(contentsOf: storeURL)) }
+        catch CocoaError.fileReadNoSuchFile { records = [] }
+        catch { readable = false }
         if let data = UserDefaults.standard.data(forKey: categoryKey),
            let map = try? JSONDecoder().decode([String: String].self, from: data) {
             categoryMap = map
@@ -100,26 +100,28 @@ final class DownloadedStore: ObservableObject {
 
     func record(for albumId: String) -> DownloadedRecord? { records.first { $0.albumId == albumId } }
 
-    func add(_ r: DownloadedRecord) {
-        records.removeAll { $0.albumId == r.albumId }
-        records.insert(r, at: 0)
-        persist()
+    func add(_ r: DownloadedRecord) throws {
+        try persist([r] + records.filter { $0.albumId != r.albumId })
     }
 
-    func delete(_ r: DownloadedRecord) {
-        guard r.fileName == r.fileURL.lastPathComponent, r.fileURL.pathExtension.lowercased() == "pdf",
-              record(for:r.albumId)?.fileName == r.fileName else { return }
-        if FileManager.default.fileExists(atPath:r.fileURL.path) {
-            do { try FileManager.default.removeItem(at:r.fileURL) } catch { return }
-        }
-        records.removeAll { $0.albumId == r.albumId }
+    @discardableResult func delete(_ r: DownloadedRecord) -> Bool {
+        guard readable, r.fileName == r.fileURL.lastPathComponent, r.fileURL.pathExtension.lowercased() == "pdf",
+              record(for:r.albumId)?.fileName == r.fileName else { return false }
+        let old = records
+        do {
+            try persist(records.filter { $0.albumId != r.albumId })
+            if FileManager.default.fileExists(atPath:r.fileURL.path) {
+                do { try FileManager.default.removeItem(at:r.fileURL) }
+                catch { try persist(old); return false }
+            }
+        } catch { return false }
         if categoryMap[r.albumId] != nil {
             categoryMap[r.albumId] = nil
             if let d = try? JSONEncoder().encode(categoryMap) {
                 UserDefaults.standard.set(d, forKey: categoryKey)
             }
         }
-        persist()
+        return true
     }
 
     /// On-disk footprint of the downloaded PDFs, for the storage page.
@@ -139,8 +141,10 @@ final class DownloadedStore: ObservableObject {
         return (bytes, files)
     }
 
-    private func persist() {
-        if let d = try? JSONEncoder().encode(records) { try? d.write(to: storeURL, options: [.atomic,.completeFileProtectionUntilFirstUserAuthentication]) }
+    private func persist(_ candidate: [DownloadedRecord]) throws {
+        guard readable else { throw JMError.badResponse }
+        try JSONEncoder().encode(candidate).write(to: storeURL, options: [.atomic,.completeFileProtectionUntilFirstUserAuthentication])
+        records = candidate
     }
 }
 
@@ -371,10 +375,11 @@ final class DownloadManager: ObservableObject {
             try await withTaskCancellationHandler(operation:{ try await writer.value },onCancel:{ writer.cancel() })
             if Task.isCancelled { try? fm.removeItem(at:dest); return }
             let totalBytes = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? 0
-            store.add(DownloadedRecord(albumId: job.albumId, title: job.title,
+            do { try store.add(DownloadedRecord(albumId: job.albumId, title: job.title,
                                         chapters: plan.count, pages: entries.count,
                                         bytes: totalBytes, fileName: dest.lastPathComponent,
                                         date: Date().timeIntervalSince1970))
+            } catch { try? fm.removeItem(at: dest); throw error }
             store.setCategory(job.category, for: job.albumId)
             try? fm.removeItem(at:tmp)
             Task { _ = await AlbumArtwork.load(job.albumId) }

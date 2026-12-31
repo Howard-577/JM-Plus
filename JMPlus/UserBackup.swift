@@ -13,7 +13,6 @@ import Foundation
 /// contains the account credentials (Keychain), book files, or
 /// downloaded chapter images.
 struct UserBackupFile: Codable {
-    var skipped:Int?
     var journal:ReaderJournal?
     var format: Int = 2
     // Stable format-2 identifier shared with releases before the rename.
@@ -153,11 +152,6 @@ enum UserDataBackup {
 
     static func decode(_ data: Data) throws -> UserBackupFile {
         guard data.count <= BackupInput.limit else { throw BackupError.tooLarge }
-        if let obj = try? JSONSerialization.jsonObject(with:data) as? [String:Any], obj["format"] == nil {
-            guard (obj["favorites"] as? [Any] ?? []).count <= 250_000,
-                  (obj["history"] as? [Any] ?? []).count <= 250_000 else { throw BackupError.badFile }
-            return try BackupService.viewer(obj)
-        }
         func validPoint(_ point: ReadingPoint) -> Bool {
             (0...10_000_000).contains(point.page) && abs(point.fraction) <= 100 && abs(point.viewport) <= 100
         }
@@ -196,10 +190,6 @@ enum UserDataBackup {
         let profile = library.activeProfile
         guard Profile.readable, Profile.current == profile, history.belongs(to: profile),
               localBooks.storageIssue == nil else { throw BackupError.badFile }
-        if b.app == "JmViewer" {
-            try library.restoreFromBackup(favorites:b.favorites, favDates:b.favDates, progress:b.progress)
-            return
-        }
         var j = library.journal
         if let incoming = b.journal {
             var seen = Set(j.marks.map(\.id))

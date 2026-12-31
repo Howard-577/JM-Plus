@@ -25,12 +25,19 @@ struct JMPlusApp: App {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--verify-upgrade") {
                 Text(AppBrand.name).task {
-                    precondition(AppBrand.build=="JM+ · 0.11.0 (126)")
-                    precondition(library.progressFor(albumId:"90011")?.page==11)
-                    precondition(library.isFavorite("90011") && library.journal.marks.count==500)
-                    precondition(UserDefaults.standard.integer(forKey:"plus.appearance")==1)
+                    var failures = [String]()
+                    if !(AppBrand.build=="JM+ · 1.0.0 (130)") { failures.append("version") }
+                    if !(library.progressFor(albumId:"90011")?.page==11) { failures.append("progress") }
+                    if !(library.isFavorite("90011") && library.journal.marks.count==500) { failures.append("favorites-marks") }
+                    if !(UserDefaults.standard.integer(forKey:"plus.appearance")==1) { failures.append("appearance") }
+                    if ProcessInfo.processInfo.arguments.contains("from-126") || ProcessInfo.processInfo.arguments.contains("from-127") {
+                        if !(library.favorites.first { $0.id == "90011" }?.categoryTitle == "fixture-category") { failures.append("category") }
+                        if !(library.journal.marks.allSatisfy { $0.note == "fixture-note" }) { failures.append("note") }
+                        if !(OfflineLibrary.shared.rows.contains { $0.id == "90011" && $0.pages == ["a.png"] }) { failures.append("offline") }
+                    }
                     let file=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("upgrade-result")
-                    try! Data("OK".utf8).write(to:file)
+                    let result = failures.isEmpty ? "OK" : failures.joined(separator:",")
+                    try! Data(result.utf8).write(to:file,options:.atomic)
                 }
             } else if ProcessInfo.processInfo.arguments.contains("--plus-smoke") {
                 Text(AppBrand.name).task { await SmokeCheck.run() }
@@ -368,6 +375,12 @@ private struct TestShelf:View {
     @EnvironmentObject var downloads:DownloadManager
     var body:some View {
         List {
+            if ProcessInfo.processInfo.arguments.contains("--editor-test") {
+                NavigationLink("reader-test") {
+                    ReaderView(route:ReaderRoute(albumId:"927",albumName:"Fixture",chapters:[],
+                                                 startChapterId:"927",startPage:0,offline:true))
+                }
+            }
             NavigationLink("offline-test") { OfflineShelf() }
             NavigationLink("local-test") { BookshelfView(segment:2) }
             NavigationLink("bookmark-test") { BookmarkCenter() }
@@ -377,6 +390,7 @@ private struct TestShelf:View {
             NavigationLink("marks-test") { MarkList(album:"90001") { _ in } }
             NavigationLink("tasks-test") { DownloadsView(embedded:true) }
         }.onAppear {
+            if ProcessInfo.processInfo.arguments.contains("--editor-test") { OfflineLibrary.shared.installReaderFixture() }
             if library.journal.marks.isEmpty {
                 library.updateJournal { journal in
                     journal.marks=(0..<500).map { i in

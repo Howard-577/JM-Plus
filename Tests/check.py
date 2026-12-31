@@ -18,7 +18,7 @@ for source in (
         raise SystemExit(f"Missing or mismatched license resource: {source}")
 
 info=plistlib.loads((app/"Info.plist").read_bytes())
-assert info["CFBundleShortVersionString"]=="0.11.0" and info["CFBundleVersion"]=="126"
+assert info["CFBundleShortVersionString"]=="1.0.0" and info["CFBundleVersion"]=="130"
 assert sorted(info["UIDeviceFamily"]) == [1,2]
 assert info["CFBundleExecutable"]=="JMPlus" and info["CFBundleDisplayName"]=="JM+"
 assert info["CFBundleIdentifier"]=="app.private.jmreaderplus"
@@ -35,8 +35,8 @@ assert info["MinimumOSVersion"]=="16.0"
 assert info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconName"]=="AppIcon"
 assert list(app.glob("AppIcon*.png"))
 assert not (app/"icon-1024.png").exists()
-assert all(x not in binary for x in [b"--sweep-test",b"--verify-upgrade",b"--plus-smoke"])
+assert all(x not in binary for x in [b"--gesture-test",b"--editor-test",b"--sweep-test",b"--verify-upgrade",b"--plus-smoke"])
 entries=json.loads(Path("artifacts/assets.json").read_text())
 assert any("AppIcon" in str(e) for e in entries)
-print("126 native icon asset types",sorted(set(e.get("AssetType","") for e in entries)))
-print("126 release brand, legacy icon fallback and Debug exclusions OK")
+print("130 native icon asset types",sorted(set(e.get("AssetType","") for e in entries)))
+print("130 release metadata, legacy icon fallback and Debug exclusions OK")

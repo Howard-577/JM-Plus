@@ -1,0 +1,27 @@
+name: 问题反馈
+description: 告诉我们哪里出了问题。
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 遇到了什么问题？
+      placeholder: 比如，横屏双页阅读时切到竖屏，页面跳回了第一话。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 当时做了哪些操作？（选填）
+      placeholder: 如果能再次触发，简单写下步骤就好。
+  - type: input
+    id: environment
+    attributes:
+      label: 设备、系统和 JM+ 版本（选填）
+      placeholder: 比如，iPad Air、iPadOS 18、JM+ 0.11.0
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已确认正文、截图和附件中没有未脱敏的个人信息。
+          required: true

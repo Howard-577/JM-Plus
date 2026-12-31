@@ -18,6 +18,7 @@ for key, field in (("MARKETING_VERSION","VERSION"), ("CURRENT_PROJECT_VERSION","
         raise SystemExit("Mismatch " + key)
 pathlib.Path("artifacts/request.json").write_text(json.dumps(meta))
 PY
+python3 Tests/source_archive.py "$EXPECTED_SHA"
 xc=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort -V | tail -1)
 [[ -n "$xc" ]]
 export DEVELOPER_DIR="$xc/Contents/Developer"
@@ -34,5 +35,5 @@ python3 Tests/check.py
 ditto -c -k --keepParent Payload artifacts/JMReader-Plus-unsigned.ipa
 cd artifacts
 unzip -tq JMReader-Plus-unsigned.ipa
-shasum -a 256 JMReader-Plus-unsigned.ipa > SHA256.txt
+shasum -a 256 JMReader-Plus-unsigned.ipa JM-Plus-source.zip commit.txt xcode.txt > SHA256.txt
 shasum -a 256 -c SHA256.txt

@@ -1,7 +1,7 @@
 路径,来源索引,许可或适用范围,核查状态
 .gitattributes,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-.github/ISSUE_TEMPLATE/bug_report.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
-.github/ISSUE_TEMPLATE/feature_request.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+.github/ISSUE_TEMPLATE/bug_report.yml,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
+.github/ISSUE_TEMPLATE/feature_request.yml,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 .github/pull_request_template.md,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 .github/workflows/build.yml,TOOL / JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源
 .gitignore,JM,AGPL-3.0-only + UnRAR 例外仅及有权授权部分,逐项确认贡献来源

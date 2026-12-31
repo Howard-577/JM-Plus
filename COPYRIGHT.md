@@ -1,10 +1,23 @@
-# JM+ 署名及使用范围
+# JM+ 版权与许可
 
-Copyright © 2026 Howard-577，仅限其依法享有权利的原创贡献。仓库私有，无整包再分发许可。[个人非商业许可草案](Docs/Noncommercial-DRAFT.md) 尚未生效。[来源与范围](Docs/Provenance.md) 区分重写模块、混合来源及第三方依赖。
+Copyright © 2026 Howard-577
 
-- denia-dev/jmcomic-app 的历史代码与衍生部分保留原作者权益。现有证据不足以确认 iOS 工程可再许可。不要将该部分作为 JM+ 自有代码发布。
-- 参考项目 JmViewer 的 [MIT 许可](ThirdPartyNotices/JmViewer-LICENSE) 和 [声明](ThirdPartyNotices/JmViewer-NOTICE) 原文保留，包含其上游的独立署名。该许可不能扩大到其他项目。
-- UnRAR 7.30 beta 2 © Alexander Roshal，按 [完整许可](ThirdPartyNotices/UnRAR-LICENSE.txt) 及 [致谢](JMReader/Unrar/acknow.txt) 单独处理。仅用于解压。保留以下原文。
+## 原创代码
+
+Howard-577 将其在本项目中拥有并有权许可的原创代码按 [GNU Affero General Public License, version 3](LICENSE) 授权，仅限第 3 版。新贡献按[贡献指南](CONTRIBUTING.md)处理。
+
+`SPDX-License-Identifier: AGPL-3.0-only`
+
+允许商业使用和企业内部使用。分发受许可程序或修改版时，须遵守许可证关于保留声明、标明修改及提供对应源码等适用要求。若修改程序且修改版支持通过计算机网络远程交互，须按第 13 条向所有远程交互用户显著提供免费获取该版本对应源码的机会。软件在法律允许的范围内不提供担保，完整条款以英文原文为准。
+
+## 第三方与未决权利
+
+上述授权仅及于许可人有权授予的部分。[来源清单](Docs/Provenance.md)记录混合来源和未决事项。当前无法确认整个源码树或 IPA 可按 AGPL 再分发。仓库访问权本身不授予额外的第三方权利。
+
+- denia-dev/jmcomic-app 的历史代码与衍生部分保留原作者权益。现有证据不足以确认 iOS 工程可再许可。
+- JmViewer © 2026 liweimin39。保留 [MIT 许可](ThirdPartyNotices/JmViewer-LICENSE) 与[上游声明](ThirdPartyNotices/JmViewer-NOTICE)，包括 Jmcomic-webUI 的署名。
+- 图标、其他美术资源、第三方服务和用户内容不在上述原创代码授权范围内。
+- UnRAR 7.30 beta 2 © Alexander Roshal。保留[完整许可](ThirdPartyNotices/UnRAR-LICENSE.txt)及[致谢](JMReader/Unrar/acknow.txt)。以下为原许可第 2 条的相关原文。
 
 UnRAR source code may be used in any software to handle
 RAR archives without limitations free of charge, but cannot be

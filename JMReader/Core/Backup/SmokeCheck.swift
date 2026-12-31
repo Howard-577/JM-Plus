@@ -525,6 +525,15 @@ enum SmokeCheck {
             let crc = try CBZ.checksum(plain)
             precondition(plain == Data([65]) && crc == 0xd3d99e8b)
             precondition((try? Inflate.decompress(storedBlock,limit:0)) == nil)
+            // Generated from repeated ASCII A with raw DEFLATE. Exercise two full buffers and a tail.
+            let emptyBlock = try Inflate.decompress(Data([3,0]),limit:0)
+            let fixedBlock = try Inflate.decompress(Data([115,116,4,2,0]),limit:5)
+            let dynamicBlock = Data(base64Encoded:"7cExAQAAAMKgbOtfyscYQAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADcAA==")!
+            let expanded = try Inflate.decompress(dynamicBlock,limit:131073)
+            precondition(emptyBlock.isEmpty && fixedBlock == Data(repeating:65,count:5))
+            precondition(expanded == Data(repeating:65,count:131073))
+            precondition((try? Inflate.decompress(dynamicBlock,limit:131072)) == nil)
+            precondition((try? Inflate.decompress(Data(dynamicBlock.dropLast()),limit:131073)) == nil)
             var damaged = UserBackupFile()
             damaged.readingStats.seconds = -1
             precondition((try? UserDataBackup.decode(UserDataBackup.encode(damaged))) == nil)

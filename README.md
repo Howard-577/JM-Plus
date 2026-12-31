@@ -20,8 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.0"><strong>下载 0.11.0</strong></a> ·
-  <a href="#版本与下载">版本信息</a> ·
+  <a href="#版本信息">版本信息</a> ·
   <a href="CHANGELOG.md">更新记录</a> ·
   <a href="CONTRIBUTING.md">贡献</a>
 </p>
@@ -49,11 +48,11 @@ JM+ 支持多条线路自动测速，优先使用响应快的可用线路。手�
 - **本地书架**　支持导入 ZIP、CBZ、RAR 漫画包，以及 EPUB、TXT 小说和 PDF 文档。
 - **隐私保护**　后台预览可用纯黑或高斯模糊遮挡，应用支持设备密码或生物识别解锁。无痕阅读会暂停记录本地历史和进度，手动收藏与下载仍会保留，源站仍可能记录访问。
 
-## 版本与下载
+## 版本信息
 
-[下载稳定版 0.11.0（126）](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.0) · [预发布版 0.11.1（127）](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.1) · [SHA-256 校验值](Docs/versions.md)
+JM+ 支持 iPadOS 和 iOS 16 及以上版本。当前仅提供源码，历史版本不再提供 IPA 安装包。
 
-支持 iPadOS 和 iOS 16 及以上版本。发布包为未签名 IPA，需自行签名安装。仓库目前为私有，下载需要访问权限。
+[稳定版 0.11.0（126）](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.0) · [预发布版 0.11.1（127）](https://github.com/Howard-577/JM-Plus/releases/tag/v0.11.1) · [历史版本](Docs/versions.md)
 
 **升级提醒**　覆盖安装前请备份数据，并沿用原签名身份和 Bundle ID。请勿先卸载旧版。书籍原件和离线下载内容需单独保存。
 
@@ -63,7 +62,7 @@ JM+ 支持多条线路自动测速，优先使用响应快的可用线路。手�
 
 ## 许可与致谢
 
-JM+ 由 Howard-577 维护。原创代码在有权授权的范围内采用 [AGPL-3.0-only](LICENSE)，附 [UnRAR 链接例外](LICENSE-EXCEPTION.md)。上游授权仍待确认，详见[版权声明](COPYRIGHT.md)。
+JM+ 由 Howard-577 维护。原创代码在有权授权的范围内采用 [AGPL-3.0-only](LICENSE)，附 [UnRAR 链接例外](LICENSE-EXCEPTION.md)。各部分的许可范围见[版权声明](COPYRIGHT.md)。
 
 感谢 denia-dev 的 jmcomic-app、liweimin39 的 JmViewer、zhangronghua 的 Jmcomic-webUI，以及 Alexander Roshal 的 UnRAR。各项目的署名与许可分别保留。
 

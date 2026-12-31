@@ -16,11 +16,11 @@ Howard-577 将其在本项目中拥有并有权许可的原创代码按 [GNU Aff
 
 下游可以按第 7 条移除例外，也可以决定是否对自己的修改授予相同例外。移除后若要继续分发含 UnRAR 的组合，须另有充分授权。具体范围以[英文例外条款](LICENSE-EXCEPTION.md)为准。
 
-## 第三方与未决权利
+## 第三方权利
 
-上述授权仅及于许可人有权授予的部分。[来源清单](Docs/Provenance.md)记录混合来源和未决事项。当前无法确认整个源码树或 IPA 可按 AGPL 再分发。仓库访问权本身不授予额外的第三方权利。
+上述授权仅及于许可人有权授予的部分。第三方材料按各自许可和授权范围使用，详见[来源清单](Docs/Provenance.md)。
 
-- denia-dev/jmcomic-app 的历史代码与衍生部分保留原作者权益。现有证据不足以确认 iOS 工程可再许可。
+- denia-dev/jmcomic-app 的历史代码与衍生部分保留原作者权益。维护者已确认取得上游授权，具体范围以原授权为准。
 - JmViewer © 2026 liweimin39。保留 [MIT 许可](ThirdPartyNotices/JmViewer-LICENSE) 与[上游声明](ThirdPartyNotices/JmViewer-NOTICE)，包括 Jmcomic-webUI 的署名。
 - 图标、其他美术资源、第三方服务和用户内容不在上述原创代码授权范围内。
 - UnRAR 7.30 beta 2 © Alexander Roshal。保留[完整许可](ThirdPartyNotices/UnRAR-LICENSE.txt)及[致谢](JMReader/Unrar/acknow.txt)。以下为原许可第 2 条的相关原文。

@@ -29,7 +29,7 @@ xcodebuild -project JMPlus.xcodeproj -scheme JMPlus -derivedDataPath "$tmp/build
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
 mkdir Payload
 cp -R "$tmp/build/Build/Products/Release-iphoneos/JMPlus.app" Payload/
-xcrun lipo -verify_arch arm64 Payload/JMPlus.app/JMPlus
+xcrun lipo Payload/JMPlus.app/JMPlus -verify_arch arm64
 xcrun assetutil --info Payload/JMPlus.app/Assets.car > artifacts/assets.json
 python3 Tests/check.py
 ditto -c -k --keepParent Payload artifacts/JM-Plus-unsigned.ipa
